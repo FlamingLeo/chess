@@ -143,6 +143,37 @@ Label classify(double lost, bool engineChoice)
     return Label::Blunder;
 }
 
+std::string pgnEval(Score score, Color side)
+{
+    const int value = side == White ? score.value : -score.value;
+    if (score.mate)
+        return "[%eval #" + std::to_string(value) + ']';
+    // pawns with one decimal, or two where the second is not 0
+    const int cents = std::abs(value) % 100;
+    std::string text = (value < 0 ? "-" : "") + std::to_string(std::abs(value) / 100) + '.';
+    text += cents % 10 == 0 ? std::to_string(cents / 10) : (cents < 10 ? "0" : "") + std::to_string(cents);
+    return "[%eval " + text + ']';
+}
+
+std::string labelMark(Label label)
+{
+    switch (label) {
+    case Label::Brilliant:
+        return "!!";
+    case Label::Great:
+        return "!";
+    case Label::Inaccuracy:
+        return "?!";
+    case Label::Mistake:
+    case Label::Miss:
+        return "?";
+    case Label::Blunder:
+        return "??";
+    default:
+        return {};
+    }
+}
+
 Sacrifice sacrificedMaterial(Board board, Move move)
 {
     const Sacrifice before = materialBalance(board, board.sideToMove());

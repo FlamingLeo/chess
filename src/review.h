@@ -54,6 +54,14 @@ inline constexpr int labelCount = 10;
 // Book moves are labelled by the caller.
 Label classify(double lost, bool engineChoice);
 
+// A score of a position for `side`, the side to move there, as lichess writes it in a PGN comment: for White, in
+// pawns as in "[%eval 0.17]", or with mate the moves until it, as in "[%eval #-2]" where Black mates in 2.
+std::string pgnEval(Score score, Color side);
+
+// A label's mark after a move in PGN: "!!" Brilliant, "!" Great, "?!" Inaccuracy, "?" Mistake and Miss, "??"
+// Blunder, "" for the others.
+std::string labelMark(Label label);
+
 // What a move gives up, in pawns (knight and bishop 3, rook 5, queen 9): the mover's material before it less what
 // the mover is left with after the opponent's best captures straight after it (captures and queen promotions; every
 // move while in check, a mate counting as a loss of 100), in all and in pieces other than pawns along the same

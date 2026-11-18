@@ -45,7 +45,7 @@ The game looks for `maia3-uci` on the PATH (uv puts it in `~/.local/bin`); witho
 - **Take back** (Ctrl+Z) takes back your last move and the bot's reply.
 - **Resign** ends the game after asking.
 - **Flip board** (Ctrl+F) turns the board around.
-- **Save game…** (Ctrl+S) saves the game as a PGN file, the usual format for chess games, which other chess programs and sites can also open.
+- **Save game…** (Ctrl+S) saves the game as a PGN file, the usual format for chess games, which other chess programs and sites can also open. Saved while its review is open, the file also has the review as lichess writes it: after each move a comment with White's evaluation, as in `{ [%eval 0.17] }` or `{ [%eval #-2] }` when Black mates in 2, and the move's mark: `!!` for Brilliant, `!` Great, `?!` Inaccuracy, `?` Mistake or Miss, `??` Blunder. Lichess's analysis board and other programs show them.
 - **Open game…** (Ctrl+O) opens a saved game, or a PGN file from another program or site, to replay it from the start with Left, Right or clicks in the move list. For a file with several games it asks which one. Players' ratings and clock times are read where the file has them, as lichess and chess.com write them. **Start** begins a new game.
 - **Paste game…** opens a game in PGN or a position in FEN that you copied, e.g. from lichess or chess.com.
 - **Review game** lets Stockfish judge every move of a game that has ended or was opened or pasted, see Reviewing.

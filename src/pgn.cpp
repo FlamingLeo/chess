@@ -83,14 +83,19 @@ std::string writePgn(const Game &game)
         out += "[SetUp \"1\"]\n[FEN " + quoted(board.fen()) + "]\n";
     out += '\n';
 
-    // numbered moves and the result, in lines of at most 80 characters
+    // numbered moves with their marks and comments, and the result, in lines of at most 80 characters; a Black move
+    // is numbered at the start and after a comment
     std::vector<std::string> tokens;
+    bool commented = false;
     for (size_t i = 0; i < game.moves.size(); ++i) {
         if (board.sideToMove() == White)
             tokens.push_back(std::to_string(board.fullmoveNumber()) + '.');
-        else if (i == 0)
+        else if (i == 0 || commented)
             tokens.push_back(std::to_string(board.fullmoveNumber()) + "...");
-        tokens.push_back(board.san(game.moves[i]));
+        tokens.push_back(board.san(game.moves[i]) + (i < game.marks.size() ? game.marks[i] : std::string()));
+        commented = i < game.comments.size() && !game.comments[i].empty();
+        if (commented)
+            tokens.push_back("{ " + game.comments[i] + " }");
         board.makeMove(game.moves[i]);
     }
     const std::string result = game.tag("Result");

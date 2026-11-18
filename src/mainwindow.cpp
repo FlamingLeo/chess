@@ -1940,6 +1940,15 @@ QString MainWindow::saveGame(const QString &path)
                  {"Black", user_ == Black ? "You" : bot},
                  {"Result", result}};
     game.moves = movesFromStart(board_, game.startFen);
+    // while the review is open: White's evaluation after each move, where the game goes on, and the labels' marks
+    if (reviewing_) {
+        for (size_t i = 0; i < game.moves.size(); ++i) {
+            const std::optional<Evaluation> &after = evals_[i + 1];
+            game.comments.push_back(after && !after->empty() && !after->front().moves.empty() ? pgnEval(after->front().score, sideAt(int(i) + 1))
+                                                                                                : std::string());
+            game.marks.push_back(i < labels_.size() && labels_[i] ? labelMark(*labels_[i]) : std::string());
+        }
+    }
 
     QSaveFile file(path);
     const QByteArray text = QByteArray::fromStdString(writePgn(game));

@@ -17,6 +17,10 @@ struct Game {
     // the mover's time left after each move in seconds, from [%clk] comments, -1 where a move has none;
     // empty if no move has one
     std::vector<double> clocks;
+    // for writing: each move's mark, as in "?!", and a comment after it, as in "[%eval 0.17]"; "" or left out
+    // where a move has none. readPgn leaves them empty.
+    std::vector<std::string> marks;
+    std::vector<std::string> comments;
 
     // the value of a tag, or "" if there is none
     std::string tag(const std::string &name) const;
