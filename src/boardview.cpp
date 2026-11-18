@@ -1,0 +1,557 @@
+#include "boardview.h"
+
+#include <QApplication>
+#include <QEasingCurve>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPainterPath>
+#include <QScreen>
+#include <QTimer>
+#include <algorithm>
+#include <cmath>
+
+#include "badges.h"
+#include "pieces.h"
+
+using namespace chess;
+
+namespace {
+
+const QColor lightSquare(240, 217, 181);
+const QColor darkSquare(181, 136, 99);
+const QColor lastMoveColor(155, 199, 0, 105);
+const QColor selectedColor(20, 85, 30, 128);
+const QColor targetColor(20, 85, 30, 80);
+const QColor premoveColor(20, 30, 85, 128);
+const QColor premoveTargetColor(20, 30, 85, 80);
+const QColor markColor(21, 120, 27, 170);
+const QColor hintColor(40, 110, 200, 170);
+const QColor barWhite(235, 235, 235);
+const QColor barBlack(64, 64, 64);
+
+} // namespace
+
+BoardView::BoardView(QWidget *parent)
+    : QWidget(parent)
+{
+    setMouseTracking(true);
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    frameTimer_ = new QTimer(this);
+    frameTimer_->setTimerType(Qt::PreciseTimer);
+    connect(frameTimer_, &QTimer::timeout, this, [this] {
+        if (animationClock_.elapsed() >= animationDuration_) {
+            frameTimer_->stop();
+            slides_.clear();
+            fading_.clear();
+        }
+        update();
+    });
+}
+
+void BoardView::setPosition(const Board &board, bool animate)
+{
+    std::array<int, 64> next;
+    for (int sq = 0; sq < 64; ++sq)
+        next[sq] = board.at(sq);
+    // the piece picked up stays in hand if it was not moved or taken
+    if (selected_ >= 0 && next[selected_] != squares_[selected_]) {
+        selected_ = -1;
+        pressed_ = dragging_ = false;
+    }
+    if (next != squares_) {
+        // a new change first lands the pieces still in flight
+        frameTimer_->stop();
+        slides_.clear();
+        fading_.clear();
+        const std::array<int, 64> before = squares_;
+        squares_ = next;
+        if (animate && animationMs_ > 0)
+            animateFrom(before);
+    }
+    droppedAt_ = -1;
+    captures_ = board.captures();
+    sideToMove_ = board.sideToMove();
+    lastMove_ = board.lastMove();
+    checkSquare_ = board.inCheck() ? board.kingSquare(board.sideToMove()) : -1;
+    update();
+}
+
+void BoardView::setMovable(std::vector<Move> moves, std::vector<Move> premoves)
+{
+    movable_ = std::move(moves);
+    premovable_ = std::move(premoves);
+    if (selected_ >= 0 && !canPickUp(selected_)) {
+        selected_ = -1;
+        pressed_ = dragging_ = false;
+    }
+    updateCursor(mapFromGlobal(QCursor::pos()));
+    update();
+}
+
+void BoardView::setPremove(int from, int to)
+{
+    premove_ = {from, to};
+    update();
+}
+
+void BoardView::setHint(int from, int to)
+{
+    hint_ = {from, to};
+    update();
+}
+
+void BoardView::setBadge(int square, Label label)
+{
+    badgeSquare_ = square;
+    badgeLabel_ = label;
+    update();
+}
+
+void BoardView::setEvaluationBar(bool shown)
+{
+    barShown_ = shown;
+    update();
+}
+
+void BoardView::setEvaluation(std::optional<double> whiteWin, const QString &score)
+{
+    whiteWin_ = whiteWin;
+    score_ = score;
+    update();
+}
+
+void BoardView::setFlipped(bool flipped)
+{
+    flipped_ = flipped;
+    update();
+}
+
+QRectF BoardView::boardRect() const
+{
+    // whole pixels per square, so squares meet without seams; a row of taken pieces above and below; the
+    // evaluation bar and a gap on the left, the two centred together
+    const int bar = barWidth(), gap = bar / 3;
+    const qreal side = std::floor(std::max(0, std::min(width() - bar - gap, height() - 2 * takenRowHeight())) / 8.0) * 8;
+    return QRectF((width() - side - bar - gap) / 2 + bar + gap, (height() - side) / 2, side, side);
+}
+
+int BoardView::barWidth() const
+{
+    return barShown_ ? std::clamp(height() / 28, 12, 28) : 0;
+}
+
+int BoardView::takenRowHeight() const
+{
+    return qRound(fontMetrics().height() * 1.6);
+}
+
+BoardView::Material BoardView::material(Color side) const
+{
+    static constexpr int value[] = {0, 1, 3, 3, 5, 9, 0}; // by PieceType
+    Material m;
+    for (int piece : captures_)
+        if (colorOf(piece) != side)
+            m.taken.push_back(piece);
+    std::sort(m.taken.begin(), m.taken.end());
+    int lead = 0;
+    for (int piece : squares_)
+        if (piece)
+            lead += colorOf(piece) == side ? value[typeOf(piece)] : -value[typeOf(piece)];
+    m.ahead = std::max(0, lead);
+    return m;
+}
+
+// pieces of a kind overlap, kinds sit side by side, then the lead as "+3"
+void BoardView::drawTaken(QPainter &p, const QRectF &row, Color side) const
+{
+    const Material m = material(side);
+    const QRectF band = row.adjusted(0, row.height() * 0.1, 0, -row.height() * 0.1);
+    const qreal icon = band.height();
+    std::vector<qreal> xs;
+    for (size_t i = 0; i < m.taken.size(); ++i)
+        xs.push_back(i == 0 ? band.left() : xs.back() + (m.taken[i] == m.taken[i - 1] ? icon * 0.4 : icon * 0.85));
+    for (size_t i = 0; i < xs.size(); ++i)
+        drawPiece(p, QRectF(xs[i], band.top(), icon, icon), m.taken[i]);
+    if (m.ahead == 0)
+        return;
+    const qreal textX = xs.empty() ? band.left() : xs.back() + icon * 1.05;
+    p.setFont(font());
+    p.setPen(palette().color(QPalette::WindowText));
+    p.drawText(QRectF(textX, row.top(), row.right() - textX, row.height()), Qt::AlignLeft | Qt::AlignVCenter,
+               QStringLiteral("+%1").arg(m.ahead));
+}
+
+QRectF BoardView::squareRect(int sq) const
+{
+    const QRectF board = boardRect();
+    const qreal s = board.width() / 8;
+    const int column = flipped_ ? 7 - fileOf(sq) : fileOf(sq);
+    const int row = flipped_ ? rankOf(sq) : 7 - rankOf(sq);
+    return QRectF(board.x() + column * s, board.y() + row * s, s, s);
+}
+
+int BoardView::squareAt(QPointF pos) const
+{
+    const QRectF board = boardRect();
+    if (!board.contains(pos))
+        return -1;
+    const qreal s = board.width() / 8;
+    const int column = std::clamp(int((pos.x() - board.x()) / s), 0, 7);
+    const int row = std::clamp(int((pos.y() - board.y()) / s), 0, 7);
+    return flipped_ ? makeSquare(7 - column, row) : makeSquare(column, 7 - row);
+}
+
+bool BoardView::canPickUp(int sq) const
+{
+    if (sq < 0 || !squares_[sq])
+        return false;
+    if (premoving())
+        return colorOf(squares_[sq]) != sideToMove_;
+    return !movable_.empty() && colorOf(squares_[sq]) == sideToMove_;
+}
+
+bool BoardView::canMove(int from, int to) const
+{
+    for (Move m : premoving() ? premovable_ : movable_)
+        if (m.from == from && m.to == to)
+            return true;
+    return false;
+}
+
+void BoardView::paintEvent(QPaintEvent *)
+{
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    const QRectF board = boardRect();
+    const qreal s = board.width() / 8;
+
+    // squares and highlights
+    for (int sq = 0; sq < 64; ++sq) {
+        const QRectF r = squareRect(sq);
+        const bool dark = (fileOf(sq) + rankOf(sq)) % 2 == 0;
+        p.fillRect(r, dark ? darkSquare : lightSquare);
+        if (!lastMove_.isNull() && (sq == lastMove_.from || sq == lastMove_.to))
+            p.fillRect(r, lastMoveColor);
+        if (sq == premove_.first || sq == premove_.second)
+            p.fillRect(r, premoveColor);
+        if (sq == selected_)
+            p.fillRect(r, selectedColor);
+    }
+    if (checkSquare_ >= 0) {
+        const QRectF r = squareRect(checkSquare_);
+        QRadialGradient glow(r.center(), s * 0.6);
+        glow.setColorAt(0, QColor(255, 0, 0));
+        glow.setColorAt(0.25, QColor(231, 0, 0));
+        glow.setColorAt(0.89, QColor(169, 0, 0, 0));
+        p.fillRect(r, glow);
+    }
+
+    // coordinates along the bottom and left edges
+    QFont font = p.font();
+    font.setPixelSize(std::max(8, int(s * 0.17)));
+    font.setBold(true);
+    p.setFont(font);
+    const qreal pad = s * 0.05;
+    for (int i = 0; i < 8; ++i) {
+        const int fileSquare = flipped_ ? makeSquare(i, 7) : makeSquare(i, 0);
+        const QRectF fr = squareRect(fileSquare).adjusted(pad, pad, -pad, -pad / 2);
+        p.setPen((fileOf(fileSquare) + rankOf(fileSquare)) % 2 == 0 ? lightSquare : darkSquare);
+        p.drawText(fr, Qt::AlignRight | Qt::AlignBottom, QString(QChar('a' + i)));
+        const int rankSquare = flipped_ ? makeSquare(7, i) : makeSquare(0, i);
+        const QRectF rr = squareRect(rankSquare).adjusted(pad / 2, pad / 2, -pad, -pad);
+        p.setPen((fileOf(rankSquare) + rankOf(rankSquare)) % 2 == 0 ? lightSquare : darkSquare);
+        p.drawText(rr, Qt::AlignLeft | Qt::AlignTop, QString(QChar('1' + i)));
+    }
+
+    // taken pieces: the side at the top of the board above it, the other below
+    const qreal rowHeight = takenRowHeight();
+    const Color top = flipped_ ? White : Black;
+    drawTaken(p, QRectF(board.left(), board.top() - rowHeight, board.width(), rowHeight), top);
+    drawTaken(p, QRectF(board.left(), board.bottom(), board.width(), rowHeight), opposite(top));
+
+    // where the selected piece can go: a dot on empty squares, a ring around pieces; in another colour for premoves
+    if (selected_ >= 0) {
+        const int hovered = pressed_ ? squareAt(mousePos_) : -1;
+        const QColor color = premoving() ? premoveTargetColor : targetColor;
+        p.setPen(Qt::NoPen);
+        for (Move m : premoving() ? premovable_ : movable_) {
+            if (m.from != selected_)
+                continue;
+            const QRectF r = squareRect(m.to);
+            if (m.to == hovered) {
+                p.fillRect(r, color);
+            } else if (squares_[m.to]) {
+                QPainterPath ring;
+                ring.setFillRule(Qt::OddEvenFill);
+                ring.addEllipse(r);
+                ring.addEllipse(r.center(), s * 0.42, s * 0.42);
+                p.fillPath(ring, color);
+            } else {
+                p.setBrush(color);
+                p.drawEllipse(r.center(), s * 0.16, s * 0.16);
+            }
+        }
+    }
+
+    // pieces at rest, leaving pieces fading out, pieces in flight, then marks, then the held piece under the mouse
+    // how far the slides are, read from the clock when painting, eased in and out
+    static const QEasingCurve easing(QEasingCurve::InOutCubic);
+    const qreal t = animating() ? easing.valueForProgress(std::min(1.0, animationClock_.nsecsElapsed() / 1e6 / animationDuration_)) : 1;
+    auto inFlight = [this](int sq) {
+        return std::any_of(slides_.begin(), slides_.end(), [sq](const Slide &s) { return s.to == sq; });
+    };
+    for (int sq = 0; sq < 64; ++sq)
+        if (squares_[sq] && !(pressed_ && sq == selected_) && !inFlight(sq))
+            drawPiece(p, squareRect(sq), squares_[sq]);
+    p.setOpacity(1 - t);
+    for (auto [sq, piece] : fading_)
+        drawPiece(p, squareRect(sq), piece);
+    p.setOpacity(1);
+    for (const Slide &slide : slides_) {
+        const QRectF a = squareRect(slide.from), b = squareRect(slide.to);
+        drawPiece(p, a.translated((b.topLeft() - a.topLeft()) * t), slide.piece);
+    }
+    if (badgeSquare_ >= 0) {
+        const QRectF r = squareRect(badgeSquare_);
+        const qreal d = std::round(s * 0.36);
+        drawBadge(p, QRectF(r.right() - d * 0.9, r.top() - d * 0.1, d, d), badgeLabel_);
+    }
+    if (hint_.first >= 0 && hint_.second >= 0)
+        drawMark(p, hint_.first, hint_.second, hintColor);
+    for (int sq : circles_)
+        drawMark(p, sq, sq, markColor);
+    for (auto [from, to] : arrows_)
+        drawMark(p, from, to, markColor);
+    if (const int to = squareAt(mousePos_); markFrom_ >= 0 && to >= 0 && to != markFrom_)
+        drawMark(p, markFrom_, to, markColor);
+    if (barShown_)
+        drawEvaluationBar(p);
+    if (pressed_ && selected_ >= 0)
+        drawPiece(p, QRectF(mousePos_.x() - s / 2, mousePos_.y() - s / 2, s, s), squares_[selected_]);
+}
+
+bool BoardView::animating() const
+{
+    return frameTimer_->isActive();
+}
+
+// Pairs each piece that arrived on a square with the nearest one of its kind that left a square, then pawns
+// with the pieces they became or came back from, and slides each pair. Pieces that left unpaired fade out;
+// pieces that arrived unpaired (taken pieces put back) just appear.
+void BoardView::animateFrom(const std::array<int, 64> &before)
+{
+    std::vector<std::pair<int, int>> left, arrived; // square and piece
+    for (int sq = 0; sq < 64; ++sq) {
+        if (before[sq] && before[sq] != squares_[sq])
+            left.emplace_back(sq, before[sq]);
+        if (squares_[sq] && squares_[sq] != before[sq])
+            arrived.emplace_back(sq, squares_[sq]);
+    }
+    auto distance = [](int a, int b) {
+        const int df = fileOf(a) - fileOf(b), dr = rankOf(a) - rankOf(b);
+        return df * df + dr * dr;
+    };
+    for (bool promotion : {false, true}) {
+        for (auto it = arrived.begin(); it != arrived.end();) {
+            const auto [to, piece] = *it;
+            int best = -1;
+            for (int i = 0; i < int(left.size()); ++i) {
+                const int other = left[i].second;
+                const bool match = promotion ? colorOf(other) == colorOf(piece) && (typeOf(other) == Pawn) != (typeOf(piece) == Pawn)
+                                             : other == piece;
+                if (match && (best < 0 || distance(left[i].first, to) < distance(left[best].first, to)))
+                    best = i;
+            }
+            if (best < 0) {
+                ++it;
+                continue;
+            }
+            if (to != droppedAt_)
+                slides_.push_back({piece, left[best].first, to});
+            left.erase(left.begin() + best);
+            it = arrived.erase(it);
+        }
+    }
+    fading_ = std::move(left);
+    if (slides_.empty() && fading_.empty())
+        return;
+    // a frame per screen refresh; Qt's own animations stop at about 60 per second
+    animationDuration_ = animationMs_;
+    animationClock_.start();
+    frameTimer_->start(int(1000 / std::max<qreal>(screen()->refreshRate(), 60)));
+    update();
+}
+
+void BoardView::mousePressEvent(QMouseEvent *event)
+{
+    if (event->button() == Qt::RightButton) {
+        markFrom_ = squareAt(event->position());
+        mousePos_ = event->position();
+        update();
+        return;
+    }
+    if (event->button() != Qt::LeftButton)
+        return;
+    clearMarks();
+    const int sq = squareAt(event->position());
+    if (selected_ >= 0 && canMove(selected_, sq)) {
+        choose(selected_, sq);
+        return;
+    }
+    if (canPickUp(sq)) {
+        wasSelected_ = sq == selected_;
+        selected_ = sq;
+        pressed_ = true;
+        pressPos_ = mousePos_ = event->position();
+    } else {
+        selected_ = -1;
+        premove_ = {-1, -1};
+    }
+    update();
+    updateCursor(event->position());
+}
+
+void BoardView::mouseMoveEvent(QMouseEvent *event)
+{
+    mousePos_ = event->position();
+    if (pressed_ && !dragging_ && (mousePos_ - pressPos_).manhattanLength() >= QApplication::startDragDistance())
+        dragging_ = true;
+    if (pressed_ || markFrom_ >= 0)
+        update();
+    updateCursor(mousePos_);
+}
+
+void BoardView::mouseReleaseEvent(QMouseEvent *event)
+{
+    if (event->button() == Qt::RightButton) {
+        const int to = squareAt(event->position());
+        if (markFrom_ >= 0 && to >= 0)
+            toggleMark(markFrom_, to);
+        markFrom_ = -1;
+        update();
+        return;
+    }
+    if (event->button() != Qt::LeftButton || !pressed_)
+        return;
+    const bool dragged = dragging_;
+    pressed_ = dragging_ = false;
+    const int sq = squareAt(event->position());
+    if (sq == selected_) {
+        // a click on the selected piece deselects it
+        if (wasSelected_ && !dragged)
+            selected_ = -1;
+    } else if (canMove(selected_, sq)) {
+        if (dragged)
+            droppedAt_ = sq;
+        choose(selected_, sq);
+        return;
+    } else {
+        selected_ = -1;
+        if (dragged && sq >= 0)
+            emit illegalDrop();
+    }
+    update();
+    updateCursor(event->position());
+}
+
+void BoardView::choose(int from, int to)
+{
+    selected_ = -1;
+    pressed_ = dragging_ = false;
+    update();
+    if (premoving()) {
+        premove_ = {from, to};
+        emit premoveChosen(from, to);
+    } else {
+        emit moveChosen(from, to);
+    }
+}
+
+void BoardView::clearMarks()
+{
+    circles_.clear();
+    arrows_.clear();
+    update();
+}
+
+void BoardView::toggleMark(int from, int to)
+{
+    if (from == to) {
+        auto it = std::find(circles_.begin(), circles_.end(), from);
+        if (it == circles_.end())
+            circles_.push_back(from);
+        else
+            circles_.erase(it);
+        return;
+    }
+    auto it = std::find(arrows_.begin(), arrows_.end(), std::pair(from, to));
+    if (it == arrows_.end())
+        arrows_.emplace_back(from, to);
+    else
+        arrows_.erase(it);
+}
+
+// a ring inside the square, or an arrow from the centre of one square to the centre of another
+void BoardView::drawMark(QPainter &p, int from, int to, const QColor &color) const
+{
+    const QRectF a = squareRect(from);
+    const qreal s = a.width();
+    if (from == to) {
+        p.setPen(QPen(color, s * 0.07));
+        p.setBrush(Qt::NoBrush);
+        p.drawEllipse(a.adjusted(s * 0.06, s * 0.06, -s * 0.06, -s * 0.06));
+        return;
+    }
+    const QPointF start = a.center(), tip = squareRect(to).center();
+    const QPointF d = tip - start;
+    const QPointF u = d / std::hypot(d.x(), d.y());
+    const QPointF n(-u.y(), u.x());
+    const qreal shaft = s * 0.08, head = s * 0.2;
+    const QPointF base = tip - u * (s * 0.38);
+    // one polygon, so the translucent shaft and head do not overlap
+    const QPolygonF arrow{start + n * shaft, base + n * shaft, base + n * head, tip,
+                          base - n * head, base - n * shaft, start - n * shaft};
+    p.setPen(Qt::NoPen);
+    p.setBrush(color);
+    p.drawPolygon(arrow);
+}
+
+void BoardView::drawEvaluationBar(QPainter &p) const
+{
+    const QRectF board = boardRect();
+    const int bar = barWidth();
+    const QRectF r(board.left() - bar / 3 - bar, board.top(), bar, board.height());
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing, false);
+    p.fillRect(r, barBlack);
+    // White's share from the bottom, or from the top when the board is flipped
+    if (whiteWin_) {
+        const qreal white = std::round(r.height() * std::clamp(*whiteWin_, 0.0, 100.0) / 100);
+        p.fillRect(flipped_ ? QRectF(r.left(), r.top(), r.width(), white) : QRectF(r.left(), r.bottom() - white, r.width(), white), barWhite);
+        // the score at the end of the side ahead, in the other colour
+        const bool whiteAhead = *whiteWin_ >= 50;
+        QFont font = p.font();
+        font.setPixelSize(std::max(7, int(bar * 0.42)));
+        font.setBold(true);
+        p.setFont(font);
+        p.setPen(whiteAhead ? barBlack : barWhite);
+        const qreal h = bar * 1.1;
+        const bool atBottom = whiteAhead != flipped_;
+        p.drawText(QRectF(r.left() - bar, atBottom ? r.bottom() - h : r.top(), r.width() + 2 * bar, h), Qt::AlignCenter, score_);
+    }
+    p.setPen(QColor(128, 128, 128));
+    p.setBrush(Qt::NoBrush);
+    p.drawRect(r.adjusted(0, 0, -1, -1));
+    p.restore();
+}
+
+void BoardView::updateCursor(QPointF pos)
+{
+    const int sq = squareAt(pos);
+    if (pressed_)
+        setCursor(Qt::ClosedHandCursor);
+    else if (canPickUp(sq) || (selected_ >= 0 && canMove(selected_, sq)))
+        setCursor(Qt::PointingHandCursor);
+    else
+        unsetCursor();
+}

@@ -1,0 +1,144 @@
+# Chess
+
+Chess against a bot that runs on your computer, or against Maia-3, which plays like a person of a chosen rating. Games, also ones from other programs and sites, can be reviewed with Stockfish. Maia-3 and Stockfish are installed separately, see below. Written in C++20 with Qt 6 Widgets.
+
+## Build
+
+Needs CMake 3.16 or newer, a C++20 compiler, the Qt 6 Widgets and Multimedia development files (`qt6-base-dev` and `qt6-multimedia-dev` on Debian, Ubuntu and Mint) and `ffmpeg`, which decodes the MP3 files in `sounds/` during the build.
+
+```sh
+cmake -S . -B build
+cmake --build build
+./build/chess
+```
+
+The build defaults to Release, since the bot searches far less deep without optimization.
+
+## Maia-3
+
+[Maia-3](https://github.com/CSSLab/maia3), from the University of Toronto, is a neural network that plays the moves people of a given rating would play, from 600 to 2600, mistakes included. It is not part of the game. To play against it, and for the estimated ratings and how often players play each move in a review, install it with [uv](https://docs.astral.sh/uv/) (here with the CPU-only build of PyTorch, about 900 MB) and download its model (300 MB) once:
+
+```sh
+uv tool install --extra-index-url https://download.pytorch.org/whl/cpu "maia3 @ git+https://github.com/CSSLab/maia3"
+maia3-cache --model maia3-79m
+```
+
+The game looks for `maia3-uci` on the PATH (uv puts it in `~/.local/bin`); without it, Maia-3 is greyed out in the Opponent list. The game runs it as a separate program, started when Maia-3 is chosen, which takes about a second; after that its moves take about 0.1 s. The game runs it offline, so it never contacts Hugging Face, where the model comes from; that is why the model has to be downloaded first. For the review the game runs its own small script, `maia/review.py` (built into the game), on Maia-3's Python, which uv installs beside `maia3-uci`. Maia-3 is licensed under the AGPL-3.0.
+
+## Stockfish
+
+[Stockfish](https://stockfishchess.org) is the chess engine that reviews games (see Reviewing below). It is not part of the game. Install it with your package manager (`sudo apt install stockfish`), or put the program from its [download page](https://stockfishchess.org/download/) on the PATH, e.g. in `~/.local/bin`. The game looks for `stockfish` on the PATH; without it, **Review game** is greyed out. Stockfish is licensed under the GPL-3.0.
+
+## Playing
+
+- Move a piece by clicking it and then its target square, or by dragging it. Dots show where it can go, rings show captures. Any of your pieces can be picked up, also one that cannot move.
+- When a pawn reaches the last rank, pick the new piece from the column that opens.
+- Right-click a square to circle it, or drag with the right button to draw an arrow. Doing the same again removes it; a left click on the board clears them all.
+- Above and below the board are the pieces each side has taken, and how far it is ahead in material (pawn 1, knight and bishop 3, rook 5, queen 9), e.g. "+3".
+- Under the status is the name of the opening, found by position, so other move orders that reach a named position are recognized too. Its ECO code shows when you hover over it. Once the game leaves the known positions, the last name stays.
+- While the bot or Maia-3 is thinking, you can premove: pick up one of your pieces and put it where it should go, as for a move. Its two squares turn grey-blue, and once the opponent's piece has landed it is played if it is legal then, and dropped if not. Only one premove is kept, the last one made; clicking a square without one of your pieces cancels it, as do Take back, looking back and a new game. A premoved pawn promotes to a queen.
+- To look back, press Left or the ◀ button, or click a move in the list; Right or ▶ goes forward again. The board shows that position and the list marks its move, with the move's sound; going back one move sounds like a plain move. You cannot move while looking back; the game continues when you return to the last move.
+- **Take back** (Ctrl+Z) takes back your last move and the bot's reply.
+- **Resign** ends the game after asking.
+- **Flip board** (Ctrl+F) turns the board around.
+- **Save game…** (Ctrl+S) saves the game as a PGN file, the usual format for chess games, which other chess programs and sites can also open.
+- **Open game…** (Ctrl+O) opens a saved game, or a PGN file from another program or site, to replay it from the start with Left, Right or clicks in the move list. For a file with several games it asks which one. Players' ratings and clock times are read where the file has them, as lichess and chess.com write them. **Start** begins a new game.
+- **Paste game…** opens a game in PGN or a position in FEN that you copied, e.g. from lichess or chess.com.
+- **Review game** lets Stockfish judge every move of a game that has ended or was opened or pasted, see Reviewing.
+- **Puzzles** shows chess puzzles to solve, see Puzzles.
+- **New game**: choose your color (White, Black or Random) and press **Start** (Ctrl+N).
+- **Opening** in New game, to practise one: click it and type words of the opening's name in any order, or its ECO code, e.g. "sicilian najdorf", "grunfeld" or "B90"; accents and case do not matter. Up and Down move through the names found, Enter takes one, and the moves of the selected opening show under the list. New games then start after its moves, against the bot or Maia-3, and Take back stops there. **None** starts from the usual position. The names are lichess's, see below; where several lines have the same name, the shortest one is used, so 3,177 names are listed.
+- **Drill opening**, beside Start once an opening is chosen, starts from the usual position: you find your side's moves of the opening, and the opponent plays its side's after the bot delay. Only the opening's move counts. Another move gets a red cross and is taken back; after one wrong try a blue ring marks the piece to move, after two a blue arrow shows the move. Each move found gets the Book badge, and a premove counts like a move. Once the opening's moves are played, the status says how many wrong moves you made, and the game goes on against the bot or Maia-3; Take back stops there.
+- **Opponent**: the bot, or Maia-3 if it is installed. A change applies from the opponent's next move.
+- **Bot level** applies from the bot's next move:
+
+| Level | How the bot plays |
+|---|---|
+| Beginner | looks at its own move only, with large random errors |
+| Easy | looks at its move and your reply, with random errors |
+| Medium | looks 4 half-moves ahead, with small random errors |
+| Hard | thinks up to 1 second per move |
+| Expert | thinks up to 3 seconds per move |
+
+- **Maia rating** (shown instead of the bot level for Maia-3, 1500 by default) is the rating of the players whose moves Maia-3 plays, from 600 to 2600. It applies from Maia-3's next move.
+- **Bot delay** is the shortest time from your move to the bot's or Maia-3's reply (0.5 s by default). Time spent thinking counts toward it.
+- **Animation** sets how fast moved pieces slide to their squares: Off, Fast (0.1 s), Normal (0.2 s, the default) or Slow (0.4 s). A piece you drag stays where you drop it.
+- **Sound** turns the sounds on or off: your moves, the bot's moves, captures, castling, promotion, check, the start and end of a game, dropping a piece where it cannot go, making a premove, and stepping through moves.
+- **Piece icons in moves** shows the move list with piece images instead of letters, e.g. a knight instead of N.
+
+The settings (opponent, bot level, Maia rating, bot delay, animation, sound, piece icons, the color to play and the opening) are kept in `~/.config/chess/chess.conf` and restored at the next start; the first game uses the saved color. The puzzle rating, the puzzles played and the puzzle filters are kept there too.
+
+All rules are supported, including castling, en passant and promotion. Checkmate, stalemate, threefold repetition, the 50-move rule and positions where neither side can mate end the game automatically.
+
+The piece images in `pieces/`, the sounds in `sounds/`, the opening names in `openings/` and the puzzles in `puzzles/` are built into the program. The opening names come from [lichess's chess-openings](https://github.com/lichess-org/chess-openings), which is in the public domain (CC0).
+
+## Puzzles
+
+**Puzzles** replaces the settings and New game with the puzzle box; **Close puzzles** goes back to a new game, as do opening or pasting a game.
+
+- Each puzzle starts from a position in a real game. After a moment the opponent makes a move; then find the best reply for the side the status names, which is at the bottom of the board.
+- Only the solution's moves count, except that any move that gives mate also solves the puzzle. A right move gets a green star and the opponent answers; keep going until the puzzle is solved. A wrong move gets a red cross and is taken back, and you can try again.
+- **Hint** circles the piece that makes the next move of the solution in blue; pressed again, it shows the move as a blue arrow. Each of your moves has its own hint. Like a wrong move, a hint means the puzzle counts as not solved.
+- **Solution** plays out the rest of the solution.
+- **Next puzzle** gives a puzzle you have not played, near your rating. Once you have played every puzzle with the theme and opening chosen, played ones come again.
+- **Your rating** starts at 1500. It goes up when you solve a puzzle without a wrong move or a hint, and down otherwise, including after Solution. Only the first time you play a puzzle counts, with the puzzle's rating as the opponent's in the Glicko rating system. The first puzzles move it by a few hundred points; after a few dozen it changes by about 10 a puzzle. The puzzles' ratings are lichess's puzzle ratings, which are not game ratings.
+- **Theme** picks puzzles of one kind, e.g. Fork, Mate in 2 or Rook endgame. Hover over a theme for how many puzzles have it.
+- **Opening** picks puzzles from games that began with an opening: type words of its name, as for New game. Under the status is the opening of the game the shown puzzle comes from. Lichess gives the opening only for puzzles that start before move 20, 28% of these; it tags some with older names, e.g. "Russian Game" for what its opening names now call Petrov's Defense, and those are listed as lichess spells them.
+- Once the puzzle is over, the box shows its lichess id, its rating and its themes. Left and Right step through its moves.
+
+The puzzles are 105,242 of the 6,193,530 in [lichess's puzzle database](https://database.lichess.org/#puzzles), which is in the public domain (CC0). `puzzles/select.py` picked them from the November 2026 file. From each 100-point rating band it takes the 3,500 most played puzzles with a popularity of at least 85 (lichess's score from −100 to 100, likes minus dislikes as a share of the votes) and a rating deviation of at most 90; where a band has fewer, it fills up with ones of at least 80 and 100, played at least 100 times. Then it adds the 300 most played of each theme, the 50 of each opening and the 5 of each variation, where there are that many. They are stored as tab-separated lines compressed for Qt's `qUncompress`, 5.2 MB. To pick them again from a newer file (needs `zstd`):
+
+```sh
+python3 puzzles/select.py lichess_db_puzzle.csv.zst puzzles/puzzles.qz
+```
+
+## Reviewing
+
+**Review game** has Stockfish evaluate each position of the game. It runs one Stockfish program per two processor threads (4 on an 8-thread processor), each with one thread and 64 MB of memory for its search, and each evaluating its own positions; a game of 40 moves takes about 20 s with 4. Each position is evaluated on its own, so reviewing a game again gives the same results. The results fill in as they come:
+
+- In the move list, each move gets a label for how much it lowered the mover's chances of winning. The chances come from Stockfish's score on lichess's curve, and the limits are chess.com's:
+
+| Label | Chances lost |
+|---|---|
+| Book (≡) | a move of a named opening: the moves up to the last position with an opening name |
+| Best (★) | none, or Stockfish's own choice |
+| Excellent (thumbs up) | up to 2% |
+| Good (✓) | up to 5% |
+| Inaccuracy (?!) | up to 10% |
+| Mistake (?) | up to 20% |
+| Blunder (??) | more |
+
+- Three labels look beyond the chances a move lost. A move "keeps the chances" if it loses at most 2% (Best or Excellent), and is "hard to find" if, by Maia-3, players of the mover's rating play it less than 20% of the time.
+  - **Miss** (✕) takes the place of Inaccuracy, Mistake or Blunder when the opponent's last move, not a book move, lost at least 10%, and this move gives back at least half of that, but not more than that plus 5%: it failed to punish the opponent's mistake.
+  - **Great** (!), if Maia-3 is installed: a move that keeps the chances where Stockfish's best move that does not loses at least 10%, and the moves that keep the chances are, together, hard to find.
+  - **Brilliant** (!!), if Maia-3 is installed: a hard-to-find move that keeps the chances and gives up a piece. Giving up a piece means that by capturing straight after it, the opponent wins at least 1 in material and at least 2 in pieces (a knight or bishop counts 3, a rook 5, a queen 9, pawns are left out), so a knight for two pawns or a rook for a knight counts, a pawn does not. Stockfish's best other move must leave the mover under 90% (so not clearly winning anyway), and the move must leave the mover at least 45%.
+  - Great and Brilliant use the same rating as the Maia-3 line in the comment box, and appear once Maia-3 has scored the game.
+  - These limits were chosen on 58 rated lichess games from September 2025 (116 players rated 800 to 2600, mostly 5 and 10 minute games), reviewed as the game reviews them. Per player and game there were 1.10 misses, 0.18 great moves and 0.03 brilliant ones (3 in all), against 1.57 mistakes and 1.64 blunders. Most sacrifices that keep the chances came in decided positions, where nearly any move does; the conditions on the chances leave those out.
+
+- Above the moves are a graph of White's chances over the game, each side's accuracy computed as lichess does, and how many moves of each label it played. Dots on the graph mark inaccuracies, mistakes, misses and blunders; clicking the graph goes to that position. The Brilliant and Great columns are only there if Maia-3 is installed.
+- If Maia-3 is installed, a second, purple line on the graph shows the practical chances: what players of the side to move's rating get from a position on average. For each move they might play, Maia-3 gives how often they play it and Stockfish its evaluation after it; the practical chances are the evaluations weighted by those chances. A position that is +3 only if one hard move is found has practical chances well below +3. Alone they swing back and forth, as each position shows one side's mistakes, so the line shows each position's practical chances averaged with the next one's. On the 58 lichess games above, the side to move's practical chances were 4% below Stockfish's on average, and 11% or more below in one position in ten.
+- For these, once Maia-3 has scored the game, Stockfish also scores the likely moves its best three and the move played leave out: the likeliest others, up to 10, until the scored moves hold 95% of Maia-3's chances. That takes about 0.13 s per move on one thread; the review of Morphy's Opera game (33 moves) took 19 s in all, where Stockfish's evaluations alone take 9 s and Maia-3's scores 11 s.
+- Under these, if Maia-3 is installed, each side's estimated rating: the rating at which Maia-3 finds that side's moves most likely, on lichess's rating scale. It needs at least 15 moves by a side. On 230 players of lichess games from September 2025, after taking off the 110 by which it ran high, it was off by about 260 on average with 15 moves, 220 with 20 and 190 with 30 or more; its tooltip gives the figure for the game. Maia-3 scores the game on the processor threads Stockfish leaves; for a game of 40 moves the rating comes after about 30 s.
+- Under the estimated ratings, a box in the color of the shown move's label says what the move is, then on separate lines the evaluation before and after it, Stockfish's best line (as many moves of it as fit), how often players of the mover's rating play the move and Stockfish's best move, and the practical chances before it, "In practice at 1500: +0.4" (both if Maia-3 is installed), and the time the move took if the game has clock times. Practical chances are given as the evaluation with those chances on lichess's curve, so they go up to +10.0, which a mate also counts as.
+- The rating for how often a move is played is the player's rating in the game file if it has one, else the estimated rating, else 1500. Maia-3 gives it with both players at that rating, so "Maia-3 at 1500: played 15%, best 2%" means 15% of players rated 1500 would play the move played, and 2% the best move: the best move is hard to find at that level. The line appears once Maia-3 has scored the game, with the estimated ratings.
+- Beside the board, a bar shows the evaluation of the shown position, e.g. +0.4, or M3 when the side ahead mates in 3. The shown move's label sits on its square, and an arrow shows Stockfish's best move unless it was played, or the move played was Best or Book.
+- **Next key move** goes to the next inaccuracy, mistake, miss or blunder.
+- **Retry** sets up the position before the shown move, to find a better one. Stockfish judges your move; **Try again** takes it back for another try.
+- **Close review** goes back to the game. While reviewing, the settings, Take back, Resign and New game (with Ctrl+Z and Ctrl+N) make room for the review. A new game, or opening or pasting one, also ends the review.
+
+## Source
+
+- `src/board.*`: rules, move generation, FEN and move notation
+- `src/pgn.*`: reading and writing games as PGN, and splitting files with several games
+- `src/openings.*`: opening names by position, and each name's line
+- `src/puzzles.*`: reading the puzzles, which moves solve them, the puzzle rating and picking a puzzle
+- `puzzles/select.py`: picking the puzzles from lichess's puzzle database
+- `src/engine.*`: the bot (alpha-beta search with a transposition table) and its levels
+- `src/maia.*`: running Maia-3 and asking it for moves, and running the review script
+- `maia/review.py`: scoring a game's moves with Maia-3 at each rating, for the estimated ratings and how often each move is played
+- `src/stockfish.*`: running Stockfish and asking it for evaluations
+- `src/review.*`: win chances, accuracy, move labels, estimated ratings, move chances by rating and practical chances
+- `src/badges.*`, `src/evalgraph.*`: the label badges and the graph of a review
+- `src/boardview.*`, `src/pieces.*`: the board widget, its animations, the taken pieces and piece drawing
+- `src/mainwindow.*`: the window, game flow, opening drills, looking back, reviewing, puzzles, saving, opening and settings, and the bot's thread
+- `src/sounds.*`: which sounds a move gets, mixing them, and the audio output

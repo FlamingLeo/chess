@@ -1,0 +1,197 @@
+#include "stockfish.h"
+
+#include <QProcess>
+#include <QStandardPaths>
+#include <QThread>
+#include <algorithm>
+
+using chess::Score;
+
+QString Stockfish::program()
+{
+    return QStandardPaths::findExecutable("stockfish");
+}
+
+int Stockfish::defaultCount()
+{
+    return std::max(1, QThread::idealThreadCount() / 2);
+}
+
+Stockfish::Stockfish(int count, QObject *parent)
+    : QObject(parent), count_(std::max(1, count))
+{
+}
+
+Stockfish::~Stockfish()
+{
+    // no signals while the window closes; all are told to quit before waiting for any
+    for (const auto &engine : engines_) {
+        disconnect(engine->process, nullptr, this, nullptr);
+        if (engine->searching)
+            send(*engine, "stop");
+        send(*engine, "quit");
+        engine->process->closeWriteChannel();
+    }
+    for (const auto &engine : engines_)
+        if (!engine->process->waitForFinished(1000)) {
+            engine->process->kill();
+            engine->process->waitForFinished(1000);
+        }
+}
+
+// Starts another program; null if it cannot start, and failed() has been sent.
+Stockfish::Engine *Stockfish::start()
+{
+    engines_.push_back(std::make_unique<Engine>());
+    Engine *engine = engines_.back().get();
+    QProcess *process = engine->process = new QProcess(this);
+    connect(process, &QProcess::readyReadStandardOutput, this, [this, engine] { readOutput(*engine); });
+    connect(process, &QProcess::readyReadStandardError, this, [engine] {
+        engine->errors = (engine->errors + QString::fromLocal8Bit(engine->process->readAllStandardError())).right(4000);
+    });
+    connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart)
+            stopped(tr("Stockfish could not be started: %1").arg(process->errorString()));
+    });
+    connect(process, &QProcess::finished, this, [this, engine](int code, QProcess::ExitStatus status) {
+        // the last line of its error output says why
+        engine->errors += QString::fromLocal8Bit(engine->process->readAllStandardError());
+        const QStringList lines = engine->errors.split('\n', Qt::SkipEmptyParts);
+        if (!lines.isEmpty())
+            stopped(tr("Stockfish stopped: %1").arg(lines.last().trimmed()));
+        else
+            stopped(status == QProcess::CrashExit ? tr("Stockfish crashed.") : tr("Stockfish stopped with exit code %1.").arg(code));
+    });
+    process->start(program(), {});
+    if (engines_.empty() || engines_.back().get() != engine)
+        return nullptr;
+    // one thread each, as several run side by side
+    send(*engine, "uci");
+    send(*engine, "setoption name Threads value 1");
+    send(*engine, "setoption name Hash value 64");
+    send(*engine, QString("setoption name MultiPV value %1").arg(multiPv));
+    send(*engine, "isready");
+    return engine;
+}
+
+void Stockfish::evaluate(int id, const QString &fen, const QStringList &moves, bool first)
+{
+    const Request request{id, fen, moves, {}};
+    if (first)
+        queue_.push_front(request);
+    else
+        queue_.push_back(request);
+    next();
+}
+
+void Stockfish::evaluateMoves(int id, const QString &fen, const QStringList &moves, const QStringList &searchMoves)
+{
+    queue_.push_back({id, fen, moves, searchMoves});
+    next();
+}
+
+void Stockfish::clear()
+{
+    queue_.clear();
+    for (const auto &engine : engines_)
+        if (engine->searching && !engine->dropped) {
+            engine->dropped = true;
+            send(*engine, "stop");
+        }
+}
+
+// Gives the queued positions to programs that are not busy, starting more while there are fewer than count_.
+void Stockfish::next()
+{
+    while (!queue_.empty()) {
+        const auto idle = std::find_if(engines_.begin(), engines_.end(), [](const auto &engine) { return !engine->searching; });
+        Engine *engine = idle != engines_.end() ? idle->get() : int(engines_.size()) < count_ ? start() : nullptr;
+        if (!engine)
+            return;
+        const Request request = queue_.front();
+        queue_.pop_front();
+        engine->searching = true;
+        engine->searchId = request.id;
+        engine->dropped = false;
+        engine->lines.clear();
+        const int lineCount = request.searchMoves.isEmpty() ? multiPv : int(request.searchMoves.size());
+        if (engine->lineCount != lineCount) {
+            engine->lineCount = lineCount;
+            send(*engine, QString("setoption name MultiPV value %1").arg(lineCount));
+        }
+        send(*engine, "ucinewgame");
+        send(*engine, "position fen " + request.fen + (request.moves.isEmpty() ? QString() : " moves " + request.moves.join(' ')));
+        if (request.searchMoves.isEmpty())
+            send(*engine, QString("go nodes %1").arg(nodes));
+        else
+            send(*engine, QString("go nodes %1 searchmoves %2").arg(movesNodes * lineCount).arg(request.searchMoves.join(' ')));
+    }
+}
+
+void Stockfish::send(Engine &engine, const QString &command)
+{
+    engine.process->write(command.toUtf8() + '\n');
+}
+
+void Stockfish::readOutput(Engine &engine)
+{
+    while (engine.process->canReadLine()) {
+        const QStringList words = QString::fromUtf8(engine.process->readLine()).trimmed().split(' ', Qt::SkipEmptyParts);
+        if (words.isEmpty() || !engine.searching)
+            continue;
+        if (words[0] == "bestmove") {
+            engine.searching = false;
+            std::vector<Line> lines = std::move(engine.lines);
+            engine.lines.clear();
+            std::erase_if(lines, [](const Line &line) { return line.moves.isEmpty(); });
+            if (!engine.dropped)
+                emit evaluated(engine.searchId, lines);
+            next();
+            continue;
+        }
+
+        // "info ... multipv 2 score cp 31 ... pv e2e4 e7e5": the latest line for each multipv number, without
+        // the ones whose score is only a bound
+        if (words[0] != "info")
+            continue;
+        int number = 1;
+        Score score;
+        bool scored = false;
+        QStringList moves;
+        for (int i = 1; i < words.size(); ++i) {
+            if (words[i] == "multipv" && i + 1 < words.size()) {
+                number = words[++i].toInt();
+            } else if (words[i] == "score" && i + 2 < words.size()) {
+                score = {words[i + 1] == "mate", words[i + 2].toInt()};
+                scored = words[i + 1] == "mate" || words[i + 1] == "cp";
+                i += 2;
+                if (i + 1 < words.size() && words[i + 1].endsWith("bound"))
+                    scored = false;
+            } else if (words[i] == "pv") {
+                moves = words.mid(i + 1);
+                break;
+            }
+        }
+        if (!scored || moves.isEmpty() || number < 1 || number > engine.lineCount)
+            continue;
+        if (int(engine.lines.size()) < number)
+            engine.lines.resize(number);
+        engine.lines[number - 1] = {score, moves};
+    }
+}
+
+// A program failed: all are stopped, so the failure is told once.
+void Stockfish::stopped(const QString &message)
+{
+    queue_.clear();
+    for (const auto &engine : engines_) {
+        disconnect(engine->process, nullptr, this, nullptr);
+        if (engine->process->state() != QProcess::NotRunning) {
+            engine->process->kill();
+            engine->process->waitForFinished(1000);
+        }
+        engine->process->deleteLater();
+    }
+    engines_.clear();
+    emit failed(message);
+}

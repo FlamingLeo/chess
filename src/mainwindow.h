@@ -1,0 +1,275 @@
+#pragma once
+
+#include <QElapsedTimer>
+#include <QStringList>
+#include <QWidget>
+#include <array>
+#include <atomic>
+#include <optional>
+
+#include "engine.h"
+#include "maia.h"
+#include "openings.h"
+#include "puzzles.h"
+#include "review.h"
+
+class BoardView;
+class EvalGraph;
+class Maia;
+class Stockfish;
+class QCheckBox;
+class QComboBox;
+class QFrame;
+class QLabel;
+class QPushButton;
+class QTableWidget;
+class QThread;
+class QTimer;
+class QToolButton;
+class Sounds;
+
+class MainWindow : public QWidget {
+    Q_OBJECT
+
+public:
+    MainWindow();
+    ~MainWindow() override;
+
+    // Starts a game from the given position, the user playing `user` against the bot, with `moves` played from it
+    // already (an opening's line), which Take back does not take back. In a drill the moves are not played: the user
+    // has to find their side's, the opponent plays the other side's, and the game goes on after them.
+    void newGame(chess::Color user, const std::string &fen = chess::Board::startFen, const std::vector<chess::Move> &moves = {},
+                 bool drill = false);
+    const chess::Board &board() const { return board_; }
+    // the bot is searching, or holding its move back for the bot delay
+    bool botThinking() const;
+    // Saves the game as PGN, or opens a saved one to replay it. Return "" on success, otherwise what went wrong.
+    // A file with several games asks which one.
+    QString saveGame(const QString &path);
+    QString openGame(const QString &path);
+    // Stockfish is reviewing the game, or has; finished when it has evaluated every position
+    bool reviewing() const { return reviewing_; }
+    bool reviewFinished() const;
+    // moves from the start to the position on the board: fewer than played while looking back
+    int shownPly() const { return viewPly_ >= 0 ? viewPly_ : board_.plies(); }
+    // Maia-3 is scoring the reviewed game's moves
+    bool maiaScoring() const { return maiaScoring_; }
+    // Stockfish is scoring Maia-3's likely moves for the practical chances
+    bool practicalScoring() const;
+    // the puzzles built into the game, read on first use
+    static const chess::PuzzleSet &puzzleSet();
+    // Shows a puzzle by its index in puzzleSet(), in the puzzles; -1 for none.
+    void showPuzzle(int index);
+    bool inPuzzles() const { return puzzles_; }
+    int puzzleIndex() const { return puzzleIndex_; }
+
+private:
+    void startClicked(bool drill = false);
+    void setOpening(int index);
+    void puzzlesClicked();
+    void fillPuzzleFilters();
+    void setPuzzleOpening(int index);
+    void nextPuzzle();
+    void puzzleMove(chess::Move m);
+    void puzzleStep();
+    void hintClicked();
+    void solutionClicked();
+    void ratePuzzle(bool solved);
+    void stopPuzzles();
+    // whether the user can make a move in the puzzle now
+    bool puzzleTurn() const;
+    QString puzzleStatus() const;
+    void refreshPuzzle();
+    void moveChosen(int from, int to);
+    int askPromotion(int to, chess::Color side);
+    void play(chess::Move m);
+    bool maiaChosen() const;
+    void startBotIfItsTurn();
+    void botFinished(chess::SearchResult result, int generation);
+    void botMoved(chess::Move m);
+    void playPremove();
+    void stopBot();
+    void userMove(chess::Move m);
+    void showWrongMove(chess::Move m);
+    // in a drill, before the end of its line
+    bool drilling() const { return board_.plies() < int(drillLine_.size()); }
+    void takeBack();
+    void resign();
+    bool gameOver();
+    void showPly(int ply);
+    void saveClicked();
+    void openClicked();
+    void pasteClicked();
+    // Opens a game of a PGN text, asking which one if there are several, or a position in FEN. `source` names the
+    // text in errors, `kind` starts the status, as in "Saved game".
+    QString openText(const std::string &text, const QString &source, const QString &kind);
+    chess::Board positionAt(int ply) const;
+    // the side to move after `ply` moves
+    chess::Color sideAt(int ply) const { return ply % 2 == 0 ? firstSide_ : chess::opposite(firstSide_); }
+    void reviewClicked();
+    void stopReview();
+    void evaluated(int id, const std::vector<chess::EngineLine> &lines);
+    void updateReview();
+    std::optional<double> whiteWin(int ply) const;
+    void askPractical(int ply);
+    std::optional<double> practicalWin(int ply) const;
+    // what the review says about a move: its label if it has one, a title, then lines of detail, and what the
+    // lines mean
+    struct Comment {
+        std::optional<chess::Label> label;
+        QString title;
+        QStringList lines;
+        QString toolTip = {};
+    };
+    Comment moveComment(int ply) const;
+    bool commentFits(const Comment &comment) const;
+    void showComment(const Comment &comment);
+    void refreshReview(const chess::Board &shown);
+    void showRating();
+    int chanceRating(chess::Color side) const;
+    void nextKeyMove();
+    void retryClicked();
+    void tryMove(chess::Move m);
+    QString moveName(int index) const;
+    int userMoves() const;
+    void refresh();
+    QString statusText(chess::Result result) const;
+
+    chess::Board board_;
+    chess::Color user_ = chess::White;
+    chess::Color firstSide_ = chess::White;
+    int firstMoveNumber_ = 1;
+    std::vector<QString> sans_;
+
+    chess::Engine engine_;
+    std::atomic<bool> stop_ = false;
+    QThread *bot_ = nullptr;
+    int generation_ = 0; // results of stopped searches carry an old number and are dropped
+    uint64_t seed_ = 0;
+    QElapsedTimer botClock_; // since the bot's turn began
+    QTimer *botDelay_;
+    QTimer *premoveDelay_; // until the opponent's piece has landed
+    chess::Move premove_;  // waiting for it
+    chess::Move botMove_{};  // found, waiting for the delay to pass
+    Maia *maia_;
+    QString maiaError_; // why Maia-3 stopped, shown on its turn
+    bool resigned_ = false;
+    int viewPly_ = -1;     // the position looked back at, in moves from the start; -1 for the latest
+    bool replay_ = false;  // an opened saved game: its moves can be looked at, not played on
+    QString replayStatus_; // what the status says during a replay
+    std::vector<double> clocks_; // the replayed game's clock times after each move, as in chess::Game
+    double increment_ = 0;       // seconds added to a clock after each move
+    Sounds *sounds_;
+
+    // the review: Stockfish's evaluation of each position from the first, the moves' labels and the accuracy
+    Stockfish *stockfish_;
+    bool stockfishInstalled_;
+    QString stockfishError_;
+    bool reviewing_ = false;
+    std::vector<std::optional<chess::Evaluation>> evals_;
+    std::vector<std::optional<chess::Label>> labels_;
+    std::optional<std::array<double, 2>> accuracy_;
+    int bookMoves_ = 0;
+    // trying a move again: the position it was made in, the move tried, what it is
+    int retryPly_ = -1;
+    chess::Move retryMove_{};
+    std::optional<chess::Label> retryLabel_;
+    int retryId_ = 0; // Stockfish's evaluations for retries have negative ids, the latest one is wanted
+    // what Maia-3 makes of the reviewed game's moves: whether it is installed, scoring them, what it found and why it
+    // could not; each side's moves and estimated rating
+    MaiaReview *maiaReview_;
+    bool maiaReviewInstalled_;
+    bool maiaScoring_ = false;
+    std::optional<MaiaScores> maiaScores_;
+    QString maiaReviewError_;
+    std::array<int, 2> sideMoves_{};
+    std::array<std::optional<int>, 2> ratings_;
+    std::array<int, 2> gameRatings_{}; // the players' ratings in an opened game, 0 where it has none
+    // for the practical chances, Stockfish's lines for the moves practicalMoves adds in each position before a move:
+    // empty where it adds none, unknown until scored; no entries before Maia-3 has scored the game
+    std::vector<std::optional<chess::Evaluation>> practicalEvals_;
+
+    BoardView *view_;
+    QLabel *status_;
+    QLabel *opening_;
+    QTableWidget *moves_;
+    QComboBox *opponent_;
+    QComboBox *level_;
+    QComboBox *maiaElo_;
+    QComboBox *delay_;
+    QComboBox *animation_;
+    QCheckBox *sound_;
+    QCheckBox *pieceIcons_;
+    QPushButton *takeBack_;
+    QPushButton *resign_;
+    QPushButton *flip_;
+    QToolButton *back_;
+    QToolButton *forward_;
+    QPushButton *save_;
+    QPushButton *open_;
+    QPushButton *paste_;
+    QPushButton *review_;
+    QPushButton *nextKey_;
+    QPushButton *retry_;
+    QWidget *settingsBox_;
+    QWidget *newGameBox_;
+    QWidget *reviewBox_;
+    EvalGraph *graph_;
+    QLabel *accuracyCells_[2];   // by side
+    QLabel *countCells_[2][chess::labelCount]; // by side and label
+    QLabel *rating_;    int badgeSize_;              // of the badges beside the review's text
+    QFrame *commentBox_;
+    QLabel *commentBadge_;
+    QLabel *commentTitle_;
+    QLabel *comment_;            // the comment's lines
+    QComboBox *color_;
+    QComboBox *openingChoice_;                   // shows the opening chosen in its dialog
+    std::vector<chess::OpeningLine> openingLines_; // by name
+    int openingIndex_ = -1;                       // in openingLines_, -1 for none
+    int openingPlies_ = 0;                        // the opening's moves at the start of the game
+    QPushButton *start_;
+    // a drill: the opening's moves to find, from the start; empty if the game is not one. The wrong moves made, and
+    // the wrong tries at the book move to find now: after one its piece is shown, after two the move.
+    std::vector<chess::Move> drillLine_;
+    int drillWrong_ = 0;
+    int drillTries_ = 0;
+    QPushButton *drill_;
+
+    // the puzzles: whether they are shown, the puzzle by its index in puzzleSet() and its moves from its position
+    // (the opponent's first), how it is going; the rating, the puzzles played and how many were solved
+    bool puzzles_ = false;
+    int puzzleIndex_ = -1;
+    std::vector<chess::Move> puzzleMoves_;
+    bool puzzleFailed_ = false;   // a wrong move was made, or a hint or the solution shown: it counts as not solved
+    bool puzzleHinted_ = false;   // a hint was shown
+    int puzzleHint_ = 0;          // the hint shown for the user's next move: 1 the piece, 2 the move
+    bool puzzleDone_ = false;     // solved, or the solution has been shown to its end
+    bool showingSolution_ = false;
+    bool lastMoveWrong_ = false;  // the user's last try
+    std::optional<int> ratingChange_; // what this puzzle did to the rating, if it counted
+    chess::Move wrongMove_{};     // in a puzzle or a drill, shown until it is taken back
+    QTimer *puzzleTimer_;         // until the opponent's next move, or the solution's
+    QTimer *wrongTimer_;          // until the wrong move is taken back
+    chess::Rating puzzleRating_;
+    std::unordered_set<std::string> puzzlesPlayed_; // by id
+    int puzzlesSolved_ = 0;
+    // the openings the puzzles come from: the tag's index in puzzleSet().openings(), its name and how many puzzles
+    // come from it, by name; the names of all tags by index
+    struct PuzzleOpening {
+        int tag;
+        QString name;
+        int count;
+    };
+    std::vector<PuzzleOpening> puzzleOpenings_;
+    std::vector<QString> puzzleTagNames_;
+    int puzzleOpeningIndex_ = -1; // in puzzleOpenings_, -1 for any
+    QPushButton *puzzlesButton_;
+    QWidget *puzzleBox_;
+    QLabel *puzzleRatingLabel_;
+    QComboBox *puzzleTheme_;
+    QComboBox *puzzleOpening_;
+    QLabel *puzzleInfo_;
+    QPushButton *hint_;
+    QPushButton *solution_;
+    QPushButton *nextPuzzle_;
+};

@@ -1,0 +1,136 @@
+#pragma once
+
+#include <QElapsedTimer>
+#include <QWidget>
+#include <array>
+#include <optional>
+#include <vector>
+
+#include "board.h"
+#include "review.h"
+
+class QTimer;
+
+// Draws the board and lets the user pick a move by clicking or dragging.
+// While the opponent is to move, the user can pick up their own pieces and make a premove, shown on its two squares.
+// The right mouse button marks a square (click) or draws an arrow (drag); a left click clears them.
+// Changes of position slide the pieces that moved and fade out the ones that left the board.
+// A row above and below the board shows what the side there has taken and its lead in material. For a review it
+// can show an engine's move as an arrow, a move's label as a badge, and an evaluation bar beside the board.
+class BoardView : public QWidget {
+    Q_OBJECT
+
+public:
+    explicit BoardView(QWidget *parent = nullptr);
+
+    // a piece in flight: drawn sliding from one square to another
+    struct Slide {
+        int piece, from, to;
+    };
+
+    void setPosition(const chess::Board &board, bool animate = true);
+    // Moves the user may make now; an empty list locks the board. While unlocked, the side to move
+    // can pick up any of its pieces, also ones that cannot move. While it is locked, `premoves` are the moves the
+    // other side may premove, picking up its pieces the same way.
+    void setMovable(std::vector<chess::Move> moves, std::vector<chess::Move> premoves = {});
+    // the premove made, or -1 for none; a left click that picks up no piece clears it
+    void setPremove(int from, int to);
+    std::pair<int, int> premove() const { return premove_; }
+    // 0 turns the animation off
+    void setAnimationMs(int ms) { animationMs_ = ms; }
+    bool animating() const;
+    const std::vector<Slide> &slides() const { return slides_; }
+
+    // the pieces a side has taken, by kind (pawns, knights, bishops, rooks, queens), and how far it is ahead
+    // in material on the board, counting pawn 1, knight and bishop 3, rook 5, queen 9
+    struct Material {
+        std::vector<int> taken;
+        int ahead;
+    };
+    Material material(chess::Color side) const;
+    void setFlipped(bool flipped);
+    bool flipped() const { return flipped_; }
+    int selected() const { return selected_; }
+    QRectF squareRect(int sq) const;
+    void clearMarks();
+    const std::vector<int> &circles() const { return circles_; }
+    const std::vector<std::pair<int, int>> &arrows() const { return arrows_; }
+
+    // a move, as an arrow in a colour of its own, or a square, as a ring in that colour when `to` is `from`; -1 for none
+    void setHint(int from, int to);
+    std::pair<int, int> hint() const { return hint_; }
+    // a label's badge at the top right corner of a square; -1 for none
+    void setBadge(int square, chess::Label label = chess::Label::Best);
+    int badgeSquare() const { return badgeSquare_; }
+    chess::Label badgeLabel() const { return badgeLabel_; }
+    // A bar left of the board, filled from White's side to White's chances in percent, with `score` at the end of
+    // the side ahead; empty while there is no value.
+    void setEvaluationBar(bool shown);
+    bool evaluationBarShown() const { return barShown_; }
+    void setEvaluation(std::optional<double> whiteWin, const QString &score);
+    std::optional<double> evaluation() const { return whiteWin_; }
+    QString evaluationText() const { return score_; }
+
+    QSize sizeHint() const override { return {640, 640}; }
+    QSize minimumSizeHint() const override { return {240, 240}; }
+
+signals:
+    void moveChosen(int from, int to);
+    void premoveChosen(int from, int to);
+    // a piece was dropped on a square it cannot move to
+    void illegalDrop();
+
+protected:
+    void paintEvent(QPaintEvent *event) override;
+    void mousePressEvent(QMouseEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
+
+private:
+    QRectF boardRect() const;
+    int takenRowHeight() const;
+    void drawTaken(QPainter &painter, const QRectF &row, chess::Color side) const;
+    int squareAt(QPointF pos) const;
+    bool canPickUp(int sq) const;
+    bool canMove(int from, int to) const;
+    bool premoving() const { return movable_.empty() && !premovable_.empty(); }
+    void animateFrom(const std::array<int, 64> &before);
+    void choose(int from, int to);
+    void toggleMark(int from, int to);
+    int barWidth() const;
+    void drawMark(QPainter &painter, int from, int to, const QColor &color) const;
+    void drawEvaluationBar(QPainter &painter) const;
+    void updateCursor(QPointF pos);
+
+    std::array<int, 64> squares_{};
+    std::vector<int> captures_; // taken so far, in order
+    chess::Color sideToMove_ = chess::White;
+    chess::Move lastMove_{};
+    int checkSquare_ = -1;
+    std::vector<chess::Move> movable_;
+    std::vector<chess::Move> premovable_;
+    std::pair<int, int> premove_{-1, -1};
+    bool flipped_ = false;
+    int selected_ = -1;
+    bool wasSelected_ = false; // the pressed piece was already selected before the press
+    bool pressed_ = false;     // the pressed piece follows the mouse
+    bool dragging_ = false;    // the mouse moved far enough to make this a drag, not a click
+    QPointF pressPos_;
+    QPointF mousePos_;
+    std::vector<int> circles_;
+    std::vector<std::pair<int, int>> arrows_;
+    int markFrom_ = -1; // square where a right-button drag started
+    std::pair<int, int> hint_{-1, -1};
+    int badgeSquare_ = -1;
+    chess::Label badgeLabel_ = chess::Label::Best;
+    bool barShown_ = false;
+    std::optional<double> whiteWin_;
+    QString score_;
+    int animationMs_ = 200;
+    int animationDuration_ = 0;    // of the slides in flight
+    QElapsedTimer animationClock_; // since they started
+    QTimer *frameTimer_;           // repaints once per screen refresh while they fly
+    std::vector<Slide> slides_;
+    std::vector<std::pair<int, int>> fading_; // square and piece of each piece leaving the board
+    int droppedAt_ = -1;                      // a dragged piece just dropped here does not slide again
+};

@@ -1,0 +1,2526 @@
+#include "mainwindow.h"
+
+#include <QApplication>
+#include <QCheckBox>
+#include <QCollator>
+#include <QComboBox>
+#include <QDateTime>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QDir>
+#include <QFile>
+#include <QFileDialog>
+#include <QFormLayout>
+#include <QFrame>
+#include <QGridLayout>
+#include <QGroupBox>
+#include <QHeaderView>
+#include <QInputDialog>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMenu>
+#include <QMessageBox>
+#include <QPainter>
+#include <QPushButton>
+#include <QRandomGenerator>
+#include <QRegularExpression>
+#include <QSaveFile>
+#include <QSettings>
+#include <QShortcut>
+#include <QStandardItemModel>
+#include <QStandardPaths>
+#include <QStyledItemDelegate>
+#include <QStylePainter>
+#include <QTableWidget>
+#include <QThread>
+#include <QTimer>
+#include <QToolButton>
+#include <QVBoxLayout>
+#include <QWidgetAction>
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+#include "badges.h"
+#include "boardview.h"
+#include "evalgraph.h"
+#include "maia.h"
+#include "openings.h"
+#include "pgn.h"
+#include "pieces.h"
+#include "sounds.h"
+#include "stockfish.h"
+
+using namespace chess;
+
+namespace {
+
+// the width of the line around the review's comment, and the gap between its badge and title
+constexpr int commentBorder = 2;
+constexpr int commentGap = 6;
+
+// Stockfish's ids for the practical chances' lines start here, the review's positions at 0
+constexpr int practicalIds = 1 << 20;
+
+// the text with each move number joined to its move by a no-break space, so a wrapped line keeps them together
+QString keepMoveNumbers(const QString &text)
+{
+    static const QRegularExpression number(QStringLiteral("(\\d+\\.+) "));
+    return QString(text).replace(number, QStringLiteral("\\1\u00a0"));
+}
+
+// shortest time from the start of the bot's turn until its move appears
+const struct {
+    const char *name;
+    int ms;
+} botDelays[] = {{QT_TRANSLATE_NOOP("MainWindow", "None"), 0}, {"0.3 s", 300}, {"0.5 s", 500}, {"1 s", 1000}, {"2 s", 2000}};
+
+// how long a piece takes to slide to its square
+const struct {
+    const char *name;
+    int ms;
+} animationSpeeds[] = {{QT_TRANSLATE_NOOP("MainWindow", "Off"), 0},
+                       {QT_TRANSLATE_NOOP("MainWindow", "Fast"), 100},
+                       {QT_TRANSLATE_NOOP("MainWindow", "Normal"), 200},
+                       {QT_TRANSLATE_NOOP("MainWindow", "Slow"), 400}};
+
+// the opening names in the program's resources, read on first use
+const OpeningBook &openingBook()
+{
+    static const OpeningBook book = [] {
+        OpeningBook b;
+        for (const char *name : {"a", "b", "c", "d", "e"}) {
+            QFile file(QString(":/openings/%1.tsv").arg(name));
+            if (file.open(QIODevice::ReadOnly))
+                b.load(file.readAll().toStdString());
+        }
+        return b;
+    }();
+    return book;
+}
+
+// the moves of the game on `board`, and its first position
+std::vector<Move> movesFromStart(Board board, std::string &startFen)
+{
+    std::vector<Move> moves(board.plies());
+    for (size_t i = moves.size(); i > 0; --i) {
+        moves[i - 1] = board.lastMove();
+        board.unmakeMove();
+    }
+    startFen = board.fen();
+    return moves;
+}
+
+// the review's label of a move in the move list, a chess::Label
+constexpr int labelRole = Qt::UserRole + 1;
+
+// Draws a move with piece images in place of its piece letters (a knight for N) while pieceIcons is on, and the
+// badge of its label at the right end once the review has one.
+class MoveDelegate : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    bool pieceIcons = false;
+
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        paintMove(painter, option, index);
+        if (const QVariant label = index.data(labelRole); label.isValid()) {
+            const qreal d = std::round(option.rect.height() * 0.7);
+            drawBadge(*painter, QRectF(option.rect.right() - d - 3, option.rect.center().y() + 0.5 - d / 2, d, d), Label(label.toInt()));
+        }
+    }
+
+private:
+    void paintMove(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const
+    {
+        static const QString letters = QStringLiteral("NBRQK"); // PieceType order from Knight
+        QStyleOptionViewItem opt = option;
+        initStyleOption(&opt, index);
+        const QString san = opt.text;
+        if (!pieceIcons || std::none_of(san.begin(), san.end(), [](QChar c) { return letters.contains(c); })) {
+            QStyledItemDelegate::paint(painter, option, index);
+            return;
+        }
+
+        // the cell without text, then text and images where the style puts the text; the images in the text's
+        // colour, white pieces on a dark background and black ones on a light one
+        const QStyle *style = opt.widget ? opt.widget->style() : QApplication::style();
+        const int margin = style->pixelMetric(QStyle::PM_FocusFrameHMargin, nullptr, opt.widget) + 1;
+        const QRect area = style->subElementRect(QStyle::SE_ItemViewItemText, &opt, opt.widget).adjusted(margin, 0, -margin, 0);
+        opt.text.clear();
+        style->drawControl(QStyle::CE_ItemViewItem, &opt, painter, opt.widget);
+        QPalette::ColorGroup group = opt.state & QStyle::State_Enabled ? QPalette::Normal : QPalette::Disabled;
+        if (group == QPalette::Normal && !(opt.state & QStyle::State_Active))
+            group = QPalette::Inactive;
+        painter->save();
+        painter->setFont(opt.font);
+        const QColor text = opt.palette.color(group, QPalette::Text);
+        painter->setPen(text);
+        const QFontMetricsF metrics(opt.font);
+        const qreal icon = std::round(metrics.height() * 1.25);
+        const Color color = text.lightness() > 128 ? White : Black;
+        qreal x = area.left();
+        QString run;
+        auto drawRun = [&] {
+            painter->drawText(QRectF(x, area.top(), area.right() + 1 - x, area.height()), Qt::AlignLeft | Qt::AlignVCenter, run);
+            x += metrics.horizontalAdvance(run);
+            run.clear();
+        };
+        for (QChar c : san) {
+            const int i = letters.indexOf(c);
+            if (i < 0) {
+                run += c;
+                continue;
+            }
+            drawRun();
+            const QRectF square(std::round(x), std::round(area.center().y() + 0.5 - icon / 2), icon, icon);
+            drawPiece(*painter, square, makePiece(color, PieceType(Knight + i)));
+            x += icon * 0.9; // the images have a margin
+        }
+        drawRun();
+        painter->restore();
+    }
+};
+
+QString translated(const char *text)
+{
+    return QCoreApplication::translate("MainWindow", text);
+}
+
+// A score from White's side: "+0.4", "−3.1", "M3" when White mates in 3, "−M2" when Black mates in 2, the
+// result when the side to move is checkmated. `side` is the side the score is for.
+QString scoreText(Score score, Color side)
+{
+    if (score.mate && score.value == 0)
+        return side == White ? QStringLiteral("0-1") : QStringLiteral("1-0");
+    const int value = side == White ? score.value : -score.value;
+    if (score.mate)
+        return value > 0 ? QStringLiteral("M%1").arg(value) : QStringLiteral("\u2212M%1").arg(-value);
+    const QString number = QString::number(std::abs(value) / 100.0, 'f', 1);
+    return number == "0.0" ? number : (value > 0 ? '+' : QChar(0x2212)) + number;
+}
+
+// the same for the evaluation bar, without the sign, as the bar shows who is ahead
+QString barText(Score score, Color side)
+{
+    if (score.mate)
+        return score.value == 0 ? scoreText(score, side) : QStringLiteral("M%1").arg(std::abs(score.value));
+    const double pawns = std::abs(score.value) / 100.0;
+    return QString::number(pawns, 'f', pawns >= 9.95 ? 0 : 1);
+}
+
+// moves from `board` numbered as in "14. Nf3 Nc6 15. O-O" or "14... Nc6 15. O-O", at most `count`
+QString lineText(Board board, const std::vector<Move> &moves, int count)
+{
+    QStringList words;
+    for (int i = 0; i < int(moves.size()) && i < count; ++i) {
+        if (board.sideToMove() == White)
+            words << QStringLiteral("%1.").arg(board.fullmoveNumber());
+        else if (i == 0)
+            words << QStringLiteral("%1...").arg(board.fullmoveNumber());
+        words << QString::fromStdString(board.san(moves[i]));
+        board.makeMove(moves[i]);
+    }
+    return words.join(' ');
+}
+
+// a clock as "2:41" or "1:02:50"
+QString clockText(double seconds)
+{
+    const int s = int(seconds);
+    const QString minutesAndSeconds = QStringLiteral("%1:%2").arg(s / 60 % 60).arg(s % 60, 2, 10, QChar('0'));
+    return s >= 3600 ? QStringLiteral("%1:%2").arg(s / 3600).arg(minutesAndSeconds.rightJustified(5, '0')) : minutesAndSeconds;
+}
+
+// time taken for a move as "2.5 s", "12 s" or "1 min 5 s"
+QString durationText(double seconds)
+{
+    if (seconds < 10)
+        return translated("%1 s").arg(QString::number(seconds, 'f', seconds == std::floor(seconds) ? 0 : 1));
+    const int s = int(seconds);
+    return s < 60 ? translated("%1 s").arg(s) : translated("%1 min %2 s").arg(s / 60).arg(s % 60);
+}
+
+// a player's name, with the rating if the game has one, as in "Ann (1520)"
+QString playerName(const Game &game, const char *color)
+{
+    const std::string name = game.tag(color), elo = game.tag(std::string(color) + "Elo");
+    const QString text = name.empty() ? QStringLiteral("?") : QString::fromStdString(name);
+    return elo.empty() || elo == "?" || elo == "-" ? text : QStringLiteral("%1 (%2)").arg(text, QString::fromStdString(elo));
+}
+
+// the lines with their moves as moves of `board`, each up to its first move that is not possible there; lines
+// whose first move is not possible are left out
+Evaluation toEvaluation(const Board &board, const std::vector<Stockfish::Line> &lines)
+{
+    Evaluation evaluation;
+    for (const Stockfish::Line &line : lines) {
+        Board b = board;
+        EngineLine converted{line.score, {}};
+        for (const QString &uci : line.moves) {
+            Move found{};
+            for (Move m : b.legalMoves())
+                if (QString::fromStdString(uciName(m)) == uci)
+                    found = m;
+            if (found.isNull())
+                break;
+            b.makeMove(found);
+            converted.moves.push_back(found);
+        }
+        if (!converted.moves.empty())
+            evaluation.push_back(converted);
+    }
+    return evaluation;
+}
+
+// Asks which of several games to open: the index of the chosen one, or -1. Games that cannot be read are listed
+// with what is wrong, and cannot be chosen.
+int pickGame(QWidget *parent, const std::vector<std::string> &texts)
+{
+    QDialog dialog(parent);
+    dialog.setObjectName("pickGame");
+    dialog.setWindowTitle(translated("Open game"));
+    auto *list = new QListWidget;
+    list->setObjectName("games");
+    for (size_t i = 0; i < texts.size(); ++i) {
+        Game game;
+        const std::string error = readPgn(texts[i], game);
+        QString text;
+        if (error.empty()) {
+            QStringList details;
+            for (const char *tag : {"Result", "Date", "Event"})
+                if (const std::string value = game.tag(tag); !value.empty() && value.find('?') == std::string::npos && value != "*")
+                    details << QString::fromStdString(value);
+            text = translated("%1. %2 vs %3").arg(i + 1).arg(playerName(game, "White"), playerName(game, "Black"));
+            if (!details.isEmpty())
+                text += QStringLiteral(", ") + details.join(QStringLiteral(", "));
+        } else {
+            text = translated("%1. Cannot be opened: %2").arg(i + 1).arg(QString::fromStdString(error));
+        }
+        auto *item = new QListWidgetItem(text, list);
+        if (!error.empty())
+            item->setFlags(item->flags() & ~(Qt::ItemIsEnabled | Qt::ItemIsSelectable));
+        else if (!list->currentItem())
+            list->setCurrentItem(item);
+    }
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Open | QDialogButtonBox::Cancel);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    QObject::connect(list, &QListWidget::itemActivated, &dialog, &QDialog::accept);
+    auto *layout = new QVBoxLayout(&dialog);
+    layout->addWidget(new QLabel(translated("This file has %1 games. Which one do you want to open?").arg(texts.size())));
+    layout->addWidget(list);
+    layout->addWidget(buttons);
+    dialog.resize(560, 360);
+    QListWidgetItem *chosen = dialog.exec() == QDialog::Accepted ? list->currentItem() : nullptr;
+    return chosen && (chosen->flags() & Qt::ItemIsEnabled) ? list->row(chosen) : -1;
+}
+
+// lower case without accents, for searching
+QString folded(const QString &text)
+{
+    QString out;
+    for (QChar c : text.normalized(QString::NormalizationForm_D))
+        if (c.category() != QChar::Mark_NonSpacing)
+            out += c.toLower();
+    return out;
+}
+
+// sends the keys that move through a list from a search field to the list
+class ListKeys : public QObject {
+public:
+    ListKeys(QWidget *list, QObject *parent) : QObject(parent), list_(list) {}
+
+protected:
+    bool eventFilter(QObject *, QEvent *event) override
+    {
+        if (event->type() != QEvent::KeyPress)
+            return false;
+        const int key = static_cast<QKeyEvent *>(event)->key();
+        if (key != Qt::Key_Up && key != Qt::Key_Down && key != Qt::Key_PageUp && key != Qt::Key_PageDown)
+            return false;
+        QCoreApplication::sendEvent(list_, event);
+        return true;
+    }
+
+private:
+    QWidget *list_;
+};
+
+// a name to choose from a list, and what else searching looks in
+struct Choice {
+    QString name;
+    QString searched;
+};
+
+// Asks for one of `choices`, found by typing words of its name or of what else searching looks in, in any order: its
+// index, or empty if cancelled. Under the list shows `detail` of the selected one.
+std::optional<int> pickChoice(QWidget *parent, const QString &objectName, const QString &title, const QString &intro,
+                              const QString &placeholder, const std::vector<Choice> &choices,
+                              const std::function<QString(int)> &detail, int current)
+{
+    QDialog dialog(parent);
+    dialog.setObjectName(objectName);
+    dialog.setWindowTitle(title);
+    auto *search = new QLineEdit;
+    search->setObjectName("search");
+    search->setPlaceholderText(placeholder);
+    search->setClearButtonEnabled(true);
+    auto *list = new QListWidget;
+    list->setObjectName("openings");
+    auto *line = new QLabel;
+    line->setObjectName("line");
+    line->setWordWrap(true);
+    line->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    // each entry with its index and what searching looks in
+    constexpr int indexRole = Qt::UserRole, searchRole = Qt::UserRole + 1;
+    for (int i = 0; i < int(choices.size()); ++i) {
+        auto *item = new QListWidgetItem(choices[i].name, list);
+        item->setData(indexRole, i);
+        item->setData(searchRole, folded(choices[i].name + ' ' + choices[i].searched));
+    }
+    list->setCurrentRow(current);
+    // the entries with every word typed, the first of them current
+    QObject::connect(search, &QLineEdit::textChanged, list, [list](const QString &text) {
+        const QStringList words = folded(text).split(' ', Qt::SkipEmptyParts);
+        int first = -1;
+        for (int row = 0; row < list->count(); ++row) {
+            const QString searched = list->item(row)->data(searchRole).toString();
+            const bool shown = std::all_of(words.begin(), words.end(), [&](const QString &word) { return searched.contains(word); });
+            list->item(row)->setHidden(!shown);
+            if (shown && first < 0)
+                first = row;
+        }
+        list->setCurrentRow(first);
+    });
+    QObject::connect(list, &QListWidget::currentItemChanged, line, [&detail, line](QListWidgetItem *item) {
+        line->setText(item ? detail(item->data(indexRole).toInt()) : QString());
+    });
+    line->setText(current >= 0 && current < int(choices.size()) ? detail(current) : QString());
+    search->installEventFilter(new ListKeys(list, &dialog));
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    QObject::connect(list, &QListWidget::itemActivated, &dialog, &QDialog::accept);
+    auto *layout = new QVBoxLayout(&dialog);
+    layout->addWidget(new QLabel(intro));
+    layout->addWidget(search);
+    layout->addWidget(list);
+    layout->addWidget(line);
+    layout->addWidget(buttons);
+    dialog.resize(560, 460);
+    search->setFocus();
+    QListWidgetItem *chosen = dialog.exec() == QDialog::Accepted ? list->currentItem() : nullptr;
+    if (!chosen || chosen->isHidden())
+        return std::nullopt;
+    return chosen->data(indexRole).toInt();
+}
+
+// how long the opponent's moves in a puzzle wait, and a wrong move stays before it is taken back
+constexpr int puzzleDelayMs = 500;
+
+// lichess's puzzle themes by their names in its puzzle database, with the names shown
+const std::pair<const char *, const char *> themeNames[] = {
+    {"advancedPawn", QT_TRANSLATE_NOOP("MainWindow", "Advanced pawn")},
+    {"advantage", QT_TRANSLATE_NOOP("MainWindow", "Advantage")},
+    {"anastasiaMate", QT_TRANSLATE_NOOP("MainWindow", "Anastasia's mate")},
+    {"arabianMate", QT_TRANSLATE_NOOP("MainWindow", "Arabian mate")},
+    {"attackingF2F7", QT_TRANSLATE_NOOP("MainWindow", "Attacking f2 or f7")},
+    {"attraction", QT_TRANSLATE_NOOP("MainWindow", "Attraction")},
+    {"backRankMate", QT_TRANSLATE_NOOP("MainWindow", "Back rank mate")},
+    {"balestraMate", QT_TRANSLATE_NOOP("MainWindow", "Balestra mate")},
+    {"bishopEndgame", QT_TRANSLATE_NOOP("MainWindow", "Bishop endgame")},
+    {"blindSwineMate", QT_TRANSLATE_NOOP("MainWindow", "Blind swine mate")},
+    {"bodenMate", QT_TRANSLATE_NOOP("MainWindow", "Boden's mate")},
+    {"capturingDefender", QT_TRANSLATE_NOOP("MainWindow", "Capturing the defender")},
+    {"castling", QT_TRANSLATE_NOOP("MainWindow", "Castling")},
+    {"clearance", QT_TRANSLATE_NOOP("MainWindow", "Clearance")},
+    {"collinearMove", QT_TRANSLATE_NOOP("MainWindow", "Collinear move")},
+    {"cornerMate", QT_TRANSLATE_NOOP("MainWindow", "Corner mate")},
+    {"crushing", QT_TRANSLATE_NOOP("MainWindow", "Crushing")},
+    {"defensiveMove", QT_TRANSLATE_NOOP("MainWindow", "Defensive move")},
+    {"deflection", QT_TRANSLATE_NOOP("MainWindow", "Deflection")},
+    {"discoveredAttack", QT_TRANSLATE_NOOP("MainWindow", "Discovered attack")},
+    {"discoveredCheck", QT_TRANSLATE_NOOP("MainWindow", "Discovered check")},
+    {"doubleBishopMate", QT_TRANSLATE_NOOP("MainWindow", "Double bishop mate")},
+    {"doubleCheck", QT_TRANSLATE_NOOP("MainWindow", "Double check")},
+    {"dovetailMate", QT_TRANSLATE_NOOP("MainWindow", "Dovetail mate")},
+    {"endgame", QT_TRANSLATE_NOOP("MainWindow", "Endgame")},
+    {"enPassant", QT_TRANSLATE_NOOP("MainWindow", "En passant")},
+    {"epauletteMate", QT_TRANSLATE_NOOP("MainWindow", "Epaulette mate")},
+    {"equality", QT_TRANSLATE_NOOP("MainWindow", "Equality")},
+    {"exposedKing", QT_TRANSLATE_NOOP("MainWindow", "Exposed king")},
+    {"fork", QT_TRANSLATE_NOOP("MainWindow", "Fork")},
+    {"hangingPiece", QT_TRANSLATE_NOOP("MainWindow", "Hanging piece")},
+    {"hookMate", QT_TRANSLATE_NOOP("MainWindow", "Hook mate")},
+    {"interference", QT_TRANSLATE_NOOP("MainWindow", "Interference")},
+    {"intermezzo", QT_TRANSLATE_NOOP("MainWindow", "Intermezzo")},
+    {"killBoxMate", QT_TRANSLATE_NOOP("MainWindow", "Kill box mate")},
+    {"kingsideAttack", QT_TRANSLATE_NOOP("MainWindow", "Kingside attack")},
+    {"knightEndgame", QT_TRANSLATE_NOOP("MainWindow", "Knight endgame")},
+    {"long", QT_TRANSLATE_NOOP("MainWindow", "Long puzzle")},
+    {"master", QT_TRANSLATE_NOOP("MainWindow", "Master games")},
+    {"masterVsMaster", QT_TRANSLATE_NOOP("MainWindow", "Master vs master games")},
+    {"mate", QT_TRANSLATE_NOOP("MainWindow", "Mate")},
+    {"mateIn1", QT_TRANSLATE_NOOP("MainWindow", "Mate in 1")},
+    {"mateIn2", QT_TRANSLATE_NOOP("MainWindow", "Mate in 2")},
+    {"mateIn3", QT_TRANSLATE_NOOP("MainWindow", "Mate in 3")},
+    {"mateIn4", QT_TRANSLATE_NOOP("MainWindow", "Mate in 4")},
+    {"mateIn5", QT_TRANSLATE_NOOP("MainWindow", "Mate in 5")},
+    {"middlegame", QT_TRANSLATE_NOOP("MainWindow", "Middlegame")},
+    {"morphysMate", QT_TRANSLATE_NOOP("MainWindow", "Morphy's mate")},
+    {"oneMove", QT_TRANSLATE_NOOP("MainWindow", "One-move puzzle")},
+    {"opening", QT_TRANSLATE_NOOP("MainWindow", "Opening phase")},
+    {"operaMate", QT_TRANSLATE_NOOP("MainWindow", "Opera mate")},
+    {"pawnEndgame", QT_TRANSLATE_NOOP("MainWindow", "Pawn endgame")},
+    {"pillsburysMate", QT_TRANSLATE_NOOP("MainWindow", "Pillsbury's mate")},
+    {"pin", QT_TRANSLATE_NOOP("MainWindow", "Pin")},
+    {"promotion", QT_TRANSLATE_NOOP("MainWindow", "Promotion")},
+    {"queenEndgame", QT_TRANSLATE_NOOP("MainWindow", "Queen endgame")},
+    {"queenRookEndgame", QT_TRANSLATE_NOOP("MainWindow", "Queen and rook endgame")},
+    {"queensideAttack", QT_TRANSLATE_NOOP("MainWindow", "Queenside attack")},
+    {"quietMove", QT_TRANSLATE_NOOP("MainWindow", "Quiet move")},
+    {"rookEndgame", QT_TRANSLATE_NOOP("MainWindow", "Rook endgame")},
+    {"sacrifice", QT_TRANSLATE_NOOP("MainWindow", "Sacrifice")},
+    {"short", QT_TRANSLATE_NOOP("MainWindow", "Short puzzle")},
+    {"skewer", QT_TRANSLATE_NOOP("MainWindow", "Skewer")},
+    {"smotheredMate", QT_TRANSLATE_NOOP("MainWindow", "Smothered mate")},
+    {"superGM", QT_TRANSLATE_NOOP("MainWindow", "Super GM games")},
+    {"swallowstailMate", QT_TRANSLATE_NOOP("MainWindow", "Swallow's tail mate")},
+    {"trappedPiece", QT_TRANSLATE_NOOP("MainWindow", "Trapped piece")},
+    {"triangleMate", QT_TRANSLATE_NOOP("MainWindow", "Triangle mate")},
+    {"underPromotion", QT_TRANSLATE_NOOP("MainWindow", "Underpromotion")},
+    {"veryLong", QT_TRANSLATE_NOOP("MainWindow", "Very long puzzle")},
+    {"vukovicMate", QT_TRANSLATE_NOOP("MainWindow", "Vukovic mate")},
+    {"xRayAttack", QT_TRANSLATE_NOOP("MainWindow", "X-ray attack")},
+    {"zugzwang", QT_TRANSLATE_NOOP("MainWindow", "Zugzwang")},
+};
+
+// a theme's name as shown, lichess's own if it is not in the list
+QString themeName(const std::string &theme)
+{
+    for (auto [name, shown] : themeNames)
+        if (theme == name)
+            return translated(shown);
+    return QString::fromStdString(theme);
+}
+
+// lichess's tag for an opening's name in its puzzle database: without accents, apostrophes, colons and commas, and
+// with underscores for spaces, as in "Kings_Pawn_Game"
+QString openingTag(const QString &name)
+{
+    QString tag;
+    for (QChar c : name.normalized(QString::NormalizationForm_D))
+        if (c.category() != QChar::Mark_NonSpacing && c != '\'' && c != ':' && c != ',')
+            tag += c == ' ' ? QChar('_') : c;
+    return tag;
+}
+
+QString puzzleCount(int count)
+{
+    return count == 1 ? translated("1 puzzle") : translated("%1 puzzles").arg(count);
+}
+
+// a list box that opens a dialog of its own in place of its list, its text cut short with "…" where too long
+class ChoiceBox : public QComboBox {
+public:
+    std::function<void()> choose;
+
+protected:
+    void showPopup() override
+    {
+        if (choose)
+            choose();
+    }
+    void paintEvent(QPaintEvent *) override
+    {
+        QStylePainter painter(this);
+        QStyleOptionComboBox option;
+        initStyleOption(&option);
+        painter.drawComplexControl(QStyle::CC_ComboBox, option);
+        const QRect field = style()->subControlRect(QStyle::CC_ComboBox, &option, QStyle::SC_ComboBoxEditField, this);
+        option.currentText = fontMetrics().elidedText(option.currentText, Qt::ElideRight, field.width());
+        painter.drawControl(QStyle::CE_ComboBoxLabel, option);
+    }
+};
+
+} // namespace
+
+MainWindow::MainWindow()
+{
+    setWindowTitle(tr("Chess"));
+
+    view_ = new BoardView;
+    view_->setObjectName("board");
+
+    status_ = new QLabel;
+    status_->setObjectName("status");
+    status_->setWordWrap(true);
+    QFont statusFont = status_->font();
+    statusFont.setBold(true);
+    statusFont.setPointSizeF(statusFont.pointSizeF() * 1.2);
+    status_->setFont(statusFont);
+
+    opening_ = new QLabel;
+    opening_->setObjectName("opening");
+    opening_->setWordWrap(true);
+    // a line high also while empty, so the move list does not move down when the first name appears
+    opening_->setMinimumHeight(opening_->fontMetrics().lineSpacing());
+
+    // long texts wrap instead of widening the side panel
+    for (QLabel *label : {status_, opening_}) {
+        QSizePolicy policy = label->sizePolicy();
+        policy.setHorizontalPolicy(QSizePolicy::Ignored);
+        label->setSizePolicy(policy);
+    }
+
+    moves_ = new QTableWidget(0, 2);
+    moves_->setObjectName("moves");
+    moves_->setHorizontalHeaderLabels({tr("White"), tr("Black")});
+    moves_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    moves_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    moves_->setSelectionMode(QAbstractItemView::NoSelection);
+    moves_->setFocusPolicy(Qt::NoFocus);
+    auto *moveDelegate = new MoveDelegate(moves_);
+    moves_->setItemDelegate(moveDelegate);
+
+    opponent_ = new QComboBox;
+    opponent_->setObjectName("opponent");
+    opponent_->addItem(tr("Bot"), "bot");
+    opponent_->addItem(QStringLiteral("Maia-3"), "maia");
+    opponent_->setItemData(1, tr("Plays the moves people of the chosen rating would play"), Qt::ToolTipRole);
+    if (Maia::program().isEmpty()) {
+        qobject_cast<QStandardItemModel *>(opponent_->model())->item(1)->setEnabled(false);
+        opponent_->setItemData(1, tr("Maia-3 is not installed: maia3-uci was not found on the PATH. The README says how to install it."),
+                               Qt::ToolTipRole);
+    }
+
+    level_ = new QComboBox;
+    level_->setObjectName("level");
+    for (const Level &level : levels)
+        level_->addItem(tr(level.name), QString(level.name));
+    level_->setCurrentIndex(2);
+
+    // the ratings of the players Maia-3 learned from
+    maiaElo_ = new QComboBox;
+    maiaElo_->setObjectName("maiaElo");
+    for (int elo = 600; elo <= 2600; elo += 100)
+        maiaElo_->addItem(QString::number(elo), elo);
+    maiaElo_->setCurrentIndex(maiaElo_->findData(1500));
+    maiaElo_->setToolTip(tr("Maia-3 plays like a player of this rating"));
+
+    delay_ = new QComboBox;
+    delay_->setObjectName("delay");
+    for (const auto &d : botDelays)
+        delay_->addItem(tr(d.name), d.ms);
+    delay_->setCurrentIndex(2);
+    delay_->setToolTip(tr("The bot's move appears no sooner than this after yours"));
+
+    animation_ = new QComboBox;
+    animation_->setObjectName("animation");
+    for (const auto &a : animationSpeeds)
+        animation_->addItem(tr(a.name), a.ms);
+    animation_->setCurrentIndex(2);
+    animation_->setToolTip(tr("How fast moved pieces slide to their squares"));
+
+    sound_ = new QCheckBox(tr("Sound"));
+    sound_->setObjectName("sound");
+    sound_->setChecked(true);
+
+    pieceIcons_ = new QCheckBox(tr("Piece icons in moves"));
+    pieceIcons_->setObjectName("pieceIcons");
+    pieceIcons_->setToolTip(tr("Show the pieces in the move list as images instead of letters, e.g. a knight for N"));
+
+    takeBack_ = new QPushButton(tr("Take back"));
+    takeBack_->setObjectName("takeBack");
+    takeBack_->setShortcut(QKeySequence::Undo);
+    takeBack_->setToolTip(tr("Take back your last move (%1)").arg(takeBack_->shortcut().toString(QKeySequence::NativeText)));
+
+    resign_ = new QPushButton(tr("Resign"));
+    resign_->setObjectName("resign");
+
+    flip_ = new QPushButton(tr("Flip board"));
+    flip_->setObjectName("flip");
+    flip_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_F));
+    flip_->setToolTip(tr("Turn the board around (%1)").arg(flip_->shortcut().toString(QKeySequence::NativeText)));
+
+    back_ = new QToolButton;
+    back_->setObjectName("back");
+    back_->setArrowType(Qt::LeftArrow);
+    back_->setToolTip(tr("Show the move before (%1)").arg(QKeySequence(Qt::Key_Left).toString(QKeySequence::NativeText)));
+    forward_ = new QToolButton;
+    forward_->setObjectName("forward");
+    forward_->setArrowType(Qt::RightArrow);
+    forward_->setToolTip(tr("Show the next move (%1)").arg(QKeySequence(Qt::Key_Right).toString(QKeySequence::NativeText)));
+    for (QToolButton *button : {back_, forward_})
+        button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+
+    save_ = new QPushButton(tr("Save game…"));
+    save_->setObjectName("save");
+    save_->setShortcut(QKeySequence::Save);
+    save_->setToolTip(tr("Save this game to a PGN file (%1)").arg(save_->shortcut().toString(QKeySequence::NativeText)));
+
+    open_ = new QPushButton(tr("Open game…"));
+    open_->setObjectName("open");
+    open_->setShortcut(QKeySequence::Open);
+    open_->setToolTip(tr("Replay a saved game (%1)").arg(open_->shortcut().toString(QKeySequence::NativeText)));
+
+    paste_ = new QPushButton(tr("Paste game…"));
+    paste_->setObjectName("paste");
+    paste_->setToolTip(tr("Replay a game or position copied from another program, as PGN or FEN"));
+
+    stockfishInstalled_ = !Stockfish::program().isEmpty();
+    review_ = new QPushButton(tr("Review game"));
+    review_->setObjectName("review");
+
+    puzzlesButton_ = new QPushButton(tr("Puzzles"));
+    puzzlesButton_->setObjectName("puzzles");
+
+    nextKey_ = new QPushButton(tr("Next key move"));
+    nextKey_->setObjectName("nextKey");
+    nextKey_->setToolTip(tr("Show the next inaccuracy, mistake, miss or blunder"));
+
+    retry_ = new QPushButton(tr("Retry"));
+    retry_->setObjectName("retry");
+    retry_->setToolTip(tr("Look for a better move in the position before this one"));
+
+    // the review: White's chances over the game, then each side's accuracy and how many moves had each label
+    graph_ = new EvalGraph;
+    graph_->setObjectName("graph");
+    auto *summary = new QGridLayout;
+    summary->setContentsMargins(0, 0, 0, 0);
+    summary->setHorizontalSpacing(2);
+    summary->setVerticalSpacing(2);
+    summary->addWidget(new QLabel(tr("Accuracy")), 0, 0, 1, 2, Qt::AlignRight);
+    badgeSize_ = std::max(16, fontMetrics().height());
+    // Brilliant and Great come from Maia-3
+    maiaReviewInstalled_ = !MaiaReview::python().isEmpty();
+    const auto shownLabel = [this](int k) { return maiaReviewInstalled_ || (Label(k) != Label::Brilliant && Label(k) != Label::Great); };
+    for (int k = 0; k < labelCount; ++k) {
+        auto *header = new QLabel;
+        header->setPixmap(badgePixmap(Label(k), badgeSize_, devicePixelRatioF()));
+        header->setToolTip(labelName(Label(k)));
+        header->setVisible(shownLabel(k));
+        summary->addWidget(header, 0, k + 2, Qt::AlignCenter);
+    }
+    for (Color side : {White, Black}) {
+        const QString name = side == White ? QStringLiteral("White") : QStringLiteral("Black");
+        summary->addWidget(new QLabel(side == White ? tr("White") : tr("Black")), side + 1, 0);
+        accuracyCells_[side] = new QLabel;
+        accuracyCells_[side]->setObjectName("accuracy" + name);
+        accuracyCells_[side]->setMinimumWidth(accuracyCells_[side]->fontMetrics().horizontalAdvance(QStringLiteral("100.0")));
+        summary->addWidget(accuracyCells_[side], side + 1, 1, Qt::AlignRight);
+        for (int k = 0; k < labelCount; ++k) {
+            countCells_[side][k] = new QLabel;
+            countCells_[side][k]->setObjectName(QStringLiteral("count%1%2").arg(name).arg(k));
+            countCells_[side][k]->setToolTip(labelName(Label(k)));
+            countCells_[side][k]->setVisible(shownLabel(k));
+            summary->addWidget(countCells_[side][k], side + 1, k + 2, Qt::AlignCenter);
+        }
+    }
+    summary->setColumnStretch(0, 1);
+
+    // each side's rating as estimated with Maia-3, if it is installed
+    rating_ = new QLabel;
+    rating_->setObjectName("rating");
+    rating_->setWordWrap(true);
+    QSizePolicy ratingPolicy = rating_->sizePolicy();
+    ratingPolicy.setHorizontalPolicy(QSizePolicy::Ignored);
+    rating_->setSizePolicy(ratingPolicy);
+    rating_->setVisible(maiaReviewInstalled_);
+
+    // what the review says about the shown move, in a box of one height coloured by the move's label: the badge
+    // and the verdict, then the evaluation, the best line and the time, each on a line
+    commentBox_ = new QFrame;
+    commentBox_->setObjectName("commentBox");
+    commentBadge_ = new QLabel;
+    commentBadge_->setObjectName("commentBadge");
+    commentBadge_->setFixedSize(badgeSize_, badgeSize_);
+    commentTitle_ = new QLabel;
+    commentTitle_->setObjectName("commentTitle");
+    QFont bold = commentTitle_->font();
+    bold.setBold(true);
+    commentTitle_->setFont(bold);
+    comment_ = new QLabel;
+    comment_->setObjectName("comment");
+    for (QLabel *text : {commentTitle_, comment_}) {
+        text->setTextFormat(Qt::PlainText);
+        text->setWordWrap(true);
+        text->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+        QSizePolicy policy = text->sizePolicy();
+        policy.setHorizontalPolicy(QSizePolicy::Ignored);
+        text->setSizePolicy(policy);
+    }
+    auto *commentHead = new QHBoxLayout;
+    commentHead->setSpacing(commentGap);
+    commentHead->addWidget(commentBadge_, 0, Qt::AlignTop);
+    commentHead->addWidget(commentTitle_, 1);
+    auto *commentLayout = new QVBoxLayout(commentBox_);
+    commentLayout->setContentsMargins(8, 6, 8, 6);
+    commentLayout->setSpacing(2);
+    commentLayout->addLayout(commentHead);
+    commentLayout->addWidget(comment_, 1);
+    // room for the title and four lines (six with Maia-3's two) inside the border, as their text takes them: the
+    // arrow and the minus can come from a taller font
+    const auto textHeight = [](const QFont &font, const QString &text) {
+        return QFontMetrics(font).boundingRect(QRect(0, 0, 100000, 100000), 0, text).height();
+    };
+    commentBox_->setFixedHeight(2 * commentBorder + 12 + std::max(badgeSize_, textHeight(bold, QStringLiteral("Ag\u2026!"))) + 2 +
+                                textHeight(comment_->font(), QStringLiteral("Evaluation: \u22120.0 \u2192 +0.0\nAg\nAg\nAg") +
+                                                                 (maiaReviewInstalled_ ? QStringLiteral("\nAg\nAg") : QString())));
+
+    reviewBox_ = new QWidget;
+    reviewBox_->setObjectName("reviewBox");
+    auto *reviewLayout = new QVBoxLayout(reviewBox_);
+    reviewLayout->setContentsMargins(0, 0, 0, 0);
+    reviewLayout->addWidget(graph_);
+    reviewLayout->addLayout(summary);
+    reviewLayout->addWidget(rating_);
+    reviewLayout->addWidget(commentBox_);
+
+    color_ = new QComboBox;
+    color_->setObjectName("color");
+    color_->addItem(tr("White"), "white");
+    color_->addItem(tr("Black"), "black");
+    color_->addItem(tr("Random"), "random");
+
+    start_ = new QPushButton(tr("Start"));
+    start_->setObjectName("start");
+    start_->setShortcut(QKeySequence::New);
+    start_->setToolTip(tr("Start a new game (%1)").arg(start_->shortcut().toString(QKeySequence::NativeText)));
+    drill_ = new QPushButton(tr("Drill opening"));
+    drill_->setObjectName("drill");
+    drill_->setToolTip(tr("Start from the usual position and find your side's moves of the opening; the opponent plays its side's. "
+                          "A wrong move is taken back. After the opening, the game goes on."));
+
+    // the puzzles: the rating, the theme and opening to pick puzzles by, what the puzzle was once it is over, and
+    // buttons for the solution and the next puzzle
+    puzzleRatingLabel_ = new QLabel;
+    puzzleRatingLabel_->setObjectName("puzzleRating");
+    puzzleTheme_ = new QComboBox;
+    puzzleTheme_->setObjectName("puzzleTheme");
+    // a list of 20 rows that scrolls, not a menu as tall as the screen
+    puzzleTheme_->setMaxVisibleItems(20);
+    puzzleTheme_->setStyleSheet(QStringLiteral("QComboBox { combobox-popup: 0; }"));
+    auto *puzzleOpening = new ChoiceBox;
+    puzzleOpening->choose = [this] {
+        std::vector<Choice> choices{{tr("Any"), QString()}};
+        for (const PuzzleOpening &opening : puzzleOpenings_)
+            choices.push_back({opening.name, QString()});
+        const auto detail = [this](int i) { return puzzleCount(i == 0 ? int(puzzleSet().size()) : puzzleOpenings_[i - 1].count); };
+        if (const std::optional<int> chosen = pickChoice(this, "pickPuzzleOpening", tr("Opening"), tr("Puzzles from games that began with this opening."),
+                                                         tr("Words of the name, e.g. sicilian najdorf"), choices, detail, puzzleOpeningIndex_ + 1))
+            setPuzzleOpening(*chosen - 1);
+    };
+    puzzleOpening_ = puzzleOpening;
+    puzzleOpening_->setObjectName("puzzleOpening");
+    for (QComboBox *list : {puzzleTheme_, puzzleOpening_}) {
+        list->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        list->setMinimumContentsLength(8);
+    }
+    puzzleInfo_ = new QLabel;
+    puzzleInfo_->setObjectName("puzzleInfo");
+    puzzleInfo_->setWordWrap(true);
+    QSizePolicy infoPolicy = puzzleInfo_->sizePolicy();
+    infoPolicy.setHorizontalPolicy(QSizePolicy::Ignored);
+    puzzleInfo_->setSizePolicy(infoPolicy);
+    hint_ = new QPushButton(tr("Hint"));
+    hint_->setObjectName("hint");
+    hint_->setToolTip(tr("Show the piece to move, and pressed again the move; the puzzle counts as not solved"));
+    solution_ = new QPushButton(tr("Solution"));
+    solution_->setObjectName("solution");
+    solution_->setToolTip(tr("Show the solution; the puzzle counts as not solved"));
+    nextPuzzle_ = new QPushButton(tr("Next puzzle"));
+    nextPuzzle_->setObjectName("nextPuzzle");
+    nextPuzzle_->setToolTip(tr("A puzzle you have not played, near your rating"));
+
+    // side panel: status, the review's graph, summary and comment, moves, buttons to step through the moves,
+    // settings, game buttons, files, new game; while reviewing, the settings, game buttons and new game give way
+    auto *browse = new QHBoxLayout;
+    browse->addWidget(back_);
+    browse->addWidget(forward_);
+    settingsBox_ = new QWidget;
+    settingsBox_->setObjectName("settings");
+    auto *settings = new QFormLayout(settingsBox_);
+    settings->setContentsMargins(0, 0, 0, 0);
+    settings->addRow(tr("Opponent:"), opponent_);
+    settings->addRow(tr("Bot level:"), level_);
+    settings->addRow(tr("Maia rating:"), maiaElo_);
+    settings->setRowVisible(maiaElo_, false);
+    settings->addRow(tr("Bot delay:"), delay_);
+    settings->addRow(tr("Animation:"), animation_);
+    settings->addRow(QString(), sound_);
+    settings->addRow(QString(), pieceIcons_);
+    browse->addWidget(nextKey_);
+    browse->addWidget(retry_);
+    auto *buttons = new QHBoxLayout;
+    buttons->addWidget(takeBack_);
+    buttons->addWidget(resign_);
+    buttons->addWidget(flip_);
+    auto *files = new QGridLayout;
+    files->addWidget(save_, 0, 0);
+    files->addWidget(open_, 0, 1);
+    files->addWidget(paste_, 1, 0);
+    files->addWidget(review_, 1, 1);
+    files->addWidget(puzzlesButton_, 2, 0, 1, 2);
+    auto *newGameBox = new QGroupBox(tr("New game"));
+    newGameBox_ = newGameBox;
+    auto *newGameForm = new QFormLayout(newGameBox);
+    newGameForm->addRow(tr("Play as:"), color_);
+    // the opening to start after, chosen in a dialog that searches the names; the box shows the choice, cut short
+    openingLines_ = openingBook().lines();
+    QCollator byName;
+    byName.setCaseSensitivity(Qt::CaseInsensitive);
+    std::sort(openingLines_.begin(), openingLines_.end(), [&byName](const OpeningLine &a, const OpeningLine &b) {
+        return byName.compare(QString::fromStdString(a.opening.name), QString::fromStdString(b.opening.name)) < 0;
+    });
+    auto *openingChoice = new ChoiceBox;
+    openingChoice->choose = [this] {
+        std::vector<Choice> choices{{tr("None"), QString()}};
+        for (const OpeningLine &line : openingLines_)
+            choices.push_back({QString::fromStdString(line.opening.name), QString::fromStdString(line.opening.eco)});
+        const auto detail = [this](int i) {
+            return i == 0 ? tr("The usual starting position.") : lineText(Board(), openingLines_[i - 1].moves, int(openingLines_[i - 1].moves.size()));
+        };
+        if (const std::optional<int> chosen = pickChoice(this, "pickOpening", tr("Opening"), tr("Start begins new games after the opening's moves; Drill opening has you find them."),
+                                                         tr("Words of the name or the ECO code, e.g. sicilian najdorf"), choices, detail, openingIndex_ + 1))
+            setOpening(*chosen - 1);
+    };
+    openingChoice_ = openingChoice;
+    openingChoice_->setObjectName("openingChoice");
+    openingChoice_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    openingChoice_->setMinimumContentsLength(8);
+    newGameForm->addRow(tr("Opening:"), openingChoice_);
+    auto *startButtons = new QHBoxLayout;
+    startButtons->addWidget(start_);
+    startButtons->addWidget(drill_);
+    newGameForm->addRow(startButtons);
+    auto *puzzleBox = new QGroupBox(tr("Puzzles"));
+    puzzleBox_ = puzzleBox;
+    puzzleBox_->setObjectName("puzzleBox");
+    auto *puzzleForm = new QFormLayout(puzzleBox);
+    puzzleForm->addRow(tr("Your rating:"), puzzleRatingLabel_);
+    puzzleForm->addRow(tr("Theme:"), puzzleTheme_);
+    puzzleForm->addRow(tr("Opening:"), puzzleOpening_);
+    puzzleForm->addRow(puzzleInfo_);
+    auto *puzzleButtons = new QHBoxLayout;
+    puzzleButtons->addWidget(hint_);
+    puzzleButtons->addWidget(solution_);
+    puzzleForm->addRow(puzzleButtons);
+    puzzleForm->addRow(nextPuzzle_);
+
+    auto *panel = new QWidget;
+    panel->setObjectName("panel");
+    panel->setMinimumWidth(220);
+    panel->setMaximumWidth(300);
+    auto *side = new QVBoxLayout(panel);
+    side->setContentsMargins(0, 0, 0, 0);
+    side->addWidget(status_);
+    side->addWidget(opening_);
+    side->addWidget(reviewBox_);
+    side->addWidget(moves_, 1);
+    side->addLayout(browse);
+    side->addWidget(settingsBox_);
+    side->addLayout(buttons);
+    side->addLayout(files);
+    side->addWidget(newGameBox);
+    side->addWidget(puzzleBox);
+
+    auto *layout = new QHBoxLayout(this);
+    layout->addWidget(view_, 1);
+    layout->addWidget(panel);
+    resize(940, 680);
+
+    sounds_ = new Sounds(this);
+    botDelay_ = new QTimer(this);
+    botDelay_->setSingleShot(true);
+    botDelay_->setTimerType(Qt::PreciseTimer);
+    premoveDelay_ = new QTimer(this);
+    premoveDelay_->setSingleShot(true);
+    puzzleTimer_ = new QTimer(this);
+    puzzleTimer_->setSingleShot(true);
+    wrongTimer_ = new QTimer(this);
+    wrongTimer_->setSingleShot(true);
+    maia_ = new Maia(this);
+    stockfish_ = new Stockfish(Stockfish::defaultCount(), this);
+    maiaReview_ = new MaiaReview(this);
+
+    connect(view_, &BoardView::moveChosen, this, &MainWindow::moveChosen);
+    connect(view_, &BoardView::premoveChosen, this, [this] { sounds_->play(Sound::Premove); });
+    connect(premoveDelay_, &QTimer::timeout, this, &MainWindow::playPremove);
+    connect(botDelay_, &QTimer::timeout, this, [this] { play(botMove_); });
+    connect(maia_, &Maia::loaded, this, &MainWindow::refresh);
+    connect(maia_, &Maia::moveFound, this, [this](const QString &uci) {
+        for (Move m : board_.legalMoves())
+            if (QString::fromStdString(uciName(m)) == uci) {
+                botMoved(m);
+                return;
+            }
+        maiaError_ = tr("Maia-3 sent a move that is not possible here: %1").arg(uci);
+        refresh();
+    });
+    connect(maia_, &Maia::failed, this, [this](const QString &message) {
+        maiaError_ = message;
+        refresh();
+    });
+    // the chosen opponent takes the next move; Maia-3 starts at once, as loading takes a moment
+    connect(opponent_, &QComboBox::currentIndexChanged, this, [this, settings] {
+        settings->setRowVisible(level_, !maiaChosen());
+        settings->setRowVisible(maiaElo_, maiaChosen());
+        if (maiaChosen())
+            maia_->start();
+        startBotIfItsTurn();
+        refresh();
+    });
+    connect(maiaElo_, &QComboBox::currentIndexChanged, this, [this] { maia_->setElo(maiaElo_->currentData().toInt()); });
+    connect(view_, &BoardView::illegalDrop, this, [this] { sounds_->play(Sound::Illegal); });
+    connect(animation_, &QComboBox::currentIndexChanged, this, [this](int i) { view_->setAnimationMs(animationSpeeds[i].ms); });
+    connect(sound_, &QCheckBox::toggled, this, [this](bool on) { sounds_->setEnabled(on); });
+    connect(pieceIcons_, &QCheckBox::toggled, this, [this, moveDelegate](bool on) {
+        moveDelegate->pieceIcons = on;
+        moves_->viewport()->update();
+    });
+    connect(takeBack_, &QPushButton::clicked, this, &MainWindow::takeBack);
+    connect(resign_, &QPushButton::clicked, this, &MainWindow::resign);
+    connect(flip_, &QPushButton::clicked, this, [this] { view_->setFlipped(!view_->flipped()); });
+    connect(start_, &QPushButton::clicked, this, [this] { startClicked(); });
+    connect(drill_, &QPushButton::clicked, this, [this] { startClicked(true); });
+    connect(back_, &QToolButton::clicked, this, [this] { showPly(shownPly() - 1); });
+    connect(forward_, &QToolButton::clicked, this, [this] { showPly(shownPly() + 1); });
+    for (auto [key, button] : {std::pair{Qt::Key_Left, back_}, std::pair{Qt::Key_Right, forward_}})
+        connect(new QShortcut(QKeySequence(key), this), &QShortcut::activated, button, &QToolButton::click);
+    connect(moves_, &QTableWidget::cellClicked, this, [this](int row, int column) {
+        const int index = row * 2 + column - (firstSide_ == Black ? 1 : 0);
+        if (index >= 0 && index < int(sans_.size()))
+            showPly(index + 1);
+    });
+    connect(save_, &QPushButton::clicked, this, &MainWindow::saveClicked);
+    connect(open_, &QPushButton::clicked, this, &MainWindow::openClicked);
+    connect(paste_, &QPushButton::clicked, this, &MainWindow::pasteClicked);
+    connect(review_, &QPushButton::clicked, this, &MainWindow::reviewClicked);
+    connect(nextKey_, &QPushButton::clicked, this, &MainWindow::nextKeyMove);
+    connect(retry_, &QPushButton::clicked, this, &MainWindow::retryClicked);
+    connect(puzzlesButton_, &QPushButton::clicked, this, &MainWindow::puzzlesClicked);
+    connect(hint_, &QPushButton::clicked, this, &MainWindow::hintClicked);
+    connect(solution_, &QPushButton::clicked, this, &MainWindow::solutionClicked);
+    connect(nextPuzzle_, &QPushButton::clicked, this, &MainWindow::nextPuzzle);
+    connect(puzzleTimer_, &QTimer::timeout, this, &MainWindow::puzzleStep);
+    connect(wrongTimer_, &QTimer::timeout, this, [this] {
+        wrongMove_ = {};
+        refresh();
+    });
+    connect(graph_, &EvalGraph::positionClicked, this, &MainWindow::showPly);
+    // a review position's lines, its lines for the practical chances, or those of the position after a move tried
+    // again
+    connect(stockfish_, &Stockfish::evaluated, this, [this](int id, const std::vector<Stockfish::Line> &lines) {
+        if (id >= 0 && reviewing_ && id < int(evals_.size())) {
+            evaluated(id, toEvaluation(positionAt(id), lines));
+        } else if (id >= practicalIds && reviewing_ && id - practicalIds < int(practicalEvals_.size())) {
+            practicalEvals_[id - practicalIds] = toEvaluation(positionAt(id - practicalIds), lines);
+            refresh();
+        } else if (id < 0 && id == retryId_ && retryPly_ >= 0 && !retryMove_.isNull()) {
+            Board tried = positionAt(retryPly_);
+            tried.makeMove(retryMove_);
+            evaluated(id, toEvaluation(tried, lines));
+        }
+    });
+    connect(maiaReview_, &MaiaReview::scored, this, [this](const MaiaScores &scores) {
+        maiaScoring_ = false;
+        maiaScores_ = scores;
+        for (Color side : {White, Black})
+            if (sideMoves_[side] >= ratingMinMoves)
+                ratings_[side] = estimatedRating(side == White ? scores.white : scores.black);
+        showRating();
+        // Stockfish scores the likely moves it has not yet, where it has evaluated the position
+        practicalEvals_.assign(scores.chances.size(), std::nullopt);
+        for (int i = 0; i < int(practicalEvals_.size()); ++i)
+            askPractical(i);
+        updateReview();
+        refresh();
+    });
+    connect(maiaReview_, &MaiaReview::failed, this, [this](const QString &message) {
+        maiaScoring_ = false;
+        maiaReviewError_ = message;
+        showRating();
+    });
+    connect(stockfish_, &Stockfish::failed, this, [this](const QString &message) {
+        if (!reviewing_)
+            return;
+        stockfishError_ = message;
+        refresh();
+    });
+
+    // settings from the last run, each saved again when it changes; values not in a list, or not available like
+    // Maia-3 when it is not installed, leave the default
+    QSettings saved;
+    const std::pair<QComboBox *, const char *> lists[] = {{level_, "level"},       {maiaElo_, "maiaElo"},       {opponent_, "opponent"},
+                                                          {delay_, "botDelayMs"}, {animation_, "animationMs"}, {color_, "playAs"}};
+    for (auto [list, key] : lists) {
+        const int i = list->findData(saved.value(key));
+        if (i >= 0 && list->model()->flags(list->model()->index(i, 0)) & Qt::ItemIsEnabled)
+            list->setCurrentIndex(i);
+        connect(list, &QComboBox::currentIndexChanged, this, [list, key] { QSettings().setValue(key, list->currentData()); });
+    }
+    const auto savedOpening = std::find_if(openingLines_.begin(), openingLines_.end(), [&saved](const OpeningLine &line) {
+        return QString::fromStdString(line.opening.name) == saved.value("opening").toString();
+    });
+    setOpening(savedOpening == openingLines_.end() ? -1 : int(savedOpening - openingLines_.begin()));
+    puzzleRating_ = {saved.value("puzzleRating", puzzleRating_.value).toDouble(), saved.value("puzzleDeviation", puzzleRating_.deviation).toDouble()};
+    for (const QString &id : saved.value("puzzlesPlayed").toStringList())
+        puzzlesPlayed_.insert(id.toStdString());
+    puzzlesSolved_ = saved.value("puzzlesSolved", 0).toInt();
+    const std::pair<QCheckBox *, const char *> switches[] = {{sound_, "sound"}, {pieceIcons_, "pieceIcons"}};
+    for (auto [box, key] : switches) {
+        box->setChecked(saved.value(key, box->isChecked()).toBool());
+        connect(box, &QCheckBox::toggled, this, [key](bool on) { QSettings().setValue(key, on); });
+    }
+
+    // one width for the panel, the widest its contents want: in play with either opponent's settings, while
+    // reviewing, in the puzzles, and with each text of the buttons that change it
+    int width = 0;
+    settings->setRowVisible(level_, true);
+    settings->setRowVisible(maiaElo_, true);
+    for (const auto *mode : {"play", "review", "puzzles"})
+        for (bool second : {false, true}) {
+            for (QWidget *widget : std::array<QWidget *, 3>{reviewBox_, nextKey_, retry_})
+                widget->setVisible(mode == std::string("review"));
+            for (QWidget *widget : std::array<QWidget *, 4>{settingsBox_, newGameBox_, takeBack_, resign_})
+                widget->setVisible(mode == std::string("play"));
+            puzzleBox_->setVisible(mode == std::string("puzzles"));
+            review_->setText(second ? tr("Close review") : tr("Review game"));
+            retry_->setText(second ? tr("Try again") : tr("Retry"));
+            puzzlesButton_->setText(second ? tr("Close puzzles") : tr("Puzzles"));
+            panel->layout()->invalidate();
+            width = std::max(width, panel->sizeHint().width());
+        }
+    settings->setRowVisible(level_, !maiaChosen());
+    settings->setRowVisible(maiaElo_, maiaChosen());
+    panel->setFixedWidth(std::clamp(width, panel->minimumWidth(), panel->maximumWidth()));
+
+    startClicked();
+}
+
+MainWindow::~MainWindow()
+{
+    stopBot();
+}
+
+void MainWindow::newGame(Color user, const std::string &fen, const std::vector<Move> &moves, bool drill)
+{
+    stopPuzzles();
+    stopBot();
+    stopReview();
+    clocks_.clear();
+    gameRatings_ = {0, 0};
+    board_ = Board();
+    board_.setFen(fen);
+    user_ = user;
+    resigned_ = false;
+    replay_ = false;
+    viewPly_ = -1;
+    firstSide_ = board_.sideToMove();
+    firstMoveNumber_ = board_.fullmoveNumber();
+    sans_.clear();
+    drillLine_ = drill ? moves : std::vector<Move>{};
+    drillWrong_ = drillTries_ = 0;
+    for (Move m : drillLine_.empty() ? moves : std::vector<Move>{}) {
+        sans_.push_back(QString::fromStdString(board_.san(m)));
+        board_.makeMove(m);
+    }
+    openingPlies_ = int(moves.size());
+    engine_.clear();
+    seed_ = QRandomGenerator::global()->generate64();
+    view_->setFlipped(user == Black);
+    view_->clearMarks();
+    view_->setPosition(board_, false);
+    sounds_->play(Sound::GameStart);
+    refresh();
+    startBotIfItsTurn();
+}
+
+void MainWindow::startClicked(bool drill)
+{
+    Color user = color_->currentIndex() == 1 ? Black : White;
+    if (color_->currentIndex() == 2)
+        user = QRandomGenerator::global()->bounded(2) ? Black : White;
+    newGame(user, Board::startFen, openingIndex_ >= 0 ? openingLines_[openingIndex_].moves : std::vector<Move>{}, drill && openingIndex_ >= 0);
+}
+
+// the opening new games start after, by its index in openingLines_, -1 for none; kept for the next run by name
+void MainWindow::setOpening(int index)
+{
+    openingIndex_ = index;
+    const QString name = index >= 0 ? QString::fromStdString(openingLines_[index].opening.name) : QString();
+    openingChoice_->clear();
+    openingChoice_->addItem(index >= 0 ? name : tr("None"));
+    const std::vector<Move> &moves = index >= 0 ? openingLines_[index].moves : std::vector<Move>{};
+    openingChoice_->setToolTip(index >= 0 ? name + '\n' + lineText(Board(), moves, int(moves.size())) : tr("The usual starting position"));
+    drill_->setEnabled(index >= 0);
+    QSettings().setValue("opening", name);
+}
+
+const PuzzleSet &MainWindow::puzzleSet()
+{
+    static const PuzzleSet set = [] {
+        PuzzleSet s;
+        QFile file(QStringLiteral(":/puzzles/puzzles.qz"));
+        if (file.open(QIODevice::ReadOnly))
+            s.load(qUncompress(file.readAll()).toStdString());
+        return s;
+    }();
+    return set;
+}
+
+// Shows the puzzles, or leaves them for a new game.
+void MainWindow::puzzlesClicked()
+{
+    if (puzzles_) {
+        startClicked();
+        return;
+    }
+    fillPuzzleFilters();
+    nextPuzzle();
+}
+
+// The theme and opening lists, once: the themes by name, and the openings the puzzles come from by name, each with
+// how many puzzles it has; chosen as in the last run.
+void MainWindow::fillPuzzleFilters()
+{
+    if (puzzleTheme_->count() > 0)
+        return;
+    const PuzzleSet &set = puzzleSet();
+    std::vector<int> themeCounts(set.themes().size()), tagCounts(set.openings().size()), familyOf(set.openings().size(), -1);
+    for (size_t i = 0; i < set.size(); ++i) {
+        const Puzzle &puzzle = set[i];
+        for (size_t t = 0; t < themeCounts.size(); ++t)
+            themeCounts[t] += puzzle.themes[t];
+        if (puzzle.family >= 0)
+            ++tagCounts[size_t(puzzle.family)];
+        if (puzzle.variation >= 0) {
+            ++tagCounts[size_t(puzzle.variation)];
+            familyOf[size_t(puzzle.variation)] = puzzle.family;
+        }
+    }
+    QCollator byName;
+    byName.setCaseSensitivity(Qt::CaseInsensitive);
+    const auto ordered = [&byName](const QString &a, const QString &b) { return byName.compare(a, b) < 0; };
+
+    std::vector<std::pair<QString, int>> themes;
+    for (int t = 0; t < int(set.themes().size()); ++t)
+        themes.emplace_back(themeName(set.themes()[size_t(t)]), t);
+    std::sort(themes.begin(), themes.end(), [&](const auto &a, const auto &b) { return ordered(a.first, b.first); });
+    puzzleTheme_->addItem(tr("All themes"), QString());
+    for (const auto &[name, t] : themes) {
+        puzzleTheme_->addItem(name, QString::fromStdString(set.themes()[size_t(t)]));
+        puzzleTheme_->setItemData(puzzleTheme_->count() - 1, puzzleCount(themeCounts[size_t(t)]), Qt::ToolTipRole);
+    }
+    // the list as wide as its longest name beside its scroll bar
+    QAbstractItemView *themeList = puzzleTheme_->view();
+    themeList->setMinimumWidth(themeList->sizeHintForColumn(0) + style()->pixelMetric(QStyle::PM_ScrollBarExtent) + 2 * themeList->frameRect().x() + 8);
+    QSettings saved;
+    puzzleTheme_->setCurrentIndex(std::max(0, puzzleTheme_->findData(saved.value("puzzleTheme").toString())));
+    connect(puzzleTheme_, &QComboBox::currentIndexChanged, this, [this] {
+        QSettings().setValue("puzzleTheme", puzzleTheme_->currentData());
+        nextPuzzle();
+    });
+
+    // the tags' names as the opening names have them: a family's is the name before the colon, a variation's goes on
+    // to the first comma; tags not among them (older names) with spaces for underscores, a variation's after its
+    // family's name and a colon
+    QHash<QString, QString> names;
+    for (const OpeningLine &line : openingLines_) {
+        const QString name = QString::fromStdString(line.opening.name), family = name.section(':', 0, 0);
+        names.insert(openingTag(family), family);
+        if (name.contains(':')) {
+            const QString variation = family + QStringLiteral(": ") + name.section(':', 1).section(',', 0, 0).trimmed();
+            names.insert(openingTag(variation), variation);
+        }
+    }
+    const std::vector<std::string> &tags = set.openings();
+    puzzleTagNames_.assign(tags.size(), QString());
+    for (size_t i = 0; i < tags.size(); ++i) {
+        const QString tag = QString::fromStdString(tags[i]);
+        const int family = familyOf[i];
+        const QString familyTag = family >= 0 ? QString::fromStdString(tags[size_t(family)]) : QString();
+        if (names.contains(tag))
+            puzzleTagNames_[i] = names.value(tag);
+        else if (family >= 0 && tag.startsWith(familyTag + '_'))
+            puzzleTagNames_[i] = names.value(familyTag, QString(familyTag).replace('_', ' ')) + QStringLiteral(": ") +
+                                 tag.mid(familyTag.size() + 1).replace('_', ' ');
+        else
+            puzzleTagNames_[i] = QString(tag).replace('_', ' ');
+    }
+    for (int i = 0; i < int(tags.size()); ++i)
+        puzzleOpenings_.push_back({i, puzzleTagNames_[size_t(i)], tagCounts[size_t(i)]});
+    std::sort(puzzleOpenings_.begin(), puzzleOpenings_.end(), [&](const PuzzleOpening &a, const PuzzleOpening &b) { return ordered(a.name, b.name); });
+    const QString savedTag = saved.value("puzzleOpening").toString();
+    const auto savedOpening = std::find_if(puzzleOpenings_.begin(), puzzleOpenings_.end(), [&](const PuzzleOpening &opening) {
+        return QString::fromStdString(tags[size_t(opening.tag)]) == savedTag;
+    });
+    setPuzzleOpening(savedOpening == puzzleOpenings_.end() ? -1 : int(savedOpening - puzzleOpenings_.begin()));
+}
+
+// the opening puzzles are picked from, by its index in puzzleOpenings_, -1 for any; kept for the next run by tag
+void MainWindow::setPuzzleOpening(int index)
+{
+    puzzleOpeningIndex_ = index;
+    puzzleOpening_->clear();
+    puzzleOpening_->addItem(index >= 0 ? puzzleOpenings_[size_t(index)].name : tr("Any"));
+    puzzleOpening_->setToolTip(index >= 0 ? puzzleOpenings_[size_t(index)].name + '\n' + puzzleCount(puzzleOpenings_[size_t(index)].count)
+                                          : tr("Puzzles from any game"));
+    QSettings().setValue("puzzleOpening", index >= 0 ? QString::fromStdString(puzzleSet().openings()[size_t(puzzleOpenings_[size_t(index)].tag)]) : QString());
+    if (puzzles_)
+        nextPuzzle();
+}
+
+// a puzzle near the rating with the theme and opening chosen, one not played if there is one
+void MainWindow::nextPuzzle()
+{
+    const PuzzleSet &set = puzzleSet();
+    std::unordered_set<std::string> skipped = puzzlesPlayed_;
+    if (puzzleIndex_ >= 0)
+        skipped.insert(set[size_t(puzzleIndex_)].id);
+    const std::vector<std::string> &themes = set.themes();
+    const auto theme = std::find(themes.begin(), themes.end(), puzzleTheme_->currentData().toString().toStdString());
+    showPuzzle(set.pick(puzzleRating_.value, theme == themes.end() ? -1 : int(theme - themes.begin()),
+                        puzzleOpeningIndex_ >= 0 ? puzzleOpenings_[size_t(puzzleOpeningIndex_)].tag : -1, skipped,
+                        QRandomGenerator::global()->generate64()));
+}
+
+void MainWindow::showPuzzle(int index)
+{
+    // its position, the user playing the side that moves after the opponent's first move, which comes after a moment
+    stopBot();
+    stopReview();
+    puzzleTimer_->stop();
+    wrongTimer_->stop();
+    fillPuzzleFilters();
+    puzzles_ = true;
+    puzzleIndex_ = index;
+    puzzleMoves_ = index >= 0 ? puzzleMoves(puzzleSet()[size_t(index)]) : std::vector<Move>{};
+    puzzleFailed_ = puzzleHinted_ = showingSolution_ = lastMoveWrong_ = false;
+    puzzleHint_ = 0;
+    puzzleDone_ = puzzleMoves_.empty();
+    ratingChange_.reset();
+    wrongMove_ = {};
+    clocks_.clear();
+    gameRatings_ = {0, 0};
+    resigned_ = false;
+    replay_ = false;
+    viewPly_ = -1;
+    openingPlies_ = 0;
+    drillLine_.clear();
+    sans_.clear();
+    board_ = Board();
+    if (!puzzleMoves_.empty())
+        board_.setFen(puzzleSet()[size_t(index)].fen);
+    firstSide_ = board_.sideToMove();
+    firstMoveNumber_ = board_.fullmoveNumber();
+    user_ = puzzleMoves_.empty() ? White : opposite(firstSide_);
+    view_->setFlipped(user_ == Black);
+    view_->clearMarks();
+    view_->setPosition(board_, false);
+    if (!puzzleMoves_.empty())
+        puzzleTimer_->start(puzzleDelayMs);
+    refresh();
+}
+
+// The user's move in a puzzle: the solution's move, or any mate, plays on; another is shown, then taken back.
+void MainWindow::puzzleMove(Move m)
+{
+    if (solves(board_, m, puzzleMoves_[size_t(board_.plies())])) {
+        lastMoveWrong_ = false;
+        puzzleHint_ = 0;
+        play(m);
+        puzzleDone_ = board_.plies() == int(puzzleMoves_.size()) || board_.result() == Result::Checkmate;
+        if (puzzleDone_ && !puzzleFailed_)
+            ratePuzzle(true);
+        else if (!puzzleDone_)
+            puzzleTimer_->start(puzzleDelayMs);
+        refresh();
+        return;
+    }
+    if (!puzzleFailed_) {
+        puzzleFailed_ = true;
+        ratePuzzle(false);
+    }
+    lastMoveWrong_ = true;
+    showWrongMove(m);
+}
+
+// a wrong move of the user's on the board, with its sounds, until it is taken back after a moment
+void MainWindow::showWrongMove(Move m)
+{
+    wrongMove_ = m;
+    Board tried = board_;
+    tried.makeMove(m);
+    for (Sound s : soundsAfterMove(tried, true))
+        sounds_->play(s);
+    wrongTimer_->start(puzzleDelayMs);
+    refresh();
+}
+
+// the opponent's move in a puzzle, or while the solution is shown, its next move
+void MainWindow::puzzleStep()
+{
+    if (!puzzles_ || puzzleDone_ || board_.plies() >= int(puzzleMoves_.size()) || (!showingSolution_ && board_.sideToMove() == user_))
+        return;
+    wrongTimer_->stop();
+    wrongMove_ = {};
+    play(puzzleMoves_[size_t(board_.plies())]);
+    puzzleDone_ = board_.plies() == int(puzzleMoves_.size());
+    if (showingSolution_ && !puzzleDone_)
+        puzzleTimer_->start(puzzleDelayMs);
+    refresh();
+}
+
+// The piece of the solution's next move, or once it is shown the move; the puzzle counts as not solved.
+void MainWindow::hintClicked()
+{
+    if (!puzzleTurn() || puzzleHint_ >= 2)
+        return;
+    if (!puzzleFailed_) {
+        puzzleFailed_ = true;
+        ratePuzzle(false);
+    }
+    puzzleHinted_ = true;
+    ++puzzleHint_;
+    refresh();
+}
+
+// Plays out the rest of the solution; the puzzle counts as not solved.
+void MainWindow::solutionClicked()
+{
+    if (!puzzles_ || puzzleDone_ || showingSolution_)
+        return;
+    if (!puzzleFailed_) {
+        puzzleFailed_ = true;
+        ratePuzzle(false);
+    }
+    showingSolution_ = true;
+    lastMoveWrong_ = false;
+    wrongTimer_->stop();
+    wrongMove_ = {};
+    viewPly_ = -1;
+    if (!puzzleTimer_->isActive())
+        puzzleTimer_->start(0);
+    refresh();
+}
+
+// the puzzle's result for the rating, the first time it is played; kept for the next run
+void MainWindow::ratePuzzle(bool solved)
+{
+    const Puzzle &puzzle = puzzleSet()[size_t(puzzleIndex_)];
+    if (!puzzlesPlayed_.insert(puzzle.id).second)
+        return;
+    const long before = std::lround(puzzleRating_.value);
+    puzzleRating_ = rated(puzzleRating_, puzzle.rating, puzzle.deviation, solved);
+    ratingChange_ = int(std::lround(puzzleRating_.value) - before);
+    puzzlesSolved_ += solved;
+    QStringList ids;
+    for (const std::string &id : puzzlesPlayed_)
+        ids << QString::fromStdString(id);
+    QSettings saved;
+    saved.setValue("puzzleRating", puzzleRating_.value);
+    saved.setValue("puzzleDeviation", puzzleRating_.deviation);
+    saved.setValue("puzzlesPlayed", ids);
+    saved.setValue("puzzlesSolved", puzzlesSolved_);
+}
+
+void MainWindow::stopPuzzles()
+{
+    puzzles_ = false;
+    puzzleIndex_ = -1;
+    puzzleMoves_.clear();
+    puzzleTimer_->stop();
+    wrongTimer_->stop();
+    wrongMove_ = {};
+}
+
+bool MainWindow::puzzleTurn() const
+{
+    return puzzles_ && !puzzleDone_ && !showingSolution_ && wrongMove_.isNull() && !puzzleTimer_->isActive() && viewPly_ < 0 &&
+           board_.sideToMove() == user_;
+}
+
+QString MainWindow::puzzleStatus() const
+{
+    if (puzzleMoves_.empty())
+        return tr("No puzzle has this theme and opening.");
+    if (!puzzleDone_) {
+        if (showingSolution_)
+            return tr("The solution…");
+        if (lastMoveWrong_)
+            return tr("That's not the move. Try something else.");
+        if (board_.plies() >= 2)
+            return tr("Best move! Keep going…");
+        return tr("Find the best move for %1.").arg(user_ == White ? tr("White") : tr("Black"));
+    }
+    const QString text = showingSolution_ ? tr("The solution.")
+                         : puzzleHinted_  ? tr("Solved, with a hint.")
+                         : puzzleFailed_  ? tr("Solved, after a wrong move.")
+                                          : tr("Solved!");
+    if (!ratingChange_)
+        return text + ' ' + tr("You have played it before, so your rating stays.");
+    const int change = *ratingChange_;
+    const QString signedChange = change > 0 ? QStringLiteral("+%1").arg(change) : change < 0 ? QStringLiteral("\u2212%1").arg(-change) : QStringLiteral("0");
+    return text + ' ' + tr("Your rating: %1 (%2).").arg(std::lround(puzzleRating_.value)).arg(signedChange);
+}
+
+// the puzzle box, and on the board the hint and the last try: a wrong move crossed out, a right one with a star
+void MainWindow::refreshPuzzle()
+{
+    puzzlesButton_->setText(puzzles_ ? tr("Close puzzles") : tr("Puzzles"));
+    puzzlesButton_->setToolTip(puzzles_ ? tr("Leave the puzzles for a new game") : tr("Solve puzzles from lichess's puzzle database, near your puzzle rating"));
+    if (!puzzles_)
+        return;
+    puzzleRatingLabel_->setText(QString::number(std::lround(puzzleRating_.value)));
+    puzzleRatingLabel_->setToolTip(tr("Your rating against the puzzles' ratings, which are lichess's: it goes up when you solve a puzzle and down "
+                                      "when you do not, the first time you play it. You have solved %1 of the %2 puzzles you have played.")
+                                       .arg(puzzlesSolved_)
+                                       .arg(puzzlesPlayed_.size()));
+    hint_->setEnabled(puzzleTurn() && puzzleHint_ < 2);
+    solution_->setEnabled(!puzzleDone_ && !showingSolution_);
+    // what the puzzle was once it is over, as its themes could give it away before
+    QString info = tr("Its rating and themes show when it is over.");
+    if (puzzleIndex_ < 0) {
+        info.clear();
+    } else if (puzzleDone_) {
+        const Puzzle &puzzle = puzzleSet()[size_t(puzzleIndex_)];
+        QStringList themes;
+        for (size_t t = 0; t < puzzleSet().themes().size(); ++t)
+            if (puzzle.themes[t])
+                themes << themeName(puzzleSet().themes()[t]);
+        themes.sort(Qt::CaseInsensitive);
+        info = tr("Puzzle %1, rated %2: %3.").arg(QString::fromStdString(puzzle.id)).arg(puzzle.rating).arg(themes.join(QStringLiteral(", ")));
+    }
+    puzzleInfo_->setText(info);
+    if (puzzleHint_ > 0 && puzzleTurn()) {
+        const Move next = puzzleMoves_[size_t(board_.plies())];
+        view_->setHint(next.from, puzzleHint_ >= 2 ? next.to : next.from);
+    }
+    if (!wrongMove_.isNull() && viewPly_ < 0)
+        view_->setBadge(wrongMove_.to, Label::Miss);
+    else if (viewPly_ < 0 && !showingSolution_ && board_.plies() >= 2 && sideAt(board_.plies() - 1) == user_)
+        view_->setBadge(board_.lastMove().to, Label::Best);
+}
+
+bool MainWindow::botThinking() const
+{
+    return bot_ || botDelay_->isActive() || maia_->busy();
+}
+
+void MainWindow::moveChosen(int from, int to)
+{
+    // a move of the game, or one tried again in an earlier position of the review
+    const bool retrying = retryPly_ >= 0;
+    if (puzzles_ ? !puzzleTurn()
+        : retrying ? !retryMove_.isNull()
+                   : botThinking() || resigned_ || !wrongMove_.isNull() || board_.sideToMove() != user_)
+        return;
+    Board position = retrying ? positionAt(retryPly_) : board_;
+    std::vector<Move> matching;
+    for (Move m : position.legalMoves())
+        if (m.from == from && m.to == to)
+            matching.push_back(m);
+    if (matching.empty())
+        return;
+    Move move = matching.front();
+    if (matching.size() > 1) {
+        const int promotion = askPromotion(to, position.sideToMove());
+        if (!promotion) {
+            refresh();
+            return;
+        }
+        for (Move m : matching)
+            if (m.promotion == promotion)
+                move = m;
+    }
+    if (puzzles_) {
+        puzzleMove(move);
+        return;
+    }
+    if (retrying) {
+        tryMove(move);
+        return;
+    }
+    userMove(move);
+}
+
+// The user's move in a game, and the opponent's reply. In a drill, a move that is not the book move is shown
+// and taken back.
+void MainWindow::userMove(Move m)
+{
+    if (drilling() && m != drillLine_[size_t(board_.plies())]) {
+        ++drillWrong_;
+        drillTries_ = std::min(drillTries_ + 1, 2);
+        showWrongMove(m);
+        return;
+    }
+    drillTries_ = 0;
+    play(m);
+    startBotIfItsTurn();
+}
+
+int MainWindow::askPromotion(int to, Color side)
+{
+    // a column of square-sized buttons starting on the promotion square
+    QMenu menu(this);
+    menu.setObjectName("promotion");
+    const QRectF square = view_->squareRect(to);
+    auto *column = new QWidget;
+    auto *layout = new QVBoxLayout(column);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    int chosen = NoPiece;
+    const struct {
+        PieceType type;
+        QString name;
+    } choices[] = {{Queen, tr("Queen")}, {Rook, tr("Rook")}, {Bishop, tr("Bishop")}, {Knight, tr("Knight")}};
+    for (const auto &c : choices) {
+        auto *button = new QToolButton;
+        button->setAutoRaise(true);
+        button->setToolTip(c.name);
+        button->setIcon(QIcon(piecePixmap(makePiece(side, c.type), int(square.width()), devicePixelRatioF())));
+        button->setIconSize(square.size().toSize() * 0.9);
+        connect(button, &QToolButton::clicked, &menu, [&menu, &chosen, type = c.type] {
+            chosen = type;
+            menu.close();
+        });
+        layout->addWidget(button);
+    }
+    auto *action = new QWidgetAction(&menu);
+    action->setDefaultWidget(column);
+    menu.addAction(action);
+    menu.exec(view_->mapToGlobal(square.topLeft().toPoint()));
+    return chosen;
+}
+
+void MainWindow::play(Move m)
+{
+    // any move ends the wait of a premove; the opponent's starts the wait of the one made
+    premoveDelay_->stop();
+    premove_ = {};
+    const auto [from, to] = view_->premove();
+    sans_.push_back(QString::fromStdString(board_.san(m)));
+    const bool byUser = board_.sideToMove() == user_;
+    board_.makeMove(m);
+    for (Sound s : soundsAfterMove(board_, byUser))
+        sounds_->play(s);
+    refresh();
+    if (!byUser && from >= 0) {
+        premove_ = Move(from, to);
+        premoveDelay_->start(view_->animating() ? animationSpeeds[animation_->currentIndex()].ms : 0);
+    }
+}
+
+// the premove, once the opponent's piece has landed, if it is legal now
+void MainWindow::playPremove()
+{
+    const Move premove = std::exchange(premove_, Move{});
+    if (premove.isNull() || gameOver() || viewPly_ >= 0 || board_.sideToMove() != user_ || botThinking())
+        return;
+    for (Move m : board_.legalMoves())
+        if (m.from == premove.from && m.to == premove.to && (m.promotion == NoPiece || m.promotion == Queen)) {
+            userMove(m);
+            return;
+        }
+}
+
+bool MainWindow::maiaChosen() const
+{
+    return opponent_->currentData() == "maia";
+}
+
+void MainWindow::startBotIfItsTurn()
+{
+    if (botThinking() || board_.sideToMove() == user_ || gameOver())
+        return;
+    botClock_.start();
+    maiaError_.clear();
+    // in a drill, the book move after the bot delay
+    if (drilling()) {
+        botMoved(drillLine_[size_t(board_.plies())]);
+        refresh();
+        return;
+    }
+    if (maiaChosen()) {
+        std::string fen;
+        QStringList moves;
+        for (Move m : movesFromStart(board_, fen))
+            moves << QString::fromStdString(uciName(m));
+        maia_->go(QString::fromStdString(fen), moves);
+        refresh();
+        return;
+    }
+    Limits limits = levels[level_->currentIndex()].limits;
+    limits.seed = seed_;
+    stop_ = false;
+    const int generation = ++generation_;
+    const Board position = board_;
+    bot_ = QThread::create([this, position, limits, generation] {
+        const SearchResult result = engine_.search(position, limits, &stop_);
+        QMetaObject::invokeMethod(this, [this, result, generation] { botFinished(result, generation); }, Qt::QueuedConnection);
+    });
+    bot_->start();
+    refresh();
+}
+
+void MainWindow::botFinished(SearchResult result, int generation)
+{
+    if (generation != generation_)
+        return;
+    bot_->wait();
+    delete bot_;
+    bot_ = nullptr;
+    if (result.move.isNull()) {
+        refresh();
+        return;
+    }
+    botMoved(result.move);
+}
+
+// the bot's or Maia-3's move, held back until the bot delay has passed
+void MainWindow::botMoved(Move m)
+{
+    const qint64 wait = botDelays[delay_->currentIndex()].ms - botClock_.elapsed();
+    if (wait > 0) {
+        botMove_ = m;
+        botDelay_->start(int(wait));
+        return;
+    }
+    play(m);
+}
+
+void MainWindow::stopBot()
+{
+    botDelay_->stop();
+    premoveDelay_->stop();
+    premove_ = {};
+    maia_->cancel();
+    if (!bot_)
+        return;
+    stop_ = true;
+    bot_->wait();
+    delete bot_;
+    bot_ = nullptr;
+    ++generation_;
+}
+
+void MainWindow::takeBack()
+{
+    stopBot();
+    viewPly_ = -1;
+    if (userMoves() == 0) {
+        refresh();
+        return;
+    }
+    // back to the user's last move, taking back the bot's reply too
+    do {
+        board_.unmakeMove();
+        sans_.pop_back();
+    } while (board_.sideToMove() != user_);
+    refresh();
+}
+
+void MainWindow::resign()
+{
+    if (gameOver())
+        return;
+    const auto answer = QMessageBox::question(this, tr("Resign"), tr("Resign this game?"),
+                                              QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+    // the bot may have ended the game while the question was open
+    if (answer != QMessageBox::Yes || gameOver())
+        return;
+    stopBot();
+    resigned_ = true;
+    sounds_->play(Sound::GameEnd);
+    refresh();
+}
+
+bool MainWindow::gameOver()
+{
+    return replay_ || puzzles_ || resigned_ || board_.result() != Result::Ongoing;
+}
+
+// the user's moves after the opening's
+int MainWindow::userMoves() const
+{
+    int count = 0;
+    for (int ply = openingPlies_; ply < board_.plies(); ++ply)
+        count += (ply % 2 == 0 ? firstSide_ : opposite(firstSide_)) == user_;
+    return count;
+}
+
+void MainWindow::refresh()
+{
+    // the board at the shown move, the later moves taken back, or the position of a move tried again; it only takes
+    // moves at the latest position, or the move to try
+    Board shown = positionAt(retryPly_ >= 0 ? retryPly_ : shownPly());
+    if (retryPly_ >= 0 && !retryMove_.isNull())
+        shown.makeMove(retryMove_);
+    if (!wrongMove_.isNull() && viewPly_ < 0)
+        shown.makeMove(wrongMove_);
+    view_->setPosition(shown);
+    const Result result = board_.result();
+    const bool over = gameOver();
+    const bool userTurn = !over && viewPly_ < 0 && board_.sideToMove() == user_ && !botThinking() && wrongMove_.isNull();
+    const bool retryTurn = retryPly_ >= 0 && retryMove_.isNull();
+    // premoves while the bot or Maia-3 is thinking
+    const bool premoveTurn = !over && viewPly_ < 0 && board_.sideToMove() != user_ && botThinking();
+    view_->setMovable(retryTurn ? shown.legalMoves() : userTurn || puzzleTurn() ? board_.legalMoves() : std::vector<Move>{},
+                      premoveTurn ? board_.premoves(user_) : std::vector<Move>{});
+    if (!premoveTurn)
+        view_->setPremove(-1, -1);
+    // while reviewing, the comment says which move is shown
+    QString text = statusText(result);
+    if (!drillLine_.empty() && board_.plies() == int(drillLine_.size()) && !reviewing_)
+        text += '\n' + (drillWrong_ == 0   ? tr("Drill done, without a wrong move.")
+                         : drillWrong_ == 1 ? tr("Drill done, with 1 wrong move.")
+                                            : tr("Drill done, with %1 wrong moves.").arg(drillWrong_));
+    if (!reviewing_ && viewPly_ == 0)
+        text += '\n' + tr("Showing the start position.");
+    else if (!reviewing_ && viewPly_ > 0)
+        text += '\n' + tr("Showing the position after %1.").arg(moveName(viewPly_ - 1));
+    if (reviewing_ && !stockfishError_.isEmpty()) {
+        text += '\n' + stockfishError_;
+    } else if (reviewing_ && !reviewFinished()) {
+        const auto done = std::count_if(evals_.begin(), evals_.end(), [](const auto &e) { return e.has_value(); });
+        text += '\n' + tr("Reviewing: %1 of %2 positions.").arg(done).arg(evals_.size());
+    }
+    status_->setText(text);
+    // the opening of the shown position, or the last named one before it, without a wrong move shown; in the puzzles
+    // the opening of the game the puzzle comes from
+    const Opening *opening = puzzles_ ? nullptr : openingBook().find(wrongMove_.isNull() ? shown : board_);
+    opening_->setText(opening ? QString::fromStdString(opening->name) : QString());
+    opening_->setToolTip(opening ? tr("ECO code %1").arg(QString::fromStdString(opening->eco)) : QString());
+    if (puzzles_ && puzzleIndex_ >= 0) {
+        const Puzzle &puzzle = puzzleSet()[size_t(puzzleIndex_)];
+        const int tag = puzzle.variation >= 0 ? puzzle.variation : puzzle.family;
+        opening_->setText(tag >= 0 ? puzzleTagNames_[size_t(tag)] : QString());
+        opening_->setToolTip(tag >= 0 ? tr("The opening of the game the puzzle comes from") : QString());
+    }
+    takeBack_->setEnabled(!replay_ && !puzzles_ && !resigned_ && userMoves() > 0);
+    resign_->setEnabled(!over);
+    save_->setEnabled(!replay_ && !puzzles_);
+    review_->setText(reviewing_ ? tr("Close review") : tr("Review game"));
+    review_->setEnabled(reviewing_ || (stockfishInstalled_ && over && !puzzles_));
+    review_->setToolTip(reviewing_             ? tr("Leave the review, back to the game and the settings")
+                        : stockfishInstalled_ ? tr("Let Stockfish judge each move of this game and each side's accuracy")
+                                              : tr("Stockfish is not installed: stockfish was not found on the PATH. The README says how to install it."));
+    back_->setEnabled(shownPly() > 0);
+    forward_->setEnabled(viewPly_ >= 0);
+
+    // move list, one row per move number
+    const int offset = firstSide_ == Black ? 1 : 0;
+    const int rows = (int(sans_.size()) + offset + 1) / 2;
+    moves_->clearContents();
+    moves_->setRowCount(rows);
+    QStringList numbers;
+    for (int row = 0; row < rows; ++row)
+        numbers << QString::number(firstMoveNumber_ + row);
+    moves_->setVerticalHeaderLabels(numbers);
+    if (offset && rows)
+        moves_->setItem(0, 0, new QTableWidgetItem(QStringLiteral("…")));
+    QTableWidgetItem *shownItem = nullptr;
+    for (int i = 0; i < int(sans_.size()); ++i) {
+        auto *item = new QTableWidgetItem(sans_[i]);
+        if (reviewing_ && i < int(labels_.size()) && labels_[i]) {
+            item->setData(labelRole, int(*labels_[i]));
+            item->setToolTip(QStringLiteral("%1 (%2 \u2192 %3)")
+                                 .arg(labelName(*labels_[i]), scoreText(evals_[i]->front().score, sideAt(i)),
+                                      scoreText(evals_[i + 1]->front().score, sideAt(i + 1))));
+        }
+        if (i + 1 == int(sans_.size())) {
+            QFont bold = item->font();
+            bold.setBold(true);
+            item->setFont(bold);
+        }
+        // the move shown while looking back
+        if (i + 1 == viewPly_) {
+            item->setBackground(palette().highlight());
+            item->setForeground(palette().highlightedText());
+            shownItem = item;
+        }
+        moves_->setItem((i + offset) / 2, (i + offset) % 2, item);
+    }
+    if (shownItem) {
+        moves_->scrollToItem(shownItem);
+    } else if (viewPly_ < 0) {
+        moves_->scrollToBottom();
+        // again once a change in the status' height has laid out the list
+        QTimer::singleShot(0, moves_, [this] {
+            if (viewPly_ < 0)
+                moves_->scrollToBottom();
+        });
+    }
+    refreshReview(shown);
+    refreshPuzzle();
+    // in a drill, a wrong move crossed out, the book move found with its badge, and after wrong tries the book
+    // move's piece, then the move
+    if (!drillLine_.empty() && !over && viewPly_ < 0 && !reviewing_) {
+        const int ply = board_.plies();
+        if (!wrongMove_.isNull())
+            view_->setBadge(wrongMove_.to, Label::Miss);
+        else if (ply > 0 && ply <= int(drillLine_.size()) && sideAt(ply - 1) == user_)
+            view_->setBadge(board_.lastMove().to, Label::Book);
+        if (drilling() && drillTries_ > 0 && wrongMove_.isNull() && board_.sideToMove() == user_) {
+            const Move book = drillLine_[size_t(ply)];
+            view_->setHint(book.from, drillTries_ >= 2 ? book.to : book.from);
+        }
+    }
+}
+
+void MainWindow::showPly(int ply)
+{
+    ply = std::clamp(ply, 0, board_.plies());
+    const int from = shownPly();
+    viewPly_ = ply == board_.plies() ? -1 : ply;
+    retryPly_ = -1;
+    retryMove_ = {};
+    retryLabel_.reset();
+    // the shown move sounds as it did when played, without the game's end; back one move or to the start is a
+    // plain move. The side at the bottom sounds as the user's.
+    if (ply != from) {
+        const Color bottom = view_->flipped() ? Black : White;
+        if (ply == from - 1 || ply == 0) {
+            sounds_->play(sideAt(ply) == bottom ? Sound::MoveSelf : Sound::MoveOpponent);
+        } else {
+            Board shown = positionAt(ply);
+            sounds_->play(soundsAfterMove(shown, sideAt(ply - 1) == bottom).front());
+        }
+    }
+    refresh();
+}
+
+// the game's position after `ply` moves
+Board MainWindow::positionAt(int ply) const
+{
+    Board board = board_;
+    while (board.plies() > ply)
+        board.unmakeMove();
+    return board;
+}
+
+// a move of the game by its index, numbered as in "2. Nf3" or "1... e5"
+QString MainWindow::moveName(int index) const
+{
+    const int half = index + (firstSide_ == Black ? 1 : 0);
+    return QStringLiteral("%1%2 %3").arg(firstMoveNumber_ + half / 2).arg(half % 2 ? "..." : ".").arg(sans_[index]);
+}
+
+QString MainWindow::saveGame(const QString &path)
+{
+    std::string result = "*";
+    if (resigned_)
+        result = user_ == White ? "0-1" : "1-0";
+    else if (board_.result() == Result::Checkmate)
+        result = board_.sideToMove() == White ? "0-1" : "1-0";
+    else if (board_.result() != Result::Ongoing)
+        result = "1/2-1/2";
+    const std::string bot = maiaChosen() ? "Maia-3 (" + maiaElo_->currentText().toStdString() + ")"
+                                         : std::string("Bot (") + levels[level_->currentIndex()].name + ")";
+    Game game;
+    game.tags = {{"Event", "Casual game"},
+                 {"Site", "?"},
+                 {"Date", QDate::currentDate().toString("yyyy.MM.dd").toStdString()},
+                 {"Round", "-"},
+                 {"White", user_ == White ? "You" : bot},
+                 {"Black", user_ == Black ? "You" : bot},
+                 {"Result", result}};
+    game.moves = movesFromStart(board_, game.startFen);
+
+    QSaveFile file(path);
+    const QByteArray text = QByteArray::fromStdString(writePgn(game));
+    if (!file.open(QIODevice::WriteOnly) || file.write(text) != text.size() || !file.commit())
+        return tr("Could not save %1: %2").arg(QDir::toNativeSeparators(path), file.errorString());
+    return {};
+}
+
+QString MainWindow::openGame(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return tr("Could not open %1: %2").arg(QDir::toNativeSeparators(path), file.errorString());
+    return openText(file.readAll().toStdString(), QDir::toNativeSeparators(path), tr("Saved game"));
+}
+
+QString MainWindow::openText(const std::string &text, const QString &source, const QString &kind)
+{
+    // a position alone as FEN, or a game of a PGN text, chosen if there are several
+    Game game;
+    const size_t first = text.find_first_not_of(" \t\r\n"), last = text.find_last_not_of(" \t\r\n");
+    const std::string trimmed = first == std::string::npos ? std::string() : text.substr(first, last - first + 1);
+    Board position;
+    const bool fen = !trimmed.empty() && trimmed.find_first_of("\n[") == std::string::npos && position.setFen(trimmed);
+    if (fen) {
+        game.startFen = position.fen();
+    } else {
+        const std::vector<std::string> games = splitGames(text);
+        int index = 0;
+        if (games.size() > 1 && (index = pickGame(this, games)) < 0)
+            return {};
+        if (const std::string error = readPgn(games.empty() ? text : games[index], game); !error.empty())
+            return tr("Could not read %1: %2").arg(source, QString::fromStdString(error));
+    }
+
+    // the whole game, shown from its first position
+    stopPuzzles();
+    stopBot();
+    stopReview();
+    board_ = Board();
+    board_.setFen(game.startFen);
+    openingPlies_ = 0;
+    drillLine_.clear();
+    firstSide_ = board_.sideToMove();
+    firstMoveNumber_ = board_.fullmoveNumber();
+    view_->clearMarks();
+    view_->setFlipped(game.tag("Black") == "You");
+    view_->setPosition(board_, false);
+    sans_.clear();
+    for (Move m : game.moves) {
+        sans_.push_back(QString::fromStdString(board_.san(m)));
+        board_.makeMove(m);
+    }
+    resigned_ = false;
+    replay_ = true;
+    viewPly_ = game.moves.empty() ? -1 : 0;
+    clocks_ = game.clocks;
+    gameRatings_ = {std::atoi(game.tag("WhiteElo").c_str()), std::atoi(game.tag("BlackElo").c_str())};
+    // the increment of a time control such as "180+2"
+    const std::string control = game.tag("TimeControl");
+    increment_ = control.find('+') == std::string::npos ? 0 : std::atof(control.c_str() + control.find('+') + 1);
+    const std::string result = game.tag("Result");
+    const QString outcome = result == "1-0" ? tr("White won.")
+                            : result == "0-1" ? tr("Black won.")
+                            : result == "1/2-1/2" ? tr("Draw.")
+                                                  : tr("Unfinished.");
+    if (fen)
+        replayStatus_ = tr("%1: a position with %2 to move.").arg(kind, board_.sideToMove() == White ? tr("White") : tr("Black"));
+    else
+        replayStatus_ = tr("%1: %2 vs %3. %4").arg(kind, playerName(game, "White"), playerName(game, "Black"), outcome);
+    refresh();
+    return {};
+}
+
+void MainWindow::saveClicked()
+{
+    const QDir folder(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation));
+    QFileDialog dialog(this, tr("Save game"), folder.filePath(QDateTime::currentDateTime().toString("'chess-'yyyy-MM-dd-HHmm'.pgn'")),
+                       tr("PGN files (*.pgn)"));
+    dialog.setAcceptMode(QFileDialog::AcceptSave);
+    dialog.setDefaultSuffix("pgn");
+    if (dialog.exec() != QDialog::Accepted || dialog.selectedFiles().isEmpty())
+        return;
+    if (const QString error = saveGame(dialog.selectedFiles().first()); !error.isEmpty())
+        QMessageBox::warning(this, tr("Save game"), error);
+}
+
+void MainWindow::pasteClicked()
+{
+    bool ok = false;
+    const QString text = QInputDialog::getMultiLineText(this, tr("Paste game"),
+                                                        tr("A game in PGN or a position in FEN, as other chess programs copy them:"),
+                                                        QString(), &ok);
+    if (!ok || text.trimmed().isEmpty())
+        return;
+    if (const QString error = openText(text.toStdString(), tr("the pasted text"), tr("Pasted game")); !error.isEmpty())
+        QMessageBox::warning(this, tr("Paste game"), error);
+}
+
+void MainWindow::openClicked()
+{
+    const QString path = QFileDialog::getOpenFileName(this, tr("Open game"), QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation),
+                                                      tr("PGN files (*.pgn);;All files (*)"));
+    if (path.isEmpty())
+        return;
+    if (const QString error = openGame(path); !error.isEmpty())
+        QMessageBox::warning(this, tr("Open game"), error);
+}
+
+QString MainWindow::statusText(Result result) const
+{
+    if (puzzles_)
+        return puzzleStatus();
+    if (replay_)
+        return replayStatus_;
+    const QString opponent = maiaChosen() ? QStringLiteral("Maia-3") : tr("The bot");
+    if (resigned_)
+        return tr("You resigned. %1 wins.").arg(opponent);
+    switch (result) {
+    case Result::Checkmate:
+        return board_.sideToMove() == user_ ? tr("Checkmate. %1 wins.").arg(opponent) : tr("Checkmate. You win.");
+    case Result::Stalemate:
+        return tr("Draw by stalemate.");
+    case Result::FiftyMoves:
+        return tr("Draw by the 50-move rule.");
+    case Result::Repetition:
+        return tr("Draw by threefold repetition.");
+    case Result::InsufficientMaterial:
+        return tr("Draw: neither side has enough material to checkmate.");
+    case Result::Ongoing:
+        break;
+    }
+    if (drilling()) {
+        if (board_.sideToMove() != user_)
+            return tr("%1 plays the book move…").arg(opponent);
+        if (drillTries_ == 1)
+            return tr("That's not the book move. Its piece is circled.");
+        if (drillTries_ >= 2)
+            return tr("That's not the book move. The arrow shows it.");
+        return tr("Play the book move for %1.").arg(user_ == White ? tr("White") : tr("Black"));
+    }
+    if (board_.sideToMove() != user_) {
+        if (!maiaError_.isEmpty())
+            return maiaError_;
+        if (maiaChosen() && maia_->loading())
+            return tr("Maia-3 is starting…");
+        return tr("%1 is thinking…").arg(opponent);
+    }
+    const QString color = user_ == White ? tr("White") : tr("Black");
+    return board_.inCheck() ? tr("Check. Your move (%1).").arg(color) : tr("Your move (%1).").arg(color);
+}
+
+bool MainWindow::reviewFinished() const
+{
+    return reviewing_ && std::all_of(evals_.begin(), evals_.end(), [](const auto &e) { return e.has_value(); });
+}
+
+// Starts a review of the game, or while reviewing, leaves it.
+void MainWindow::reviewClicked()
+{
+    if (reviewing_) {
+        stopReview();
+        refresh();
+        return;
+    }
+    if (!stockfishInstalled_ || !gameOver() || puzzles_)
+        return;
+    reviewing_ = true;
+    stockfishError_.clear();
+    std::string fen;
+    const std::vector<Move> moves = movesFromStart(board_, fen);
+    Board board;
+    board.setFen(fen);
+    bookMoves_ = openingBook().bookMoves(board, moves);
+
+    // every position in order; where the game has ended there is nothing to ask
+    evals_.assign(moves.size() + 1, std::nullopt);
+    QStringList uci;
+    for (size_t i = 0; i <= moves.size() && stockfishError_.isEmpty(); ++i) {
+        const Result result = board.result();
+        if (result == Result::Checkmate)
+            evals_[i] = Evaluation{EngineLine{Score{true, 0}, {}}};
+        else if (result == Result::Stalemate)
+            evals_[i] = Evaluation{EngineLine{}};
+        else
+            stockfish_->evaluate(int(i), QString::fromStdString(fen), uci);
+        if (i < moves.size()) {
+            uci << QString::fromStdString(uciName(moves[i]));
+            board.makeMove(moves[i]);
+        }
+    }
+    // Maia-3 scores the moves, for the estimated ratings and how likely each move is, on the threads Stockfish leaves
+    QStringList played;
+    sideMoves_ = {0, 0};
+    for (size_t i = 0; i < moves.size(); ++i) {
+        played << QString::fromStdString(uciName(moves[i]));
+        ++sideMoves_[sideAt(int(i))];
+    }
+    maiaScoring_ = maiaReviewInstalled_ && !moves.empty();
+    if (maiaScoring_)
+        maiaReview_->score(QString::fromStdString(fen), played, std::max(1, QThread::idealThreadCount() - Stockfish::defaultCount()));
+    showRating();
+
+    // from the start, as the key moves are found from there
+    viewPly_ = moves.empty() ? -1 : 0;
+    updateReview();
+    refresh();
+}
+
+void MainWindow::stopReview()
+{
+    stockfish_->clear();
+    maiaReview_->cancel();
+    maiaScoring_ = false;
+    maiaScores_.reset();
+    practicalEvals_.clear();
+    ratings_ = {};
+    maiaReviewError_.clear();
+    reviewing_ = false;
+    stockfishError_.clear();
+    evals_.clear();
+    labels_.clear();
+    accuracy_.reset();
+    retryPly_ = -1;
+    retryMove_ = {};
+    retryLabel_.reset();
+    --retryId_;
+}
+
+void MainWindow::evaluated(int id, const std::vector<EngineLine> &lines)
+{
+    if (id >= 0) {
+        evals_[id] = lines;
+        askPractical(id);
+        updateReview();
+    } else {
+        // what the move tried again is worth, from the opponent's best reply
+        const Score after = lines.empty() ? Score{} : lines.front().score;
+        retryLabel_ = classify(chancesLost(evals_[retryPly_]->front().score, after), false);
+    }
+    refresh();
+}
+
+void MainWindow::updateReview()
+{
+    std::string fen;
+    const std::vector<Move> moves = movesFromStart(board_, fen);
+    Board start;
+    start.setFen(fen);
+    labels_ = labelMoves(evals_, start, moves, bookMoves_, maiaScores_ ? maiaScores_->chances : std::vector<MoveChances>{},
+                         {chanceRating(White), chanceRating(Black)});
+    std::vector<double> wins;
+    for (int i = 0; i < int(evals_.size()); ++i)
+        if (const std::optional<double> win = whiteWin(i))
+            wins.push_back(*win);
+    accuracy_ = wins.size() == evals_.size() ? gameAccuracy(wins, firstSide_) : std::nullopt;
+}
+
+// White's chances after `ply` moves, if Stockfish has evaluated the position
+std::optional<double> MainWindow::whiteWin(int ply) const
+{
+    if (ply < 0 || ply >= int(evals_.size()) || !evals_[ply] || evals_[ply]->empty())
+        return std::nullopt;
+    const double win = winPercent(evals_[ply]->front().score);
+    return sideAt(ply) == White ? win : 100 - win;
+}
+
+// Asks Stockfish for the moves practicalMoves adds in the position after `ply` moves, once Maia-3 has scored the
+// game and Stockfish has evaluated the position.
+void MainWindow::askPractical(int ply)
+{
+    if (ply >= int(practicalEvals_.size()) || practicalEvals_[ply] || !evals_[ply])
+        return;
+    const Board board = positionAt(ply);
+    const Move played = positionAt(ply + 1).lastMove();
+    const std::vector<std::string> moves = practicalMoves(maiaScores_->chances[size_t(ply)], chanceRating(sideAt(ply)), *evals_[ply], played);
+    if (moves.empty()) {
+        practicalEvals_[ply] = Evaluation{};
+        return;
+    }
+    std::string fen;
+    QStringList uci, search;
+    for (Move m : movesFromStart(board, fen))
+        uci << QString::fromStdString(uciName(m));
+    for (const std::string &m : moves)
+        search << QString::fromStdString(m);
+    stockfish_->evaluateMoves(practicalIds + ply, QString::fromStdString(fen), uci, search);
+}
+
+bool MainWindow::practicalScoring() const
+{
+    return std::any_of(practicalEvals_.begin(), practicalEvals_.end(), [](const auto &e) { return !e.has_value(); });
+}
+
+// the mover's practical chances in the position after `ply` moves, once Stockfish has scored its likely moves
+std::optional<double> MainWindow::practicalWin(int ply) const
+{
+    if (ply < 0 || ply >= int(practicalEvals_.size()) || !practicalEvals_[ply] || !evals_[ply] || !evals_[ply + 1] || evals_[ply + 1]->empty())
+        return std::nullopt;
+    return practicalChances(maiaScores_->chances[size_t(ply)], chanceRating(sideAt(ply)), *evals_[ply], *practicalEvals_[ply],
+                            positionAt(ply + 1).lastMove(), evals_[ply + 1]->front().score);
+}
+
+namespace {
+
+// what a move is, by its label
+const char *const verdicts[] = {QT_TRANSLATE_NOOP("MainWindow", "%1 is a book move"),    QT_TRANSLATE_NOOP("MainWindow", "%1 is brilliant"),
+                                QT_TRANSLATE_NOOP("MainWindow", "%1 is a great move"),   QT_TRANSLATE_NOOP("MainWindow", "%1 is the best move"),
+                                QT_TRANSLATE_NOOP("MainWindow", "%1 is excellent"),      QT_TRANSLATE_NOOP("MainWindow", "%1 is good"),
+                                QT_TRANSLATE_NOOP("MainWindow", "%1 is an inaccuracy"), QT_TRANSLATE_NOOP("MainWindow", "%1 is a mistake"),
+                                QT_TRANSLATE_NOOP("MainWindow", "%1 is a miss"),         QT_TRANSLATE_NOOP("MainWindow", "%1 is a blunder")};
+static_assert(std::size(verdicts) == labelCount);
+
+} // namespace
+
+// What the review says about the move to the position after `ply` moves: as many moves of the best line as the
+// comment's box has room for
+MainWindow::Comment MainWindow::moveComment(int ply) const
+{
+    if (ply == 0)
+        return {std::nullopt, tr("The start position"),
+                {whiteWin(0) ? tr("Evaluation: %1").arg(scoreText(evals_[0]->front().score, sideAt(0))) : tr("Stockfish has not got to this position yet.")}};
+    const int i = ply - 1;
+    if (i >= int(labels_.size()) || !labels_[i])
+        return {std::nullopt, moveName(i), {tr("Stockfish has not got to this move yet.")}};
+    const Label label = *labels_[i];
+    const EngineLine &best = evals_[i]->front();
+    Comment comment{label, tr(verdicts[int(label)]).arg(moveName(i)),
+                    {tr("Evaluation: %1 \u2192 %2").arg(scoreText(best.score, sideAt(i)), scoreText(evals_[ply]->front().score, sideAt(ply)))}};
+    // the clock after the move, and the time it took from the mover's clock after their move before
+    QString time;
+    if (i < int(clocks_.size()) && clocks_[i] >= 0) {
+        const QString left = clockText(clocks_[i]);
+        time = i >= 2 && clocks_[i - 2] >= 0 ? tr("Time: %1, %2 left").arg(durationText(std::max(0.0, clocks_[i - 2] - clocks_[i] + increment_)), left)
+                                             : tr("Time: %1 left").arg(left);
+    }
+    // how often players of the mover's rating play the move, and Stockfish's best one, by Maia-3
+    const bool bestShown = label != Label::Best && label != Label::Book && !best.moves.empty() && best.moves.front() != positionAt(ply).lastMove();
+    QString maia, practical;
+    if (maiaScores_ && i < int(maiaScores_->chances.size())) {
+        const MoveChances &chances = maiaScores_->chances[size_t(i)];
+        const int rating = chanceRating(sideAt(i));
+        const auto percent = [&](Move m) {
+            const double chance = moveChance(chances, rating, uciName(m));
+            return chance < 0.01 ? tr("<1%") : tr("%1%").arg(std::lround(chance * 100));
+        };
+        maia = tr("Maia-3 at %1: played %2").arg(rating).arg(percent(positionAt(ply).lastMove()));
+        if (bestShown)
+            maia += tr(", best %1").arg(percent(best.moves.front()));
+        comment.toolTip = tr("How often players of this rating play the move played and Stockfish's best move, by Maia-3, a model of human play.");
+        if (const std::optional<double> win = practicalWin(i)) {
+            practical = tr("In practice at %1: %2").arg(rating).arg(scoreText(scoreOfWinPercent(*win), sideAt(i)));
+            comment.toolTip += ' ' + tr("In practice: what players of this rating get from the position before the move on average, Stockfish's "
+                                        "evaluation after each move they might play, weighted by how often they play it.");
+        }
+        if (gameRatings_[sideAt(i)] <= 0 && !ratings_[sideAt(i)])
+            comment.toolTip += ' ' + tr("The player's rating is not known, so 1500 is assumed.");
+    }
+    const QStringList lines = comment.lines;
+    const auto finish = [&](QStringList &out) {
+        if (!maia.isEmpty())
+            out << maia;
+        if (!practical.isEmpty())
+            out << practical;
+        if (!time.isEmpty())
+            out << time;
+    };
+    for (int count = 8; bestShown && count > 0; --count) {
+        comment.lines = lines;
+        comment.lines << tr("Best: %1").arg(lineText(positionAt(i), best.moves, count));
+        finish(comment.lines);
+        if (commentFits(comment))
+            return comment;
+    }
+    comment.lines = lines;
+    finish(comment.lines);
+    return comment;
+}
+
+// whether the comment's title, beside its badge, and its lines fit in its box
+bool MainWindow::commentFits(const Comment &comment) const
+{
+    const QRect room = commentBox_->contentsRect().marginsRemoved(commentBox_->layout()->contentsMargins());
+    if (!commentBox_->isVisible() || room.width() <= 0)
+        return true;
+    const auto height = [](const QLabel *label, int width, const QString &text) {
+        return label->fontMetrics().boundingRect(QRect(0, 0, width, 100000), Qt::TextWordWrap, text).height();
+    };
+    const int badge = comment.label ? badgeSize_ + commentGap : 0;
+    const int title = std::max(comment.label ? badgeSize_ : 0, height(commentTitle_, room.width() - badge, keepMoveNumbers(comment.title)));
+    const int lines = comment.lines.isEmpty() ? 0 : height(comment_, room.width(), keepMoveNumbers(comment.lines.join('\n')));
+    return title + commentBox_->layout()->spacing() + lines <= room.height();
+}
+
+// The comment in its box: the label's badge, and the box in the label's colour around a tint of it
+void MainWindow::showComment(const Comment &comment)
+{
+    if (comment.label)
+        commentBadge_->setPixmap(badgePixmap(*comment.label, badgeSize_, devicePixelRatioF()));
+    commentBadge_->setVisible(comment.label.has_value());
+    commentTitle_->setText(keepMoveNumbers(comment.title));
+    comment_->setText(keepMoveNumbers(comment.lines.join('\n')));
+    comment_->setToolTip(comment.toolTip);
+    const QColor base = palette().color(QPalette::Base);
+    const QColor edge = comment.label ? labelColor(*comment.label) : palette().color(QPalette::Mid);
+    const QColor fill = comment.label ? QColor::fromRgbF(base.redF() * 0.85 + edge.redF() * 0.15, base.greenF() * 0.85 + edge.greenF() * 0.15,
+                                                         base.blueF() * 0.85 + edge.blueF() * 0.15)
+                                      : base;
+    const QString sheet = QStringLiteral("#commentBox { border: %1px solid %2; border-radius: 6px; background-color: %3; }")
+                              .arg(commentBorder)
+                              .arg(edge.name(), fill.name());
+    if (commentBox_->styleSheet() != sheet)
+        commentBox_->setStyleSheet(sheet);
+}
+
+// the rating at which to give a side's chances of playing moves: the player's in the game, else the estimate, else
+// 1500
+int MainWindow::chanceRating(Color side) const
+{
+    return gameRatings_[side] > 0 ? gameRatings_[side] : ratings_[side] ? *ratings_[side] : 1500;
+}
+
+// Each side's estimated rating, or why there is none; how far off it typically is
+void MainWindow::showRating()
+{
+    const auto sideText = [this](Color side) { return ratings_[side] ? QString::number(*ratings_[side]) : tr("too few moves"); };
+    QString tip = tr("The rating at which Maia-3, a model of human play, finds a side's moves most likely, on lichess's rating scale.");
+    const bool tooFew = std::max(sideMoves_[White], sideMoves_[Black]) < ratingMinMoves;
+    if (tooFew) {
+        rating_->setText(tr("Estimated rating: too few moves"));
+    } else if (maiaScoring_) {
+        rating_->setText(tr("Estimated rating: …"));
+    } else if (!maiaReviewError_.isEmpty()) {
+        rating_->setText(tr("Estimated rating: unavailable"));
+        tip = maiaReviewError_;
+    } else {
+        rating_->setText(tr("Estimated rating: White %1, Black %2").arg(sideText(White), sideText(Black)));
+        int moves = std::max(sideMoves_[White], sideMoves_[Black]);
+        for (Color side : {White, Black})
+            if (ratings_[side])
+                moves = std::min(moves, sideMoves_[side]);
+        tip += ' ' + tr("From one game of this length it is typically off by about %1.").arg(ratingError(moves));
+    }
+    if (tooFew || maiaReviewError_.isEmpty())
+        tip += ' ' + tr("It needs at least %1 moves by a side.").arg(ratingMinMoves);
+    rating_->setToolTip(tip);
+}
+
+// the review's graph, summary, comment, evaluation bar, best move arrow, label badge and buttons
+void MainWindow::refreshReview(const Board &shown)
+{
+    // the game's widgets, the review's or the puzzles'; the others hidden before these are shown, as each show lays out
+    // the window at once, which grows to fit both
+    const std::vector<QWidget *> sets[] = {{settingsBox_, newGameBox_, takeBack_, resign_}, {reviewBox_, nextKey_, retry_}, {puzzleBox_}};
+    const int shownSet = reviewing_ ? 1 : puzzles_ ? 2 : 0;
+    for (int i = 0; i < 3; ++i)
+        for (QWidget *widget : sets[i])
+            if (i != shownSet)
+                widget->setVisible(false);
+    for (QWidget *widget : sets[shownSet])
+        widget->setVisible(true);
+    view_->setEvaluationBar(reviewing_);
+    view_->setHint(-1, -1);
+    view_->setBadge(-1);
+    if (!reviewing_)
+        return;
+
+    // White's chances as shown, all or nothing with a mate
+    const auto shownWin = [this](int i) -> std::optional<double> {
+        const std::optional<double> win = whiteWin(i);
+        return win && evals_[i]->front().score.mate ? std::optional(*win > 50 ? 100.0 : 0.0) : win;
+    };
+    const int ply = retryPly_ >= 0 ? retryPly_ : shownPly();
+    std::vector<std::optional<double>> wins, practical;
+    std::vector<std::pair<int, QColor>> dots;
+    for (int i = 0; i < int(evals_.size()); ++i) {
+        wins.push_back(shownWin(i));
+        const std::optional<double> win = practicalWin(i);
+        practical.push_back(win ? std::optional(sideAt(i) == White ? *win : 100 - *win) : std::nullopt);
+        if (i > 0 && labels_[i - 1] && *labels_[i - 1] >= Label::Inaccuracy)
+            dots.emplace_back(i, labelColor(*labels_[i - 1]));
+    }
+    // the practical chances of each position and the next, so that each side's turn counts once: alone they swing
+    // between White's mistakes and Black's
+    for (size_t i = 0; i < practical.size(); ++i)
+        practical[i] = i + 1 < practical.size() && practical[i] && practical[i + 1] ? std::optional((*practical[i] + *practical[i + 1]) / 2) : std::nullopt;
+    graph_->setChances(wins);
+    graph_->setPractical(practical);
+    graph_->setDots(dots);
+    graph_->setCurrent(ply);
+    view_->setEvaluation(shownWin(ply), whiteWin(ply) ? barText(evals_[ply]->front().score, sideAt(ply)) : QString());
+
+    int counts[2][labelCount] = {};
+    for (int i = 0; i < int(labels_.size()); ++i)
+        if (labels_[i])
+            ++counts[sideAt(i)][int(*labels_[i])];
+    for (Color side : {White, Black}) {
+        accuracyCells_[side]->setText(accuracy_ ? QString::number((*accuracy_)[side], 'f', 1) : reviewFinished() ? QStringLiteral("-") : QStringLiteral("…"));
+        for (int k = 0; k < labelCount; ++k)
+            countCells_[side][k]->setText(QString::number(counts[side][k]));
+    }
+
+    // a move tried again: the badge once Stockfish has judged it
+    if (retryPly_ >= 0) {
+        const QString move = lineText(positionAt(retryPly_), {retryMove_}, 1);
+        if (retryMove_.isNull()) {
+            showComment({std::nullopt, tr("Find a better move for %1 than %2").arg(sideAt(retryPly_) == White ? tr("White") : tr("Black"), moveName(retryPly_)), {}});
+        } else if (!retryLabel_) {
+            showComment({std::nullopt, tr("Stockfish is looking at %1…").arg(move), {}});
+        } else {
+            view_->setBadge(retryMove_.to, *retryLabel_);
+            const Label label = *retryLabel_;
+            showComment({label, tr(verdicts[int(label)]).arg(move) + (label == Label::Best ? QStringLiteral("!") : QString()),
+                         label >= Label::Inaccuracy ? QStringList{tr("Try again.")} : QStringList{}});
+        }
+        retry_->setText(tr("Try again"));
+        retry_->setEnabled(retryLabel_ && *retryLabel_ >= Label::Inaccuracy);
+    } else {
+        // the shown move's badge, and the best move as an arrow if it was not played
+        if (ply > 0 && labels_[ply - 1]) {
+            const Label label = *labels_[ply - 1];
+            view_->setBadge(shown.lastMove().to, label);
+            const EngineLine &best = evals_[ply - 1]->front();
+            if (label != Label::Best && label != Label::Book && !best.moves.empty() && best.moves[0] != shown.lastMove())
+                view_->setHint(best.moves[0].from, best.moves[0].to);
+        }
+        showComment(moveComment(ply));
+        retry_->setText(tr("Retry"));
+        retry_->setEnabled(ply > 0 && labels_[ply - 1] && *labels_[ply - 1] >= Label::Inaccuracy);
+    }
+    nextKey_->setEnabled(std::any_of(labels_.begin() + std::min<size_t>(shownPly(), labels_.size()), labels_.end(),
+                                     [](const auto &l) { return l && *l >= Label::Inaccuracy; }));
+}
+
+// the next move from the shown position on that is an inaccuracy, mistake, miss or blunder
+void MainWindow::nextKeyMove()
+{
+    for (int i = shownPly(); i < int(labels_.size()); ++i)
+        if (labels_[i] && *labels_[i] >= Label::Inaccuracy) {
+            showPly(i + 1);
+            return;
+        }
+}
+
+// Tries again the shown move, a bad one, in the position before it; while trying, "Try again" takes back the
+// move tried.
+void MainWindow::retryClicked()
+{
+    if (retryPly_ < 0) {
+        const int ply = shownPly();
+        if (ply < 1 || ply > int(labels_.size()) || !labels_[ply - 1] || *labels_[ply - 1] < Label::Inaccuracy)
+            return;
+        retryPly_ = ply - 1;
+        view_->clearMarks();
+    }
+    retryMove_ = {};
+    retryLabel_.reset();
+    --retryId_;
+    refresh();
+}
+
+// A move tried again: Stockfish's lines for the position say what it is worth, or else Stockfish looks at the
+// position after it.
+void MainWindow::tryMove(Move m)
+{
+    retryMove_ = m;
+    retryLabel_.reset();
+    Board board = positionAt(retryPly_);
+    board.makeMove(m);
+    for (Sound s : soundsAfterMove(board, true))
+        sounds_->play(s);
+    const Evaluation &before = *evals_[retryPly_];
+    for (const EngineLine &line : before)
+        if (!line.moves.empty() && line.moves[0] == m) {
+            retryLabel_ = classify(std::max(0.0, winPercent(before.front().score) - winPercent(line.score)) / 100, &line == &before.front());
+            break;
+        }
+    if (!retryLabel_) {
+        const Result result = board.result();
+        if (result == Result::Checkmate) {
+            retryLabel_ = Label::Best;
+        } else if (result == Result::Stalemate) {
+            retryLabel_ = classify(chancesLost(before.front().score, Score{}), false);
+        } else {
+            std::string fen;
+            QStringList uci;
+            for (Move move : movesFromStart(board, fen))
+                uci << QString::fromStdString(uciName(move));
+            stockfish_->evaluate(--retryId_, QString::fromStdString(fen), uci, true);
+        }
+    }
+    refresh();
+}

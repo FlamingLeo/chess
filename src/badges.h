@@ -1,0 +1,20 @@
+#pragma once
+
+#include <QColor>
+#include <QPixmap>
+#include <QString>
+
+#include "review.h"
+
+class QPainter;
+class QRectF;
+
+// How a review shows a move's label: a symbol in a coloured circle (a thumbs up for Excellent), and the label's
+// name.
+QColor labelColor(chess::Label label);
+QString labelName(chess::Label label);
+
+// Draws the label's symbol in a circle filling `circle`.
+void drawBadge(QPainter &painter, const QRectF &circle, chess::Label label);
+// the badge as an image of `size` pixels square, for a screen with that device pixel ratio
+QPixmap badgePixmap(chess::Label label, int size, qreal ratio);

@@ -1,0 +1,90 @@
+#pragma once
+
+#include <QObject>
+#include <QThread>
+#include <array>
+#include <functional>
+#include <mutex>
+#include <vector>
+
+#include "board.h"
+
+class QAudioDevice;
+class QAudioFormat;
+
+enum class Sound { MoveSelf, MoveOpponent, Capture, Castle, Promote, Check, GameStart, GameEnd, Illegal, Premove };
+
+constexpr int SoundCount = 10;
+constexpr int SoundRate = 48000;
+constexpr int SoundChannels = 2;
+
+// The sounds for the move just made on the board, made by the user or the bot: check, promotion, capture,
+// castling or a plain move, whichever comes first, then game end if the move ended the game.
+std::vector<Sound> soundsAfterMove(chess::Board &board, bool byUser);
+
+// The sound's clip from sounds/, decoded when the program was built: 16-bit samples at SoundRate,
+// SoundChannels interleaved.
+std::vector<qint16> soundClip(Sound sound);
+
+// Mixes the sounds started so far into one 16-bit stream, silence when there are none.
+class SoundMixer : public QObject {
+    Q_OBJECT
+
+public:
+    explicit SoundMixer(QObject *parent = nullptr);
+
+    void start(Sound sound);
+    // the next `count` samples
+    void mix(qint16 *out, size_t count);
+
+signals:
+    void started(Sound sound);
+
+private:
+    struct Voice {
+        Sound sound;
+        size_t position;
+    };
+    std::array<std::vector<qint16>, SoundCount> clips_;
+    std::vector<Voice> voices_;
+    std::mutex mutex_; // mix runs on the audio thread
+};
+
+// Writes what `source` produces to an audio output from a thread of its own, keeping about `bufferMs` queued.
+// The stream stays open, so the sound server moves it along when the default output changes.
+class AudioFeed : public QObject {
+    Q_OBJECT
+
+public:
+    // fills `count` 16-bit samples, channels interleaved
+    using Source = std::function<void(qint16 *samples, size_t count)>;
+
+    AudioFeed(const QAudioDevice &device, const QAudioFormat &format, Source source, int bufferMs, QObject *parent = nullptr);
+    ~AudioFeed() override;
+
+    bool isRunning() const { return running_; }
+    void setVolume(double volume);
+
+private:
+    struct Worker;
+    QThread thread_;
+    Worker *worker_ = nullptr;
+    bool running_ = false;
+};
+
+// Plays the sounds on the default output.
+class Sounds : public QObject {
+    Q_OBJECT
+
+public:
+    explicit Sounds(QObject *parent = nullptr);
+    ~Sounds() override;
+
+    void play(Sound sound);
+    void setEnabled(bool enabled) { enabled_ = enabled; }
+
+private:
+    SoundMixer *mixer_;
+    AudioFeed *feed_;
+    bool enabled_ = true;
+};

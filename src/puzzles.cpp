@@ -1,0 +1,136 @@
+#include "puzzles.h"
+
+#include <algorithm>
+#include <charconv>
+#include <cmath>
+#include <numbers>
+#include <sstream>
+
+namespace chess {
+
+namespace {
+
+// the text's parts between tabs
+std::vector<std::string> columns(const std::string &line)
+{
+    std::vector<std::string> parts;
+    size_t start = 0;
+    for (size_t tab; (tab = line.find('\t', start)) != std::string::npos; start = tab + 1)
+        parts.push_back(line.substr(start, tab - start));
+    parts.push_back(line.substr(start));
+    return parts;
+}
+
+bool number(const std::string &text, int &value)
+{
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+    return error == std::errc() && end == text.data() + text.size();
+}
+
+} // namespace
+
+std::vector<Move> puzzleMoves(const Puzzle &puzzle)
+{
+    Board board;
+    if (!board.setFen(puzzle.fen))
+        return {};
+    std::vector<Move> moves;
+    std::istringstream in(puzzle.moves);
+    for (std::string uci; in >> uci;) {
+        Move found{};
+        for (Move m : board.legalMoves())
+            if (uciName(m) == uci)
+                found = m;
+        if (found.isNull())
+            return {};
+        board.makeMove(found);
+        moves.push_back(found);
+    }
+    return moves;
+}
+
+bool solves(Board board, Move move, Move solution)
+{
+    if (move == solution)
+        return true;
+    return board.makeMove(move) && board.result() == Result::Checkmate;
+}
+
+Rating rated(Rating solver, int puzzleRating, int puzzleDeviation, bool solved)
+{
+    // Glickman's formulas for a rating period of one game
+    constexpr double q = std::numbers::ln10 / 400;
+    const double g = 1 / std::sqrt(1 + 3 * q * q * puzzleDeviation * puzzleDeviation / (std::numbers::pi * std::numbers::pi));
+    const double expected = 1 / (1 + std::pow(10, -g * (solver.value - puzzleRating) / 400));
+    const double inverseD2 = q * q * g * g * expected * (1 - expected);
+    const double precision = 1 / (solver.deviation * solver.deviation) + inverseD2;
+    return {solver.value + q / precision * g * ((solved ? 1 : 0) - expected), std::max(minDeviation, std::sqrt(1 / precision))};
+}
+
+int PuzzleSet::index(std::vector<std::string> &names, std::unordered_map<std::string, int> &indexes, const std::string &name)
+{
+    const auto [it, added] = indexes.try_emplace(name, int(names.size()));
+    if (added)
+        names.push_back(name);
+    return it->second;
+}
+
+int PuzzleSet::load(const std::string &tsv)
+{
+    int added = 0;
+    std::istringstream in(tsv);
+    for (std::string line; std::getline(in, line);) {
+        const std::vector<std::string> parts = columns(line);
+        Puzzle puzzle;
+        if (parts.size() < 6 || !number(parts[3], puzzle.rating) || !number(parts[4], puzzle.deviation))
+            continue;
+        puzzle.id = parts[0];
+        puzzle.fen = parts[1];
+        puzzle.moves = parts[2];
+        std::istringstream themes(parts[5]);
+        for (std::string name; themes >> name;) {
+            const int i = index(themes_, themeIndexes_, name);
+            if (i < int(puzzle.themes.size()))
+                puzzle.themes.set(size_t(i));
+        }
+        std::istringstream tags(parts.size() > 6 ? parts[6] : std::string());
+        std::string tag;
+        if (tags >> tag)
+            puzzle.family = index(openings_, openingIndexes_, tag);
+        if (tags >> tag)
+            puzzle.variation = index(openings_, openingIndexes_, tag);
+        ids_[puzzle.id] = int(puzzles_.size());
+        puzzles_.push_back(std::move(puzzle));
+        ++added;
+    }
+    return added;
+}
+
+int PuzzleSet::find(const std::string &id) const
+{
+    const auto it = ids_.find(id);
+    return it == ids_.end() ? -1 : it->second;
+}
+
+int PuzzleSet::pick(double rating, int theme, int opening, const std::unordered_set<std::string> &played, uint64_t random,
+                    int choices) const
+{
+    // those with the theme and opening, the ones not played if there are any, by distance in rating
+    std::vector<std::pair<double, int>> fresh, all;
+    for (int i = 0; i < int(puzzles_.size()); ++i) {
+        const Puzzle &p = puzzles_[i];
+        if ((theme >= 0 && !p.themes[size_t(theme)]) || (opening >= 0 && p.family != opening && p.variation != opening))
+            continue;
+        all.emplace_back(std::abs(p.rating - rating), i);
+        if (!played.contains(p.id))
+            fresh.push_back(all.back());
+    }
+    std::vector<std::pair<double, int>> &candidates = fresh.empty() ? all : fresh;
+    if (candidates.empty())
+        return -1;
+    const size_t nearest = std::min(candidates.size(), size_t(std::max(1, choices)));
+    std::partial_sort(candidates.begin(), candidates.begin() + long(nearest), candidates.end());
+    return candidates[random % nearest].second;
+}
+
+} // namespace chess
