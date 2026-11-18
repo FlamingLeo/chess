@@ -38,6 +38,9 @@ struct Rating {
 // least minDeviation, so the rating keeps following the results.
 constexpr double minDeviation = 60;
 Rating rated(Rating solver, int puzzleRating, int puzzleDeviation, bool solved);
+// Lichess's limit: a rating this uncertain or more is provisional, shown with a "?".
+constexpr double provisionalDeviation = 110;
+inline bool provisional(Rating rating) { return rating.deviation >= provisionalDeviation; }
 
 class PuzzleSet {
 public:

@@ -523,6 +523,12 @@ QString puzzleCount(int count)
     return count == 1 ? translated("1 puzzle") : translated("%1 puzzles").arg(count);
 }
 
+// a puzzle rating as shown, with a "?" while it is provisional
+QString ratingText(Rating rating)
+{
+    return QString::number(std::lround(rating.value)) + (provisional(rating) ? QStringLiteral("?") : QString());
+}
+
 // a list box that opens a dialog of its own in place of its list, its text cut short with "…" where too long
 class ChoiceBox : public QComboBox {
 public:
@@ -1466,7 +1472,7 @@ QString MainWindow::puzzleStatus() const
         return text + ' ' + tr("You have played it before, so your rating stays.");
     const int change = *ratingChange_;
     const QString signedChange = change > 0 ? QStringLiteral("+%1").arg(change) : change < 0 ? QStringLiteral("\u2212%1").arg(-change) : QStringLiteral("0");
-    return text + ' ' + tr("Your rating: %1 (%2).").arg(std::lround(puzzleRating_.value)).arg(signedChange);
+    return text + ' ' + tr("Your rating: %1 (%2).").arg(ratingText(puzzleRating_), signedChange);
 }
 
 // the puzzle box, and on the board the hint and the last try: a wrong move crossed out, a right one with a star
@@ -1476,11 +1482,14 @@ void MainWindow::refreshPuzzle()
     puzzlesButton_->setToolTip(puzzles_ ? tr("Leave the puzzles for a new game") : tr("Solve puzzles from lichess's puzzle database, near your puzzle rating"));
     if (!puzzles_)
         return;
-    puzzleRatingLabel_->setText(QString::number(std::lround(puzzleRating_.value)));
+    puzzleRatingLabel_->setText(ratingText(puzzleRating_));
     puzzleRatingLabel_->setToolTip(tr("Your rating against the puzzles' ratings, which are lichess's: it goes up when you solve a puzzle and down "
                                       "when you do not, the first time you play it. You have solved %1 of the %2 puzzles you have played.")
                                        .arg(puzzlesSolved_)
-                                       .arg(puzzlesPlayed_.size()));
+                                       .arg(puzzlesPlayed_.size()) +
+                                   (provisional(puzzleRating_) ? ' ' + tr("The question mark means it is still provisional: it moves a lot with each "
+                                                                          "puzzle until about 10 have been played.")
+                                                               : QString()));
     hint_->setEnabled(puzzleTurn() && puzzleHint_ < 2);
     solution_->setEnabled(!puzzleDone_ && !showingSolution_);
     // what the puzzle was once it is over, as its themes could give it away before
