@@ -647,6 +647,11 @@ MainWindow::MainWindow()
     resign_ = new QPushButton(tr("Resign"));
     resign_->setObjectName("resign");
 
+    playOn_ = new QPushButton(tr("Play on"));
+    playOn_->setObjectName("playOn");
+    playOn_->setToolTip(tr("Play on from the position on the board against the chosen opponent, with the side at the bottom; "
+                           "the moves before it stay and cannot be taken back"));
+
     flip_ = new QPushButton(tr("Flip board"));
     flip_->setObjectName("flip");
     flip_->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_F));
@@ -864,6 +869,7 @@ MainWindow::MainWindow()
     auto *buttons = new QHBoxLayout;
     buttons->addWidget(takeBack_);
     buttons->addWidget(resign_);
+    buttons->addWidget(playOn_);
     buttons->addWidget(flip_);
     auto *files = new QGridLayout;
     files->addWidget(save_, 0, 0);
@@ -990,6 +996,7 @@ MainWindow::MainWindow()
     });
     connect(takeBack_, &QPushButton::clicked, this, &MainWindow::takeBack);
     connect(resign_, &QPushButton::clicked, this, &MainWindow::resign);
+    connect(playOn_, &QPushButton::clicked, this, &MainWindow::playOn);
     connect(flip_, &QPushButton::clicked, this, [this] { view_->setFlipped(!view_->flipped()); });
     connect(start_, &QPushButton::clicked, this, [this] { startClicked(); });
     connect(drill_, &QPushButton::clicked, this, [this] { startClicked(true); });
@@ -1765,11 +1772,9 @@ int MainWindow::userMoves() const
 
 void MainWindow::refresh()
 {
-    // the board at the shown move, the later moves taken back, or the position of a move tried again; it only takes
-    // moves at the latest position, or the move to try
-    Board shown = positionAt(retryPly_ >= 0 ? retryPly_ : shownPly());
-    if (retryPly_ >= 0 && !retryMove_.isNull())
-        shown.makeMove(retryMove_);
+    // the board at the shown move, the later moves taken back, or the position of a move tried again, or a wrong move
+    // in a puzzle or drill; it only takes moves at the latest position, or the move to try
+    Board shown = shownBoard();
     if (!wrongMove_.isNull() && viewPly_ < 0)
         shown.makeMove(wrongMove_);
     view_->setPosition(shown);
@@ -1813,6 +1818,7 @@ void MainWindow::refresh()
     }
     takeBack_->setEnabled(!replay_ && !puzzles_ && !resigned_ && userMoves() > 0);
     resign_->setEnabled(!over);
+    playOn_->setEnabled(canPlayOn());
     save_->setEnabled(!replay_ && !puzzles_);
     review_->setText(reviewing_ ? tr("Close review") : tr("Review game"));
     review_->setEnabled(reviewing_ || (stockfishInstalled_ && over && !puzzles_));
@@ -1905,6 +1911,28 @@ void MainWindow::showPly(int ply)
 }
 
 // the game's position after `ply` moves
+Board MainWindow::shownBoard() const
+{
+    Board shown = positionAt(retryPly_ >= 0 ? retryPly_ : shownPly());
+    if (retryPly_ >= 0 && !retryMove_.isNull())
+        shown.makeMove(retryMove_);
+    return shown;
+}
+
+bool MainWindow::canPlayOn()
+{
+    return gameOver() && !puzzles_ && shownBoard().result() == Result::Ongoing;
+}
+
+void MainWindow::playOn()
+{
+    if (!canPlayOn())
+        return;
+    std::string fen;
+    const std::vector<Move> moves = movesFromStart(shownBoard(), fen);
+    newGame(view_->flipped() ? Black : White, fen, moves);
+}
+
 Board MainWindow::positionAt(int ply) const
 {
     Board board = board_;
@@ -2402,13 +2430,13 @@ void MainWindow::refreshReview(const Board &shown)
 {
     // the game's widgets, the review's or the puzzles'; the others hidden before these are shown, as each show lays out
     // the window at once, which grows to fit both
-    const std::vector<QWidget *> sets[] = {{settingsBox_, newGameBox_, takeBack_, resign_}, {reviewBox_, nextKey_, retry_}, {puzzleBox_}};
-    const int shownSet = reviewing_ ? 1 : puzzles_ ? 2 : 0;
-    for (int i = 0; i < 3; ++i)
-        for (QWidget *widget : sets[i])
-            if (i != shownSet)
-                widget->setVisible(false);
-    for (QWidget *widget : sets[shownSet])
+    // shows Play on instead of Resign once the game is over
+    const std::vector<QWidget *> sets[] = {{settingsBox_, newGameBox_, takeBack_, gameOver() ? playOn_ : resign_}, {reviewBox_, nextKey_, retry_, playOn_}, {puzzleBox_}};
+    const std::vector<QWidget *> &visible = sets[reviewing_ ? 1 : puzzles_ ? 2 : 0];
+    for (QWidget *widget : std::initializer_list<QWidget *>{settingsBox_, newGameBox_, takeBack_, resign_, playOn_, reviewBox_, nextKey_, retry_, puzzleBox_})
+        if (std::find(visible.begin(), visible.end(), widget) == visible.end())
+            widget->setVisible(false);
+    for (QWidget *widget : visible)
         widget->setVisible(true);
     view_->setEvaluationBar(reviewing_);
     view_->setHint(-1, -1);

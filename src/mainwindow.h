@@ -95,6 +95,12 @@ private:
     bool drilling() const { return board_.plies() < int(drillLine_.size()); }
     void takeBack();
     void resign();
+    // Starts a game from the position on the board, the user playing the side at the bottom, with the moves before it,
+    // which Take back does not take back. For a finished or opened game, at a position that is not over.
+    void playOn();
+    bool canPlayOn();
+    // the board at the shown move, or the position of a move tried again
+    chess::Board shownBoard() const;
     bool gameOver();
     void showPly(int ply);
     void saveClicked();
@@ -202,6 +208,7 @@ private:
     QCheckBox *pieceIcons_;
     QPushButton *takeBack_;
     QPushButton *resign_;
+    QPushButton *playOn_;
     QPushButton *flip_;
     QToolButton *back_;
     QToolButton *forward_;
