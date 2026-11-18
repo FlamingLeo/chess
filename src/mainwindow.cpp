@@ -523,10 +523,16 @@ QString puzzleCount(int count)
     return count == 1 ? translated("1 puzzle") : translated("%1 puzzles").arg(count);
 }
 
-// a puzzle rating as shown, with a "?" while it is provisional
+// a rating as shown, with a "?" while it is provisional
 QString ratingText(Rating rating)
 {
     return QString::number(std::lround(rating.value)) + (provisional(rating) ? QStringLiteral("?") : QString());
+}
+
+// a rating change with its sign, as in "+12" or "−8"
+QString signedChange(int change)
+{
+    return change > 0 ? QStringLiteral("+%1").arg(change) : change < 0 ? QStringLiteral("\u2212%1").arg(-change) : QStringLiteral("0");
 }
 
 // a list box that opens a dialog of its own in place of its list, its text cut short with "…" where too long
@@ -612,10 +618,10 @@ MainWindow::MainWindow()
     // the ratings of the players Maia-3 learned from
     maiaElo_ = new QComboBox;
     maiaElo_->setObjectName("maiaElo");
+    maiaElo_->addItem(QString(), 0);
     for (int elo = 600; elo <= 2600; elo += 100)
         maiaElo_->addItem(QString::number(elo), elo);
     maiaElo_->setCurrentIndex(maiaElo_->findData(1500));
-    maiaElo_->setToolTip(tr("Maia-3 plays like a player of this rating"));
 
     delay_ = new QComboBox;
     delay_->setObjectName("delay");
@@ -986,7 +992,7 @@ MainWindow::MainWindow()
         startBotIfItsTurn();
         refresh();
     });
-    connect(maiaElo_, &QComboBox::currentIndexChanged, this, [this] { maia_->setElo(maiaElo_->currentData().toInt()); });
+    connect(maiaElo_, &QComboBox::currentIndexChanged, this, [this] { maia_->setElo(maiaElo()); });
     connect(view_, &BoardView::illegalDrop, this, [this] { sounds_->play(Sound::Illegal); });
     connect(animation_, &QComboBox::currentIndexChanged, this, [this](int i) { view_->setAnimationMs(animationSpeeds[i].ms); });
     connect(sound_, &QCheckBox::toggled, this, [this](bool on) { sounds_->setEnabled(on); });
@@ -1068,6 +1074,9 @@ MainWindow::MainWindow()
     // settings from the last run, each saved again when it changes; values not in a list, or not available like
     // Maia-3 when it is not installed, leave the default
     QSettings saved;
+    maiaRating_ = {saved.value("maiaRating", maiaRating_.value).toDouble(), saved.value("maiaDeviation", maiaRating_.deviation).toDouble()};
+    maiaGames_ = saved.value("maiaGames", 0).toInt();
+    refreshLevel();
     const std::pair<QComboBox *, const char *> lists[] = {{level_, "level"},       {maiaElo_, "maiaElo"},       {opponent_, "opponent"},
                                                           {delay_, "botDelayMs"}, {animation_, "animationMs"}, {color_, "playAs"}};
     for (auto [list, key] : lists) {
@@ -1097,7 +1106,7 @@ MainWindow::MainWindow()
     settings->setRowVisible(maiaElo_, true);
     for (const auto *mode : {"play", "review", "puzzles"})
         for (bool second : {false, true}) {
-            for (QWidget *widget : std::array<QWidget *, 3>{reviewBox_, nextKey_, retry_})
+            for (QWidget *widget : std::array<QWidget *, 4>{reviewBox_, nextKey_, retry_, playOn_})
                 widget->setVisible(mode == std::string("review"));
             for (QWidget *widget : std::array<QWidget *, 4>{settingsBox_, newGameBox_, takeBack_, resign_})
                 widget->setVisible(mode == std::string("play"));
@@ -1125,6 +1134,9 @@ void MainWindow::newGame(Color user, const std::string &fen, const std::vector<M
     stopPuzzles();
     stopBot();
     stopReview();
+    rated_ = false;
+    askedElo_ = ratedElo_ = -1;
+    maiaRatingChange_.reset();
     clocks_.clear();
     gameRatings_ = {0, 0};
     board_ = Board();
@@ -1159,6 +1171,7 @@ void MainWindow::startClicked(bool drill)
     if (color_->currentIndex() == 2)
         user = QRandomGenerator::global()->bounded(2) ? Black : White;
     newGame(user, Board::startFen, openingIndex_ >= 0 ? openingLines_[openingIndex_].moves : std::vector<Move>{}, drill && openingIndex_ >= 0);
+    rated_ = true;
 }
 
 // the opening new games start after, by its index in openingLines_, -1 for none; kept for the next run by name
@@ -1325,6 +1338,7 @@ void MainWindow::showPuzzle(int index)
     viewPly_ = -1;
     openingPlies_ = 0;
     drillLine_.clear();
+    rated_ = false;
     sans_.clear();
     board_ = Board();
     if (!puzzleMoves_.empty())
@@ -1477,9 +1491,7 @@ QString MainWindow::puzzleStatus() const
                                           : tr("Solved!");
     if (!ratingChange_)
         return text + ' ' + tr("You have played it before, so your rating stays.");
-    const int change = *ratingChange_;
-    const QString signedChange = change > 0 ? QStringLiteral("+%1").arg(change) : change < 0 ? QStringLiteral("\u2212%1").arg(-change) : QStringLiteral("0");
-    return text + ' ' + tr("Your rating: %1 (%2).").arg(ratingText(puzzleRating_), signedChange);
+    return text + ' ' + tr("Your rating: %1 (%2).").arg(ratingText(puzzleRating_), signedChange(*ratingChange_));
 }
 
 // the puzzle box, and on the board the hint and the last try: a wrong move crossed out, a right one with a star
@@ -1623,6 +1635,10 @@ void MainWindow::play(Move m)
     sans_.push_back(QString::fromStdString(board_.san(m)));
     const bool byUser = board_.sideToMove() == user_;
     board_.makeMove(m);
+    if (!byUser && askedElo_ >= 0)
+        ratedElo_ = ratedElo_ < 0 || ratedElo_ == askedElo_ ? askedElo_ : 0;
+    if (board_.result() != Result::Ongoing)
+        rateGame();
     for (Sound s : soundsAfterMove(board_, byUser))
         sounds_->play(s);
     refresh();
@@ -1658,6 +1674,7 @@ void MainWindow::startBotIfItsTurn()
     maiaError_.clear();
     // in a drill, the book move after the bot delay
     if (drilling()) {
+        askedElo_ = -1;
         botMoved(drillLine_[size_t(board_.plies())]);
         refresh();
         return;
@@ -1667,10 +1684,12 @@ void MainWindow::startBotIfItsTurn()
         QStringList moves;
         for (Move m : movesFromStart(board_, fen))
             moves << QString::fromStdString(uciName(m));
+        askedElo_ = maiaElo();
         maia_->go(QString::fromStdString(fen), moves);
         refresh();
         return;
     }
+    askedElo_ = 0;
     Limits limits = levels[level_->currentIndex()].limits;
     limits.seed = seed_;
     stop_ = false;
@@ -1733,6 +1752,8 @@ void MainWindow::takeBack()
         refresh();
         return;
     }
+    rated_ = false;
+    maiaRatingChange_.reset();
     // back to the user's last move, taking back the bot's reply too
     do {
         board_.unmakeMove();
@@ -1752,8 +1773,44 @@ void MainWindow::resign()
         return;
     stopBot();
     resigned_ = true;
+    rateGame();
     sounds_->play(Sound::GameEnd);
     refresh();
+}
+
+void MainWindow::rateGame()
+{
+    if (!rated_ || ratedElo_ <= 0 || userMoves() == 0)
+        return;
+    rated_ = false;
+    const double score = resigned_ ? 0 : board_.result() != Result::Checkmate ? 0.5 : board_.sideToMove() == user_ ? 0 : 1;
+    const long before = std::lround(maiaRating_.value);
+    maiaRating_ = rated(maiaRating_, ratedElo_, 0, score);
+    maiaRatingChange_ = int(std::lround(maiaRating_.value) - before);
+    ++maiaGames_;
+    QSettings saved;
+    saved.setValue("maiaRating", maiaRating_.value);
+    saved.setValue("maiaDeviation", maiaRating_.deviation);
+    saved.setValue("maiaGames", maiaGames_);
+    refreshLevel();
+}
+
+int MainWindow::maiaElo() const
+{
+    const int chosen = maiaElo_->currentData().toInt();
+    return chosen > 0 ? chosen : std::clamp(int(std::lround(maiaRating_.value)), 600, 2600);
+}
+
+// the user's level as a choice of rating, and Maia-3's rating if it plays at it
+void MainWindow::refreshLevel()
+{
+    maiaElo_->setItemText(0, tr("Your level (%1)").arg(ratingText(maiaRating_)));
+    maiaElo_->setToolTip(tr("Maia-3 plays like a player of this rating. Your level is your rating against Maia-3, from %1 so far: "
+                            "each game started with Start or Drill opening and played to its end without Take back counts. "
+                            "Maia-3 plays at it, from 600 to 2600; the question mark means it is still provisional.")
+                             .arg(maiaGames_ == 1 ? tr("1 game") : tr("%1 games").arg(maiaGames_)));
+    if (maiaElo_->currentData().toInt() == 0)
+        maia_->setElo(maiaElo());
 }
 
 bool MainWindow::gameOver()
@@ -1794,6 +1851,8 @@ void MainWindow::refresh()
         text += '\n' + (drillWrong_ == 0   ? tr("Drill done, without a wrong move.")
                          : drillWrong_ == 1 ? tr("Drill done, with 1 wrong move.")
                                             : tr("Drill done, with %1 wrong moves.").arg(drillWrong_));
+    if (maiaRatingChange_ && !reviewing_)
+        text += '\n' + tr("Your level: %1 (%2).").arg(ratingText(maiaRating_), signedChange(*maiaRatingChange_));
     if (!reviewing_ && viewPly_ == 0)
         text += '\n' + tr("Showing the start position.");
     else if (!reviewing_ && viewPly_ > 0)
@@ -1957,7 +2016,7 @@ QString MainWindow::saveGame(const QString &path)
         result = board_.sideToMove() == White ? "0-1" : "1-0";
     else if (board_.result() != Result::Ongoing)
         result = "1/2-1/2";
-    const std::string bot = maiaChosen() ? "Maia-3 (" + maiaElo_->currentText().toStdString() + ")"
+    const std::string bot = maiaChosen() ? "Maia-3 (" + std::to_string(ratedElo_ > 0 ? ratedElo_ : maiaElo()) + ")"
                                          : std::string("Bot (") + levels[level_->currentIndex()].name + ")";
     Game game;
     game.tags = {{"Event", "Casual game"},
@@ -2020,6 +2079,7 @@ QString MainWindow::openText(const std::string &text, const QString &source, con
     board_.setFen(game.startFen);
     openingPlies_ = 0;
     drillLine_.clear();
+    rated_ = false;
     firstSide_ = board_.sideToMove();
     firstMoveNumber_ = board_.fullmoveNumber();
     view_->clearMarks();

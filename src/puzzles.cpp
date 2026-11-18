@@ -56,15 +56,15 @@ bool solves(Board board, Move move, Move solution)
     return board.makeMove(move) && board.result() == Result::Checkmate;
 }
 
-Rating rated(Rating solver, int puzzleRating, int puzzleDeviation, bool solved)
+Rating rated(Rating solver, int opponentRating, int opponentDeviation, double score)
 {
     // Glickman's formulas for a rating period of one game
     constexpr double q = std::numbers::ln10 / 400;
-    const double g = 1 / std::sqrt(1 + 3 * q * q * puzzleDeviation * puzzleDeviation / (std::numbers::pi * std::numbers::pi));
-    const double expected = 1 / (1 + std::pow(10, -g * (solver.value - puzzleRating) / 400));
+    const double g = 1 / std::sqrt(1 + 3 * q * q * opponentDeviation * opponentDeviation / (std::numbers::pi * std::numbers::pi));
+    const double expected = 1 / (1 + std::pow(10, -g * (solver.value - opponentRating) / 400));
     const double inverseD2 = q * q * g * g * expected * (1 - expected);
     const double precision = 1 / (solver.deviation * solver.deviation) + inverseD2;
-    return {solver.value + q / precision * g * ((solved ? 1 : 0) - expected), std::max(minDeviation, std::sqrt(1 / precision))};
+    return {solver.value + q / precision * g * (score - expected), std::max(minDeviation, std::sqrt(1 / precision))};
 }
 
 int PuzzleSet::index(std::vector<std::string> &names, std::unordered_map<std::string, int> &indexes, const std::string &name)

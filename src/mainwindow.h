@@ -95,6 +95,11 @@ private:
     bool drilling() const { return board_.plies() < int(drillLine_.size()); }
     void takeBack();
     void resign();
+    // updates the user's rating against Maia-3 once a game that counts is over
+    void rateGame();
+    // the rating Maia-3 plays at: the one chosen, or the user's level, their rating against it between 600 and 2600
+    int maiaElo() const;
+    void refreshLevel();
     // Starts a game from the position on the board, the user playing the side at the bottom, with the moves before it,
     // which Take back does not take back. For a finished or opened game, at a position that is not over.
     void playOn();
@@ -201,7 +206,7 @@ private:
     QTableWidget *moves_;
     QComboBox *opponent_;
     QComboBox *level_;
-    QComboBox *maiaElo_;
+    QComboBox *maiaElo_; // the user's level first, then the ratings
     QComboBox *delay_;
     QComboBox *animation_;
     QCheckBox *sound_;
@@ -241,6 +246,18 @@ private:
     int drillWrong_ = 0;
     int drillTries_ = 0;
     QPushButton *drill_;
+
+    // the user's rating against Maia-3 and the games it comes from. A game counts if it was started with Start or Drill
+    // opening, no move was taken back, each side made a move after the opening, and Maia-3 played every move of the
+    // opponent's after it at one rating. The rating of the opponent's move asked for, -1 for a book move and 0 for the
+    // bot's; the rating of the opponent's moves played, -1 before the first and 0 if not one; what the game did to
+    // the rating, once it counted.
+    chess::Rating maiaRating_;
+    int maiaGames_ = 0;
+    bool rated_ = false;
+    int askedElo_ = -1;
+    int ratedElo_ = -1;
+    std::optional<int> maiaRatingChange_;
 
     // the puzzles: whether they are shown, the puzzle by its index in puzzleSet() and its moves from its position
     // (the opponent's first), how it is going; the rating, the puzzles played and how many were solved

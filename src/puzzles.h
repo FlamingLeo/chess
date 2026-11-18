@@ -34,10 +34,11 @@ struct Rating {
     double value = 1500;
     double deviation = 350;
 };
-// The solver's rating after a puzzle: Glicko's update for one game, the puzzle as the opponent. The deviation stays at
-// least minDeviation, so the rating keeps following the results.
+// A rating after a puzzle or a game: Glicko's update for one game, the puzzle as the opponent, with the score 1 for
+// solved or won, 0.5 for a draw and 0 for not solved or lost. The deviation stays at least minDeviation, so the
+// rating keeps following the results.
 constexpr double minDeviation = 60;
-Rating rated(Rating solver, int puzzleRating, int puzzleDeviation, bool solved);
+Rating rated(Rating solver, int opponentRating, int opponentDeviation, double score);
 // Lichess's limit: a rating this uncertain or more is provisional, shown with a "?".
 constexpr double provisionalDeviation = 110;
 inline bool provisional(Rating rating) { return rating.deviation >= provisionalDeviation; }

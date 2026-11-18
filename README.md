@@ -66,12 +66,13 @@ The game looks for `maia3-uci` on the PATH (uv puts it in `~/.local/bin`); witho
 | Expert | thinks up to 3 seconds per move |
 
 - **Maia rating** (shown instead of the bot level for Maia-3, 1500 by default) is the rating of the players whose moves Maia-3 plays, from 600 to 2600. It applies from Maia-3's next move.
+- **Your level**, the first choice there, is your own rating against Maia-3, and Maia-3 plays at it (from 600 to 2600). It starts at 1500 and changes after each game against Maia-3 that counts, in the rating system the puzzles use, with Maia-3's rating as the opponent's. A game counts if you started it with Start or Drill opening, took no move back, and each side made a move after the opening, all of Maia-3's at one rating. It then ends with a line such as "Your level: 1580? (+80)." The question mark means the rating is still provisional, for about the first 10 games.
 - **Bot delay** is the shortest time from your move to the bot's or Maia-3's reply (0.5 s by default). Time spent thinking counts toward it.
 - **Animation** sets how fast moved pieces slide to their squares: Off, Fast (0.1 s), Normal (0.2 s, the default) or Slow (0.4 s). A piece you drag stays where you drop it.
 - **Sound** turns the sounds on or off: your moves, the bot's moves, captures, castling, promotion, check, the start and end of a game, dropping a piece where it cannot go, making a premove, and stepping through moves.
 - **Piece icons in moves** shows the move list with piece images instead of letters, e.g. a knight instead of N.
 
-The settings (opponent, bot level, Maia rating, bot delay, animation, sound, piece icons, the color to play and the opening) are kept in `~/.config/chess/chess.conf` and restored at the next start; the first game uses the saved color. The puzzle rating, the puzzles played and the puzzle filters are kept there too.
+The settings (opponent, bot level, Maia rating, bot delay, animation, sound, piece icons, the color to play and the opening) are kept in `~/.config/chess/chess.conf` and restored at the next start; the first game uses the saved color. The puzzle rating, the puzzles played, the puzzle filters and your rating against Maia-3 are kept there too.
 
 All rules are supported, including castling, en passant and promotion. Checkmate, stalemate, threefold repetition, the 50-move rule and positions where neither side can mate end the game automatically.
 
