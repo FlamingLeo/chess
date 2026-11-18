@@ -14,6 +14,10 @@ cmake --build build
 
 The build defaults to Release, since the bot searches far less deep without optimization.
 
+## Install
+
+`./install.sh` builds the game and installs it for your user: the program as `~/.local/bin/chess`, and Chess in the applications menu under Games, with the white knight as its icon. Run it again after changes to reinstall, also while the game is open. `./install.sh --uninstall` removes the program, the menu entry and the icon, and keeps the settings in `~/.config/chess`.
+
 ## Maia-3
 
 [Maia-3](https://github.com/CSSLab/maia3), from the University of Toronto, is a neural network that plays the moves people of a given rating would play, from 600 to 2600, mistakes included. It is not part of the game. To play against it, and for the estimated ratings and how often players play each move in a review, install it with [uv](https://docs.astral.sh/uv/) (here with the CPU-only build of PyTorch, about 900 MB) and download its model (300 MB) once:
@@ -142,3 +146,4 @@ python3 puzzles/select.py lichess_db_puzzle.csv.zst puzzles/puzzles.qz
 - `src/boardview.*`, `src/pieces.*`: the board widget, its animations, the taken pieces and piece drawing
 - `src/mainwindow.*`: the window, game flow, opening drills, looking back, reviewing, puzzles, saving, opening and settings, and the bot's thread
 - `src/sounds.*`: which sounds a move gets, mixing them, and the audio output
+- `install.sh`: building and installing the game with a menu entry, and removing it
