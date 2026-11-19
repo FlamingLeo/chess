@@ -30,10 +30,12 @@
 #include <QSaveFile>
 #include <QSettings>
 #include <QShortcut>
+#include <QStackedWidget>
 #include <QStandardItemModel>
 #include <QStandardPaths>
 #include <QStyledItemDelegate>
 #include <QStylePainter>
+#include <QTabBar>
 #include <QTableWidget>
 #include <QThread>
 #include <QTimer>
@@ -706,9 +708,25 @@ MainWindow::MainWindow()
     retry_->setObjectName("retry");
     retry_->setToolTip(tr("Look for a better move in the position before this one"));
 
-    // the review: White's chances over the game, then each side's accuracy and how many moves had each label
+    // the review: White's chances over the game, or in a tab of its own each move's time where the game has clock
+    // times, then each side's accuracy and how many moves had each label; the tabs go beside the opening's name
     graph_ = new EvalGraph;
     graph_->setObjectName("graph");
+    timeGraph_ = new TimeGraph;
+    timeGraph_->setObjectName("timeGraph");
+    graphs_ = new QStackedWidget;
+    graphs_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    graphs_->addWidget(graph_);
+    graphs_->addWidget(timeGraph_);
+    graphTabs_ = new QTabBar;
+    graphTabs_->setObjectName("graphTabs");
+    graphTabs_->setDocumentMode(true);
+    graphTabs_->setExpanding(false);
+    graphTabs_->addTab(tr("Chances"));
+    graphTabs_->addTab(tr("Move times"));
+    graphTabs_->setTabToolTip(0, tr("White's chances over the game, by Stockfish"));
+    graphTabs_->setTabToolTip(1, tr("How long each move took, from the game's clock times"));
+    connect(graphTabs_, &QTabBar::currentChanged, graphs_, &QStackedWidget::setCurrentIndex);
     auto *summary = new QGridLayout;
     summary->setContentsMargins(0, 0, 0, 0);
     summary->setHorizontalSpacing(2);
@@ -814,7 +832,7 @@ MainWindow::MainWindow()
     reviewBox_->setObjectName("reviewBox");
     auto *reviewLayout = new QVBoxLayout(reviewBox_);
     reviewLayout->setContentsMargins(0, 0, 0, 0);
-    reviewLayout->addWidget(graph_);
+    reviewLayout->addWidget(graphs_);
     reviewLayout->addLayout(summary);
     reviewLayout->addWidget(rating_);
     reviewLayout->addWidget(commentBox_);
@@ -1089,7 +1107,11 @@ MainWindow::MainWindow()
     auto *side = new QVBoxLayout(panel);
     side->setContentsMargins(0, 0, 0, 0);
     side->addWidget(status_);
-    side->addWidget(opening_);
+    // in a review, the graphs' tabs at the end of the opening's line, over the graph
+    auto *openingRow = new QHBoxLayout;
+    openingRow->addWidget(opening_, 1);
+    openingRow->addWidget(graphTabs_, 0, Qt::AlignBottom);
+    side->addLayout(openingRow);
     side->addWidget(reviewBox_);
     side->addWidget(moves_, 1);
     side->addLayout(browse);
@@ -1204,6 +1226,7 @@ MainWindow::MainWindow()
         refresh();
     });
     connect(graph_, &EvalGraph::positionClicked, this, &MainWindow::showPly);
+    connect(timeGraph_, &TimeGraph::positionClicked, this, &MainWindow::showPly);
     // a review position's lines, what a move threatens, its lines for the practical chances, or those of the
     // position after a move tried again
     connect(stockfish_, &Stockfish::evaluated, this, [this](int id, const std::vector<Stockfish::Line> &lines) {
@@ -3235,8 +3258,8 @@ MainWindow::Comment MainWindow::moveComment(int ply) const
     QString time;
     if (i < int(clocks_.size()) && clocks_[i] >= 0) {
         const QString left = clockText(clocks_[i]);
-        time = i >= 2 && clocks_[i - 2] >= 0 ? tr("Time: %1, %2 left").arg(durationText(std::max(0.0, clocks_[i - 2] - clocks_[i] + increment_)), left)
-                                             : tr("Time: %1 left").arg(left);
+        const std::optional<double> took = moveSeconds(i);
+        time = took ? tr("Time: %1, %2 left").arg(durationText(*took), left) : tr("Time: %1 left").arg(left);
     }
     // how often players of the mover's rating play the move, and Stockfish's best one, by Maia-3
     const bool bestShown = label != Label::Best && label != Label::Book && !best.moves.empty() && best.moves.front() != positionAt(ply).lastMove();
@@ -3342,6 +3365,15 @@ void MainWindow::showComment(const Comment &comment)
         commentBox_->setStyleSheet(sheet);
 }
 
+// The time move i took: the mover's clock after their move before, with the increment, less their clock after this
+// one. None for each side's first move, as the clocks start after it, or where a clock time is missing.
+std::optional<double> MainWindow::moveSeconds(int i) const
+{
+    if (i < 2 || i >= int(clocks_.size()) || clocks_[size_t(i)] < 0 || clocks_[size_t(i - 2)] < 0)
+        return std::nullopt;
+    return std::max(0.0, clocks_[size_t(i - 2)] - clocks_[size_t(i)] + increment_);
+}
+
 // the rating at which to give a side's chances of playing moves: the player's in the game, else the estimate, else
 // 1500
 int MainWindow::chanceRating(Color side) const
@@ -3397,8 +3429,10 @@ void MainWindow::refreshReview(const Board &shown)
     view_->setHint(-1, -1);
     view_->setThreat(-1, -1);
     view_->setBadge(-1);
-    if (!reviewing_)
+    if (!reviewing_) {
+        graphTabs_->setVisible(false);
         return;
+    }
 
     // White's chances as shown, all or nothing with a mate
     const auto shownWin = [this](int i) -> std::optional<double> {
@@ -3423,6 +3457,25 @@ void MainWindow::refreshReview(const Board &shown)
     graph_->setPractical(practical);
     graph_->setDots(dots);
     graph_->setCurrent(ply);
+
+    // each move's time in its label's colour, with the longest in the tooltip; the tab only where there are times
+    std::vector<TimeGraph::Bar> bars;
+    int longest = -1;
+    for (int i = 0; i + 1 < int(evals_.size()); ++i) {
+        const std::optional<double> seconds = moveSeconds(i);
+        bars.push_back({seconds, sideAt(i) == White, i < int(labels_.size()) && labels_[i] ? labelColor(*labels_[i]) : palette().color(QPalette::Mid)});
+        if (seconds && (longest < 0 || *seconds > *bars[size_t(longest)].seconds))
+            longest = i;
+    }
+    timeGraph_->setBars(bars);
+    timeGraph_->setCurrent(ply);
+    timeGraph_->setToolTip(longest >= 0 ? tr("How long each move took, White's up and Black's down, in the colours of their labels. The "
+                                             "longest was %1, %2.")
+                                              .arg(moveName(longest), durationText(*bars[size_t(longest)].seconds))
+                                        : QString());
+    if (longest < 0)
+        graphTabs_->setCurrentIndex(0);
+    graphTabs_->setVisible(longest >= 0);
     view_->setEvaluation(shownWin(ply), whiteWin(ply) ? barText(evals_[ply]->front().score, sideAt(ply)) : QString());
 
     int counts[2][labelCount] = {};

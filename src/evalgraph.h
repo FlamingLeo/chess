@@ -46,3 +46,43 @@ private:
     std::vector<std::pair<int, QColor>> dots_;
     int current_ = 0;
 };
+
+// The time each move of a game took, a bar per move from the position before it to the one after: White's up from
+// the middle, Black's down, each in a colour of its own and scaled to the longest. The shown move's bar has a line
+// through it. Clicking a bar picks the position after its move.
+class TimeGraph : public QWidget {
+    Q_OBJECT
+
+public:
+    explicit TimeGraph(QWidget *parent = nullptr);
+
+    // a move's time in seconds, empty where not known, whether White made it, and its bar's colour
+    struct Bar {
+        std::optional<double> seconds;
+        bool white;
+        QColor color;
+    };
+    void setBars(std::vector<Bar> bars);
+    const std::vector<Bar> &bars() const { return bars_; }
+    // the shown position: 0 for the start, i + 1 after move i
+    void setCurrent(int position);
+    int current() const { return current_; }
+    // where move i's bar is drawn; empty where it has none
+    QRectF barRect(int move) const;
+
+    QSize sizeHint() const override { return {200, 56}; }
+    QSize minimumSizeHint() const override { return {100, 48}; }
+
+signals:
+    void positionClicked(int position);
+
+protected:
+    void paintEvent(QPaintEvent *event) override;
+    void mousePressEvent(QMouseEvent *event) override;
+
+private:
+    QRectF plot() const;
+
+    std::vector<Bar> bars_;
+    int current_ = 0;
+};

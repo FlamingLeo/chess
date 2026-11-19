@@ -18,6 +18,7 @@ class EvalGraph;
 class Maia;
 class MoveLine;
 class Stockfish;
+class TimeGraph;
 class QButtonGroup;
 class QCheckBox;
 class QComboBox;
@@ -25,6 +26,8 @@ class QFrame;
 class QGroupBox;
 class QLabel;
 class QPushButton;
+class QStackedWidget;
+class QTabBar;
 class QTableWidget;
 class QThread;
 class QTimer;
@@ -190,6 +193,7 @@ private:
     void refreshReview(const chess::Board &shown);
     void showRating();
     int chanceRating(chess::Color side) const;
+    std::optional<double> moveSeconds(int i) const;
     void nextKeyMove();
     void retryClicked();
     void tryMove(chess::Move m);
@@ -295,7 +299,11 @@ private:
     QWidget *settingsBox_;
     QWidget *newGameBox_;
     QWidget *reviewBox_;
+    // White's chances over the game, or each move's time where the game has clock times
+    QTabBar *graphTabs_;
+    QStackedWidget *graphs_;
     EvalGraph *graph_;
+    TimeGraph *timeGraph_;
     QLabel *accuracyCells_[2];   // by side
     QLabel *countCells_[2][chess::labelCount]; // by side and label
     QLabel *rating_;    int badgeSize_;              // of the badges beside the review's text

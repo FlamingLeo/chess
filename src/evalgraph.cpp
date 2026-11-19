@@ -138,3 +138,76 @@ void EvalGraph::mousePressEvent(QMouseEvent *event)
     const int position = n > 1 ? int(std::lround((event->position().x() - r.left()) / r.width() * (n - 1))) : 0;
     emit positionClicked(std::clamp(position, 0, n - 1));
 }
+
+TimeGraph::TimeGraph(QWidget *parent)
+    : QWidget(parent)
+{
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    setCursor(Qt::PointingHandCursor);
+}
+
+void TimeGraph::setBars(std::vector<Bar> bars)
+{
+    bars_ = std::move(bars);
+    update();
+}
+
+void TimeGraph::setCurrent(int position)
+{
+    current_ = position;
+    update();
+}
+
+QRectF TimeGraph::plot() const
+{
+    return QRectF(rect()).adjusted(1, 1, -1, -1);
+}
+
+QRectF TimeGraph::barRect(int move) const
+{
+    if (move < 0 || move >= int(bars_.size()) || !bars_[size_t(move)].seconds)
+        return {};
+    double longest = 0;
+    for (const Bar &bar : bars_)
+        longest = std::max(longest, bar.seconds.value_or(0));
+    // a pixel high at least, and a pixel apart where there is room
+    const QRectF r = plot();
+    const qreal step = r.width() / qreal(bars_.size());
+    const qreal height = std::max(1.0, longest > 0 ? *bars_[size_t(move)].seconds / longest * r.height() / 2 : 0);
+    const qreal middle = r.center().y();
+    return QRectF(r.left() + move * step, bars_[size_t(move)].white ? middle - height : middle, step > 2 ? step - 1 : step, height);
+}
+
+void TimeGraph::paintEvent(QPaintEvent *)
+{
+    QPainter p(this);
+    const QRectF r = plot();
+    p.fillRect(rect(), palette().color(QPalette::Base));
+
+    // the middle and the shown move, under the bars
+    p.setPen(QPen(QColor(128, 128, 128, 160), 1, Qt::DashLine));
+    p.drawLine(QPointF(r.left(), r.center().y()), QPointF(r.right(), r.center().y()));
+    if (!bars_.empty()) {
+        const qreal step = r.width() / qreal(bars_.size());
+        const int position = std::clamp(current_, 0, int(bars_.size()));
+        const qreal x = position == 0 ? r.left() : r.left() + (position - 0.5) * step;
+        p.setPen(QPen(palette().color(QPalette::Highlight), 2));
+        p.drawLine(QPointF(x, r.top()), QPointF(x, r.bottom()));
+    }
+    for (int i = 0; i < int(bars_.size()); ++i)
+        if (const QRectF bar = barRect(i); !bar.isEmpty())
+            p.fillRect(bar, bars_[size_t(i)].color);
+    p.setPen(palette().color(QPalette::Mid));
+    p.setBrush(Qt::NoBrush);
+    p.drawRect(QRectF(rect()).adjusted(0, 0, -1, -1));
+}
+
+void TimeGraph::mousePressEvent(QMouseEvent *event)
+{
+    const int n = int(bars_.size());
+    if (event->button() != Qt::LeftButton || n == 0)
+        return;
+    const QRectF r = plot();
+    const int move = int(std::floor((event->position().x() - r.left()) / r.width() * n));
+    emit positionClicked(std::clamp(move, 0, n - 1) + 1);
+}
