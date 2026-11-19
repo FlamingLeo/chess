@@ -3080,6 +3080,10 @@ void MainWindow::updateReview()
         if (const std::optional<double> win = whiteWin(i))
             wins.push_back(*win);
     accuracy_ = wins.size() == evals_.size() ? gameAccuracy(wins, firstSide_) : std::nullopt;
+    phases_ = gamePhases(start, moves);
+    const auto ranges = phaseMoves(phases_, int(moves.size()));
+    for (size_t k = 0; k < ranges.size(); ++k)
+        phaseAccuracy_[k] = accuracy_ ? accuracyBetween(wins, firstSide_, ranges[k].first, ranges[k].second) : std::array<std::optional<double>, 2>{};
 }
 
 // White's chances after `ply` moves, if Stockfish has evaluated the position
@@ -3158,6 +3162,9 @@ const char *const verdicts[] = {QT_TRANSLATE_NOOP("MainWindow", "%1 is a book mo
                                 QT_TRANSLATE_NOOP("MainWindow", "%1 is an inaccuracy"), QT_TRANSLATE_NOOP("MainWindow", "%1 is a mistake"),
                                 QT_TRANSLATE_NOOP("MainWindow", "%1 is a miss"),         QT_TRANSLATE_NOOP("MainWindow", "%1 is a blunder")};
 static_assert(std::size(verdicts) == labelCount);
+
+const char *const phaseNames[] = {QT_TRANSLATE_NOOP("MainWindow", "Opening"), QT_TRANSLATE_NOOP("MainWindow", "Middlegame"),
+                                  QT_TRANSLATE_NOOP("MainWindow", "Endgame")};
 
 const char *const pieceNouns[] = {"", QT_TRANSLATE_NOOP("MainWindow", "pawn"), QT_TRANSLATE_NOOP("MainWindow", "knight"),
                                   QT_TRANSLATE_NOOP("MainWindow", "bishop"), QT_TRANSLATE_NOOP("MainWindow", "rook"),
@@ -3240,13 +3247,39 @@ QString reasonText(const Reason &reason, Color mover)
     return {};
 }
 
+// The game's phases once the review has the game's accuracy: the moves where the middlegame and the endgame start,
+// unless the game starts in them, then each side's accuracy in each phase with moves, "-" for a side without
+QStringList MainWindow::phaseLines() const
+{
+    if (!accuracy_)
+        return {};
+    const auto ranges = phaseMoves(phases_, int(evals_.size()) - 1);
+    const auto starts = [&](int k) { return ranges[k].first > 0 && ranges[k].first < ranges[k].second ? moveName(ranges[k].first) : QString(); };
+    const QString middle = starts(1), end = starts(2);
+    QStringList lines;
+    if (!middle.isEmpty() && !end.isEmpty())
+        lines << tr("Middlegame from %1, endgame from %2.").arg(middle, end);
+    else if (!middle.isEmpty())
+        lines << tr("Middlegame from %1.").arg(middle);
+    else if (!end.isEmpty())
+        lines << tr("Endgame from %1.").arg(end);
+    const auto value = [](std::optional<double> accuracy) { return accuracy ? QString::number(*accuracy, 'f', 1) : QStringLiteral("-"); };
+    for (size_t k = 0; k < ranges.size(); ++k)
+        if (ranges[k].first < ranges[k].second)
+            lines << tr("%1: White %2, Black %3").arg(translated(phaseNames[k]), value(phaseAccuracy_[k][White]), value(phaseAccuracy_[k][Black]));
+    return lines;
+}
+
 // What the review says about the move to the position after `ply` moves: as many moves of the best line as the
 // comment's box has room for
 MainWindow::Comment MainWindow::moveComment(int ply) const
 {
-    if (ply == 0)
-        return {std::nullopt, tr("The start position"),
-                {whiteWin(0) ? tr("Evaluation: %1").arg(scoreText(evals_[0]->front().score, sideAt(0))) : tr("Stockfish has not got to this position yet.")}};
+    if (ply == 0) {
+        Comment comment{std::nullopt, tr("The start position"),
+                        {whiteWin(0) ? tr("Evaluation: %1").arg(scoreText(evals_[0]->front().score, sideAt(0))) : tr("Stockfish has not got to this position yet.")}};
+        comment.lines << phaseLines();
+        return comment;
+    }
     const int i = ply - 1;
     if (i >= int(labels_.size()) || !labels_[i])
         return {std::nullopt, moveName(i), {tr("Stockfish has not got to this move yet.")}};
@@ -3484,6 +3517,12 @@ void MainWindow::refreshReview(const Board &shown)
             ++counts[sideAt(i)][int(*labels_[i])];
     for (Color side : {White, Black}) {
         accuracyCells_[side]->setText(accuracy_ ? QString::number((*accuracy_)[side], 'f', 1) : reviewFinished() ? QStringLiteral("-") : QStringLiteral("…"));
+        // by phase, where the side has moves
+        QStringList phases;
+        for (size_t k = 0; k < phaseAccuracy_.size(); ++k)
+            if (phaseAccuracy_[k][side])
+                phases << tr("%1: %2").arg(translated(phaseNames[k]), QString::number(*phaseAccuracy_[k][side], 'f', 1));
+        accuracyCells_[side]->setToolTip(phases.join('\n'));
         for (int k = 0; k < labelCount; ++k)
             countCells_[side][k]->setText(QString::number(counts[side][k]));
     }

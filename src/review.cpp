@@ -98,10 +98,20 @@ std::optional<std::array<double, 2>> gameAccuracy(const std::vector<double> &win
 {
     if (wins.size() < 2)
         return std::nullopt;
+    const std::array<std::optional<double>, 2> sides = accuracyBetween(wins, firstMover, 0, int(wins.size()) - 1);
+    if (!sides[White] || !sides[Black])
+        return std::nullopt;
+    return std::array<double, 2>{*sides[White], *sides[Black]};
+}
+
+std::array<std::optional<double>, 2> accuracyBetween(const std::vector<double> &wins, Color firstMover, int from, int to)
+{
+    const int n = int(wins.size());
+    if (n < 2)
+        return {};
 
     // the swing of the chances in a window around each move, the first windows repeated at the start so each
     // move has one
-    const int n = int(wins.size());
     const int size = std::clamp((n - 1) / 10, 2, 8);
     std::vector<double> weights;
     for (int i = 0; i < std::min(size, n) - 2; ++i)
@@ -112,7 +122,7 @@ std::optional<std::array<double, 2>> gameAccuracy(const std::vector<double> &win
     // per side: the weighted mean and the harmonic mean of its move accuracies, values below 1 counting as 1
     std::array<double, 2> weighted{}, weightSum{}, inverseSum{};
     std::array<int, 2> count{};
-    for (int i = 0; i + 1 < n; ++i) {
+    for (int i = std::max(0, from); i < std::min(to, n - 1); ++i) {
         const Color mover = i % 2 == 0 ? firstMover : opposite(firstMover);
         const double accuracy = mover == White ? moveAccuracy(wins[i], wins[i + 1]) : moveAccuracy(100 - wins[i], 100 - wins[i + 1]);
         weighted[mover] += accuracy * weights[i];
@@ -120,12 +130,115 @@ std::optional<std::array<double, 2>> gameAccuracy(const std::vector<double> &win
         inverseSum[mover] += 1 / std::max(1.0, accuracy);
         ++count[mover];
     }
-    if (count[White] == 0 || count[Black] == 0)
-        return std::nullopt;
-    std::array<double, 2> result;
+    std::array<std::optional<double>, 2> result;
     for (Color c : {White, Black})
-        result[c] = (weighted[c] / weightSum[c] + count[c] / inverseSum[c]) / 2;
+        if (count[c] > 0)
+            result[c] = (weighted[c] / weightSum[c] + count[c] / inverseSum[c]) / 2;
     return result;
+}
+
+namespace {
+
+// how many queens, rooks, bishops and knights there are
+int majorsAndMinors(const Board &board)
+{
+    int count = 0;
+    for (int sq = 0; sq < 64; ++sq)
+        count += board.at(sq) && typeOf(board.at(sq)) != Pawn && typeOf(board.at(sq)) != King;
+    return count;
+}
+
+// fewer than 4 pieces of a side on its first rank, as once its pieces are developed
+bool backRankSparse(const Board &board)
+{
+    int white = 0, black = 0;
+    for (int file = 0; file < 8; ++file) {
+        white += board.at(file) && colorOf(board.at(file)) == White;
+        black += board.at(56 + file) && colorOf(board.at(56 + file)) == Black;
+    }
+    return white < 4 || black < 4;
+}
+
+// lichess's score of a 2x2 block of squares, its lower rank `y` from 1, holding `white` and `black` pieces
+int mixingScore(int y, int white, int black)
+{
+    switch (white) {
+    case 0:
+        switch (black) {
+        case 1: return 1 + y;
+        case 2: return y < 6 ? 2 + (6 - y) : 0;
+        case 3:
+        case 4: return y < 7 ? 3 + (7 - y) : 0;
+        default: return 0;
+        }
+    case 1:
+        switch (black) {
+        case 0: return 1 + (8 - y);
+        case 1: return 5 + std::abs(4 - y);
+        case 2: return 4 + (7 - y);
+        case 3: return 5 + (7 - y);
+        default: return 0;
+        }
+    case 2:
+        switch (black) {
+        case 0: return y > 2 ? 2 + (y - 2) : 0;
+        case 1: return 4 + (y - 1);
+        case 2: return 7;
+        default: return 0;
+        }
+    case 3:
+        switch (black) {
+        case 0: return y > 1 ? 3 + (y - 1) : 0;
+        case 1: return 5 + (y - 1);
+        default: return 0;
+        }
+    case 4: return black == 0 && y > 1 ? 3 + (y - 1) : 0;
+    default: return 0;
+    }
+}
+
+// how far the two sides' pieces are mixed together: the scores of the 49 blocks of 2x2 squares
+int mixedness(const Board &board)
+{
+    int sum = 0;
+    for (int y = 0; y < 7; ++y)
+        for (int x = 0; x < 7; ++x) {
+            int count[2] = {};
+            for (int sq : {y * 8 + x, y * 8 + x + 1, y * 8 + x + 8, y * 8 + x + 9})
+                if (board.at(sq))
+                    ++count[colorOf(board.at(sq))];
+            sum += mixingScore(y + 1, count[White], count[Black]);
+        }
+    return sum;
+}
+
+} // namespace
+
+Phases gamePhases(Board board, const std::vector<Move> &moves)
+{
+    std::optional<int> middlegame, endgame;
+    for (int i = 0;; ++i) {
+        const int pieces = majorsAndMinors(board);
+        if (!middlegame && (pieces <= 10 || backRankSparse(board) || mixedness(board) > 150))
+            middlegame = i;
+        if (pieces <= 6) {
+            endgame = i;
+            break;
+        }
+        if (i == int(moves.size()))
+            break;
+        board.makeMove(moves[size_t(i)]);
+    }
+    if (middlegame && endgame && *middlegame >= *endgame)
+        middlegame.reset();
+    return {middlegame, endgame};
+}
+
+std::array<std::pair<int, int>, 3> phaseMoves(const Phases &phases, int moves)
+{
+    const int end = phases.endgame.value_or(moves);
+    const int middle = phases.middlegame.value_or(end);
+    return {{{0, middle}, {middle, end}, {end, moves}}};
 }
 
 Label classify(double lost, bool engineChoice)

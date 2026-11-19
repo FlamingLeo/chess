@@ -194,6 +194,7 @@ private:
     void showRating();
     int chanceRating(chess::Color side) const;
     std::optional<double> moveSeconds(int i) const;
+    QStringList phaseLines() const;
     void nextKeyMove();
     void retryClicked();
     void tryMove(chess::Move m);
@@ -248,6 +249,10 @@ private:
     std::vector<std::optional<chess::Evaluation>> evals_;
     std::vector<std::optional<chess::Label>> labels_;
     std::optional<std::array<double, 2>> accuracy_;
+    // the game's phases, and each side's accuracy in the opening, the middlegame and the endgame, once the game's
+    // accuracy is known; empty for a side without moves in a phase
+    chess::Phases phases_;
+    std::array<std::array<std::optional<double>, 2>, 3> phaseAccuracy_{};
     int bookMoves_ = 0;
     // trying a move again: the position it was made in, the move tried, what it is
     int retryPly_ = -1;

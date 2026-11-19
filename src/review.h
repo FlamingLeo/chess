@@ -44,6 +44,26 @@ double moveAccuracy(double winBefore, double winAfter);
 // This is lichess's game accuracy: the average of a mean weighted by how much the chances swing around each
 // move and the harmonic mean of the move accuracies. Empty if a side has no moves.
 std::optional<std::array<double, 2>> gameAccuracy(const std::vector<double> &whiteWinPercents, Color firstMover);
+// Each side's accuracy over the moves from index `from` up to before `to`, by the same formula, with the weights
+// from the whole game; empty for a side without moves there.
+std::array<std::optional<double>, 2> accuracyBetween(const std::vector<double> &whiteWinPercents, Color firstMover, int from, int to);
+
+// The phases of a game as lichess divides them, by the positions where they start, 0 being the first. The
+// middlegame starts at the first position with at most 10 queens, rooks, bishops and knights, with fewer than 4
+// pieces of a side on its first rank, or with the two sides' pieces mixed together (lichess's mixedness, of each 2x2
+// block of squares by how many pieces of each side it holds and how far up the board it is, over 150); the endgame
+// at the first position with at most 6 of those pieces. Empty where a phase does not start, and no middlegame where
+// the endgame starts at the same position.
+struct Phases {
+    std::optional<int> middlegame;
+    std::optional<int> endgame;
+    bool operator==(const Phases &) const = default;
+};
+Phases gamePhases(Board board, const std::vector<Move> &moves);
+// The moves of the opening, the middlegame and the endgame of a game of `moves` moves with these phases, from
+// gamePhases: each as the index of its first move and the index after its last, both the same where it has none. A
+// move is in the phase of the position it is played in.
+std::array<std::pair<int, int>, 3> phaseMoves(const Phases &phases, int moves);
 
 // What kind of move it was, from best to worst after Book
 enum class Label { Book, Brilliant, Great, Best, Excellent, Good, Inaccuracy, Mistake, Miss, Blunder };
