@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <string_view>
 
@@ -69,6 +71,14 @@ std::string Game::tag(const std::string &name) const
         if (key == name)
             return value;
     return {};
+}
+
+std::string clockComment(double seconds)
+{
+    const long long tenths = std::llround(seconds * 1000) / 100;
+    char text[40];
+    std::snprintf(text, sizeof text, "[%%clk %lld:%02lld:%02lld.%lld]", tenths / 36000, tenths / 600 % 60, tenths / 10 % 60, tenths % 10);
+    return text;
 }
 
 std::string writePgn(const Game &game)

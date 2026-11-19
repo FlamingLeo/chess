@@ -662,6 +662,38 @@ bool Board::insufficientMaterial() const
     return minors <= 1 || (!knights && bishopColors != 3);
 }
 
+bool Board::canMate(Color side) const
+{
+    // the side's knights, bishops and other pieces besides the king; whether the opponent has pieces other than
+    // queens, and knights or pawns; the square colors of all bishops
+    int knights = 0, bishops = 0, others = 0, bishopColors = 0;
+    bool opponentNonQueens = false, opponentKnightsOrPawns = false;
+    for (int sq = 0; sq < 64; ++sq) {
+        const PieceType type = typeOf(squares_[sq]);
+        if (type == NoPiece || type == King)
+            continue;
+        if (type == Bishop)
+            bishopColors |= (fileOf(sq) + rankOf(sq)) % 2 ? 1 : 2;
+        if (colorOf(squares_[sq]) == side) {
+            knights += type == Knight;
+            bishops += type == Bishop;
+            others += type != Knight && type != Bishop;
+        } else {
+            opponentNonQueens |= type != Queen;
+            opponentKnightsOrPawns |= type == Knight || type == Pawn;
+        }
+    }
+    if (others > 0)
+        return true;
+    if (knights == 0 && bishops == 0)
+        return false;
+    if (knights == 1 && bishops == 0)
+        return opponentNonQueens;
+    if (knights == 0)
+        return bishopColors == 3 || opponentKnightsOrPawns;
+    return true;
+}
+
 std::vector<int> Board::captures() const
 {
     std::vector<int> pieces;

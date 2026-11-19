@@ -11,6 +11,7 @@
 #include <cmath>
 
 #include "badges.h"
+#include "clock.h"
 #include "pieces.h"
 
 using namespace chess;
@@ -28,6 +29,8 @@ const QColor markColor(21, 120, 27, 170);
 const QColor hintColor(40, 110, 200, 170);
 const QColor barWhite(235, 235, 235);
 const QColor barBlack(64, 64, 64);
+const QColor lowTimeColor(200, 40, 40);
+const QColor lowTimeLightColor(255, 110, 110); // on a dark background
 
 } // namespace
 
@@ -120,6 +123,21 @@ void BoardView::setEvaluation(std::optional<double> whiteWin, const QString &sco
     update();
 }
 
+void BoardView::setClocks(std::optional<std::array<qint64, 2>> left, std::optional<Color> running)
+{
+    // repainted where a face or the running clock changes
+    const auto face = [](const std::optional<std::array<qint64, 2>> &clocks, Color side) {
+        return clocks && (*clocks)[side] >= 0 ? clockFace((*clocks)[side]) : std::string();
+    };
+    const bool changed = running != runningClock_ || left.has_value() != clocks_.has_value() ||
+                         face(left, White) != face(clocks_, White) || face(left, Black) != face(clocks_, Black);
+    clocks_ = left;
+    runningClock_ = running;
+    if (changed)
+        for (bool above : {true, false})
+            update(clockRect(takenRow(above)).toAlignedRect().adjusted(-1, -1, 1, 1));
+}
+
 void BoardView::setFlipped(bool flipped)
 {
     flipped_ = flipped;
@@ -162,6 +180,55 @@ BoardView::Material BoardView::material(Color side) const
 }
 
 // pieces of a kind overlap, kinds sit side by side, then the lead as "+3"
+QRectF BoardView::takenRow(bool above) const
+{
+    const QRectF board = boardRect();
+    const qreal height = takenRowHeight();
+    return QRectF(board.left(), above ? board.top() - height : board.bottom(), board.width(), height);
+}
+
+QFont BoardView::clockFont() const
+{
+    QFont clock = font();
+    clock.setBold(true);
+    clock.setPixelSize(std::max(8, int(takenRowHeight() * 0.55)));
+    return clock;
+}
+
+// wide enough for "00:00" and "0:00.0", at the right end of the row
+QRectF BoardView::clockRect(const QRectF &row) const
+{
+    const QFontMetricsF metrics(clockFont());
+    const qreal width = std::max(metrics.horizontalAdvance(QStringLiteral("00:00")), metrics.horizontalAdvance(QStringLiteral("0:00.0"))) +
+                        metrics.height();
+    const qreal margin = row.height() * 0.07;
+    return QRectF(row.right() - width, row.top() + margin, width, row.height() - 2 * margin);
+}
+
+// the time left on a box, highlighted while the clock runs, red under 10 s
+void BoardView::drawClock(QPainter &p, const QRectF &row, Color side) const
+{
+    if (!clocks_ || (*clocks_)[side] < 0)
+        return;
+    const qint64 left = (*clocks_)[side];
+    const bool running = runningClock_ == side, low = left < 10000;
+    const QRectF box = clockRect(row);
+    QColor background = running ? palette().color(QPalette::Highlight) : palette().color(QPalette::Button);
+    QColor text = running ? palette().color(QPalette::HighlightedText) : palette().color(QPalette::ButtonText);
+    if (low && running) {
+        background = lowTimeColor;
+        text = Qt::white;
+    } else if (low) {
+        text = background.lightness() < 128 ? lowTimeLightColor : lowTimeColor;
+    }
+    p.setPen(running ? Qt::NoPen : QPen(palette().color(QPalette::Mid), 1));
+    p.setBrush(background);
+    p.drawRoundedRect(box.adjusted(0.5, 0.5, -0.5, -0.5), 3, 3);
+    p.setFont(clockFont());
+    p.setPen(text);
+    p.drawText(box, Qt::AlignCenter, QString::fromStdString(clockFace(left)));
+}
+
 void BoardView::drawTaken(QPainter &p, const QRectF &row, Color side) const
 {
     const Material m = material(side);
@@ -263,11 +330,12 @@ void BoardView::paintEvent(QPaintEvent *)
         p.drawText(rr, Qt::AlignLeft | Qt::AlignTop, QString(QChar('1' + i)));
     }
 
-    // taken pieces: the side at the top of the board above it, the other below
-    const qreal rowHeight = takenRowHeight();
+    // taken pieces and clocks: the side at the top of the board above it, the other below
     const Color top = flipped_ ? White : Black;
-    drawTaken(p, QRectF(board.left(), board.top() - rowHeight, board.width(), rowHeight), top);
-    drawTaken(p, QRectF(board.left(), board.bottom(), board.width(), rowHeight), opposite(top));
+    drawTaken(p, takenRow(true), top);
+    drawTaken(p, takenRow(false), opposite(top));
+    drawClock(p, takenRow(true), top);
+    drawClock(p, takenRow(false), opposite(top));
 
     // where the selected piece can go: a dot on empty squares, a ring around pieces; in another colour for premoves
     if (selected_ >= 0) {

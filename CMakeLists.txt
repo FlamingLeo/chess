@@ -19,6 +19,7 @@ add_executable(chess
     src/openings.cpp src/openings.h
     src/puzzles.cpp src/puzzles.h
     src/engine.cpp src/engine.h
+    src/clock.cpp src/clock.h
     src/maia.cpp src/maia.h
     src/stockfish.cpp src/stockfish.h
     src/review.cpp src/review.h
@@ -49,7 +50,7 @@ qt_add_resources(chess maia PREFIX "/" FILES maia/review.py)
 
 # the sounds go in decoded to 16-bit stereo at 48 kHz, so the game needs no MP3 decoder
 find_program(FFMPEG ffmpeg REQUIRED)
-foreach(name move-self move-opponent capture castle promote move-check game-start game-end illegal premove)
+foreach(name move-self move-opponent capture castle promote move-check game-start game-end illegal premove tenseconds)
     set(pcm ${CMAKE_CURRENT_BINARY_DIR}/sounds/${name}.pcm)
     add_custom_command(OUTPUT ${pcm}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/sounds

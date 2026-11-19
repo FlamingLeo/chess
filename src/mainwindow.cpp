@@ -41,10 +41,13 @@
 #include <QWidgetAction>
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <random>
 #include <utility>
 
 #include "badges.h"
 #include "boardview.h"
+#include "clock.h"
 #include "evalgraph.h"
 #include "maia.h"
 #include "openings.h"
@@ -76,6 +79,16 @@ const struct {
     const char *name;
     int ms;
 } botDelays[] = {{QT_TRANSLATE_NOOP("MainWindow", "None"), 0}, {"0.3 s", 300}, {"0.5 s", 500}, {"1 s", 1000}, {"2 s", 2000}};
+
+// each side's time for the game and the time added after each of its moves, in seconds; the first for none
+const struct {
+    const char *name;
+    int base, increment;
+} timeControls[] = {{QT_TRANSLATE_NOOP("MainWindow", "None"), 0, 0},
+                    {QT_TRANSLATE_NOOP("MainWindow", "3 min + 2 s"), 180, 2},
+                    {QT_TRANSLATE_NOOP("MainWindow", "5 min + 3 s"), 300, 3},
+                    {QT_TRANSLATE_NOOP("MainWindow", "10 min + 5 s"), 600, 5},
+                    {QT_TRANSLATE_NOOP("MainWindow", "15 min + 10 s"), 900, 10}};
 
 // how long a piece takes to slide to its square
 const struct {
@@ -630,6 +643,11 @@ MainWindow::MainWindow()
     delay_->setCurrentIndex(2);
     delay_->setToolTip(tr("The bot's move appears no sooner than this after yours"));
 
+    humanTime_ = new QCheckBox(tr("Human-like thinking time"));
+    humanTime_->setObjectName("humanTime");
+    humanTime_->setToolTip(tr("In a game with a clock, Maia-3 takes about as long for each move as lichess players of its rating, "
+                              "at most a quarter of its time left, instead of the bot delay"));
+
     animation_ = new QComboBox;
     animation_->setObjectName("animation");
     for (const auto &a : animationSpeeds)
@@ -803,6 +821,13 @@ MainWindow::MainWindow()
     color_->addItem(tr("Black"), "black");
     color_->addItem(tr("Random"), "random");
 
+    time_ = new QComboBox;
+    time_->setObjectName("time");
+    for (const auto &t : timeControls)
+        time_->addItem(tr(t.name), t.base > 0 ? QStringLiteral("%1+%2").arg(t.base).arg(t.increment) : QString());
+    time_->setToolTip(tr("Each side's time for the game and the time added after each of its moves. The clocks start once each "
+                         "side has made a move."));
+
     start_ = new QPushButton(tr("Start"));
     start_->setObjectName("start");
     start_->setShortcut(QKeySequence::New);
@@ -866,6 +891,8 @@ MainWindow::MainWindow()
     settings->addRow(tr("Bot level:"), level_);
     settings->addRow(tr("Maia rating:"), maiaElo_);
     settings->setRowVisible(maiaElo_, false);
+    settings->addRow(QString(), humanTime_);
+    settings->setRowVisible(humanTime_, false);
     settings->addRow(tr("Bot delay:"), delay_);
     settings->addRow(tr("Animation:"), animation_);
     settings->addRow(QString(), sound_);
@@ -887,6 +914,7 @@ MainWindow::MainWindow()
     newGameBox_ = newGameBox;
     auto *newGameForm = new QFormLayout(newGameBox);
     newGameForm->addRow(tr("Play as:"), color_);
+    newGameForm->addRow(tr("Time:"), time_);
     // the opening to start after, chosen in a dialog that searches the names; the box shows the choice, cut short
     openingLines_ = openingBook().lines();
     QCollator byName;
@@ -949,7 +977,7 @@ MainWindow::MainWindow()
     auto *layout = new QHBoxLayout(this);
     layout->addWidget(view_, 1);
     layout->addWidget(panel);
-    resize(940, 680);
+    resize(940, 720);
 
     sounds_ = new Sounds(this);
     botDelay_ = new QTimer(this);
@@ -961,6 +989,9 @@ MainWindow::MainWindow()
     puzzleTimer_->setSingleShot(true);
     wrongTimer_ = new QTimer(this);
     wrongTimer_->setSingleShot(true);
+    clockTimer_ = new QTimer(this);
+    clockTimer_->setSingleShot(true);
+    clockTimer_->setTimerType(Qt::PreciseTimer);
     maia_ = new Maia(this);
     stockfish_ = new Stockfish(Stockfish::defaultCount(), this);
     maiaReview_ = new MaiaReview(this);
@@ -969,6 +1000,7 @@ MainWindow::MainWindow()
     connect(view_, &BoardView::premoveChosen, this, [this] { sounds_->play(Sound::Premove); });
     connect(premoveDelay_, &QTimer::timeout, this, &MainWindow::playPremove);
     connect(botDelay_, &QTimer::timeout, this, [this] { play(botMove_); });
+    connect(clockTimer_, &QTimer::timeout, this, &MainWindow::tickClock);
     connect(maia_, &Maia::loaded, this, &MainWindow::refresh);
     connect(maia_, &Maia::moveFound, this, [this](const QString &uci) {
         for (Move m : board_.legalMoves())
@@ -985,8 +1017,15 @@ MainWindow::MainWindow()
     });
     // the chosen opponent takes the next move; Maia-3 starts at once, as loading takes a moment
     connect(opponent_, &QComboBox::currentIndexChanged, this, [this, settings] {
-        settings->setRowVisible(level_, !maiaChosen());
-        settings->setRowVisible(maiaElo_, maiaChosen());
+        // the rows hidden before the others are shown, so the window does not grow
+        for (bool shown : {false, true}) {
+            if (maiaChosen() != shown)
+                settings->setRowVisible(level_, shown);
+            if (maiaChosen() == shown) {
+                settings->setRowVisible(maiaElo_, shown);
+                settings->setRowVisible(humanTime_, shown);
+            }
+        }
         if (maiaChosen())
             maia_->start();
         startBotIfItsTurn();
@@ -1078,7 +1117,8 @@ MainWindow::MainWindow()
     maiaGames_ = saved.value("maiaGames", 0).toInt();
     refreshLevel();
     const std::pair<QComboBox *, const char *> lists[] = {{level_, "level"},       {maiaElo_, "maiaElo"},       {opponent_, "opponent"},
-                                                          {delay_, "botDelayMs"}, {animation_, "animationMs"}, {color_, "playAs"}};
+                                                          {delay_, "botDelayMs"}, {animation_, "animationMs"}, {color_, "playAs"},
+                                                          {time_, "timeControl"}};
     for (auto [list, key] : lists) {
         const int i = list->findData(saved.value(key));
         if (i >= 0 && list->model()->flags(list->model()->index(i, 0)) & Qt::ItemIsEnabled)
@@ -1093,7 +1133,7 @@ MainWindow::MainWindow()
     for (const QString &id : saved.value("puzzlesPlayed").toStringList())
         puzzlesPlayed_.insert(id.toStdString());
     puzzlesSolved_ = saved.value("puzzlesSolved", 0).toInt();
-    const std::pair<QCheckBox *, const char *> switches[] = {{sound_, "sound"}, {pieceIcons_, "pieceIcons"}};
+    const std::pair<QCheckBox *, const char *> switches[] = {{sound_, "sound"}, {pieceIcons_, "pieceIcons"}, {humanTime_, "humanTime"}};
     for (auto [box, key] : switches) {
         box->setChecked(saved.value(key, box->isChecked()).toBool());
         connect(box, &QCheckBox::toggled, this, [key](bool on) { QSettings().setValue(key, on); });
@@ -1104,6 +1144,7 @@ MainWindow::MainWindow()
     int width = 0;
     settings->setRowVisible(level_, true);
     settings->setRowVisible(maiaElo_, true);
+    settings->setRowVisible(humanTime_, true);
     for (const auto *mode : {"play", "review", "puzzles"})
         for (bool second : {false, true}) {
             for (QWidget *widget : std::array<QWidget *, 4>{reviewBox_, nextKey_, retry_, playOn_})
@@ -1119,6 +1160,7 @@ MainWindow::MainWindow()
         }
     settings->setRowVisible(level_, !maiaChosen());
     settings->setRowVisible(maiaElo_, maiaChosen());
+    settings->setRowVisible(humanTime_, maiaChosen());
     panel->setFixedWidth(std::clamp(width, panel->minimumWidth(), panel->maximumWidth()));
 
     startClicked();
@@ -1134,10 +1176,20 @@ void MainWindow::newGame(Color user, const std::string &fen, const std::vector<M
     stopPuzzles();
     stopBot();
     stopReview();
+    stopClock();
     rated_ = false;
     askedElo_ = ratedElo_ = -1;
     maiaRatingChange_.reset();
     clocks_.clear();
+    // the clocks of the chosen time control, full until each side has made a move after the opening
+    const auto &control = timeControls[time_->currentIndex()];
+    baseMs_ = control.base * 1000;
+    incrementMs_ = control.increment * 1000;
+    increment_ = control.increment;
+    timeLeft_ = {baseMs_, baseMs_};
+    flagged_.reset();
+    warned_ = false;
+    thinkingMs_.reset();
     gameRatings_ = {0, 0};
     board_ = Board();
     board_.setFen(fen);
@@ -1153,6 +1205,8 @@ void MainWindow::newGame(Color user, const std::string &fen, const std::vector<M
     for (Move m : drillLine_.empty() ? moves : std::vector<Move>{}) {
         sans_.push_back(QString::fromStdString(board_.san(m)));
         board_.makeMove(m);
+        if (baseMs_ > 0)
+            clocks_.push_back(control.base);
     }
     openingPlies_ = int(moves.size());
     engine_.clear();
@@ -1161,6 +1215,7 @@ void MainWindow::newGame(Color user, const std::string &fen, const std::vector<M
     view_->clearMarks();
     view_->setPosition(board_, false);
     sounds_->play(Sound::GameStart);
+    startClock();
     refresh();
     startBotIfItsTurn();
 }
@@ -1332,6 +1387,9 @@ void MainWindow::showPuzzle(int index)
     ratingChange_.reset();
     wrongMove_ = {};
     clocks_.clear();
+    stopClock();
+    baseMs_ = 0;
+    flagged_.reset();
     gameRatings_ = {0, 0};
     resigned_ = false;
     replay_ = false;
@@ -1574,7 +1632,9 @@ void MainWindow::moveChosen(int from, int to)
         tryMove(move);
         return;
     }
-    userMove(move);
+    // the time may have run out while the promotion menu was open
+    if (!gameOver())
+        userMove(move);
 }
 
 // The user's move in a game, and the opponent's reply. In a drill, a move that is not the book move is shown
@@ -1632,11 +1692,24 @@ void MainWindow::play(Move m)
     premoveDelay_->stop();
     premove_ = {};
     const auto [from, to] = view_->premove();
+    // the mover's clock stops, and gets the increment unless the move comes after its time ran out
+    const Color mover = board_.sideToMove();
+    const bool timed = clockSide_ == mover;
+    stopClock();
+    if (timed && timeLeft_[mover] <= 0) {
+        flag(mover);
+        return;
+    }
     sans_.push_back(QString::fromStdString(board_.san(m)));
-    const bool byUser = board_.sideToMove() == user_;
+    const bool byUser = mover == user_;
     board_.makeMove(m);
+    if (timed)
+        timeLeft_[mover] += incrementMs_;
+    if (baseMs_ > 0)
+        clocks_.push_back(double(timeLeft_[mover]) / 1000);
     if (!byUser && askedElo_ >= 0)
         ratedElo_ = ratedElo_ < 0 || ratedElo_ == askedElo_ ? askedElo_ : 0;
+    startClock();
     if (board_.result() != Result::Ongoing)
         rateGame();
     for (Sound s : soundsAfterMove(board_, byUser))
@@ -1672,6 +1745,7 @@ void MainWindow::startBotIfItsTurn()
         return;
     botClock_.start();
     maiaError_.clear();
+    thinkingMs_.reset();
     // in a drill, the book move after the bot delay
     if (drilling()) {
         askedElo_ = -1;
@@ -1685,6 +1759,14 @@ void MainWindow::startBotIfItsTurn()
         for (Move m : movesFromStart(board_, fen))
             moves << QString::fromStdString(uciName(m));
         askedElo_ = maiaElo();
+        // a lichess player's time for the move, at most a quarter of the clock
+        if (humanTime_->isChecked() && baseMs_ > 0) {
+            const Color side = board_.sideToMove();
+            const double z = std::normal_distribution<double>()(*QRandomGenerator::global());
+            const double seconds = humanMoveSeconds(double(timeLeft(side)) / 1000, board_.plies(), askedElo_, int(board_.legalMoves().size()),
+                                                    board_.inCheck(), z);
+            thinkingMs_ = std::min<qint64>(std::llround(seconds * 1000), timeLeft(side) / 4);
+        }
         maia_->go(QString::fromStdString(fen), moves);
         refresh();
         return;
@@ -1692,6 +1774,8 @@ void MainWindow::startBotIfItsTurn()
     askedElo_ = 0;
     Limits limits = levels[level_->currentIndex()].limits;
     limits.seed = seed_;
+    if (const qint64 budget = moveBudgetMs(); budget < std::numeric_limits<qint64>::max())
+        limits.timeMs = int(limits.timeMs > 0 ? std::min<qint64>(limits.timeMs, budget) : budget);
     stop_ = false;
     const int generation = ++generation_;
     const Board position = board_;
@@ -1717,10 +1801,12 @@ void MainWindow::botFinished(SearchResult result, int generation)
     botMoved(result.move);
 }
 
-// the bot's or Maia-3's move, held back until the bot delay has passed
+// the bot's or Maia-3's move, held back until the bot delay has passed, or within its clock until the delay or its
+// time for a move; with human-like thinking time until that has passed
 void MainWindow::botMoved(Move m)
 {
-    const qint64 wait = botDelays[delay_->currentIndex()].ms - botClock_.elapsed();
+    const qint64 shortest = thinkingMs_ ? *thinkingMs_ : std::min<qint64>(botDelays[delay_->currentIndex()].ms, moveBudgetMs());
+    const qint64 wait = shortest - botClock_.elapsed();
     if (wait > 0) {
         botMove_ = m;
         botDelay_->start(int(wait));
@@ -1759,6 +1845,16 @@ void MainWindow::takeBack()
         board_.unmakeMove();
         sans_.pop_back();
     } while (board_.sideToMove() != user_);
+    // the clocks as they were after the moves before
+    if (baseMs_ > 0) {
+        stopClock();
+        clocks_.resize(std::min(clocks_.size(), size_t(board_.plies())));
+        timeLeft_ = {baseMs_, baseMs_};
+        for (int i = 0; i < int(clocks_.size()); ++i)
+            timeLeft_[sideAt(i)] = std::llround(clocks_[i] * 1000);
+        flagged_.reset();
+        startClock();
+    }
     refresh();
 }
 
@@ -1772,6 +1868,7 @@ void MainWindow::resign()
     if (answer != QMessageBox::Yes || gameOver())
         return;
     stopBot();
+    stopClock();
     resigned_ = true;
     rateGame();
     sounds_->play(Sound::GameEnd);
@@ -1783,7 +1880,7 @@ void MainWindow::rateGame()
     if (!rated_ || ratedElo_ <= 0 || userMoves() == 0)
         return;
     rated_ = false;
-    const double score = resigned_ ? 0 : board_.result() != Result::Checkmate ? 0.5 : board_.sideToMove() == user_ ? 0 : 1;
+    const double score = userScore();
     const long before = std::lround(maiaRating_.value);
     maiaRating_ = rated(maiaRating_, ratedElo_, 0, score);
     maiaRatingChange_ = int(std::lround(maiaRating_.value) - before);
@@ -1815,7 +1912,103 @@ void MainWindow::refreshLevel()
 
 bool MainWindow::gameOver()
 {
-    return replay_ || puzzles_ || resigned_ || board_.result() != Result::Ongoing;
+    return replay_ || puzzles_ || resigned_ || flagged_ || board_.result() != Result::Ongoing;
+}
+
+double MainWindow::userScore()
+{
+    if (resigned_)
+        return 0;
+    if (flagged_)
+        return !board_.canMate(opposite(*flagged_)) ? 0.5 : *flagged_ == user_ ? 0 : 1;
+    if (board_.result() == Result::Checkmate)
+        return board_.sideToMove() == user_ ? 0 : 1;
+    return 0.5;
+}
+
+qint64 MainWindow::timeLeft(Color side) const
+{
+    return timeLeft_[side] - (clockSide_ == side ? turnClock_.elapsed() : 0);
+}
+
+void MainWindow::setTimeLeft(Color side, qint64 ms)
+{
+    timeLeft_[side] = ms + (clockSide_ == side ? turnClock_.elapsed() : 0);
+    tickClock();
+}
+
+void MainWindow::startClock()
+{
+    stopClock();
+    if (baseMs_ > 0 && !replay_ && !puzzles_ && !gameOver() && board_.plies() >= openingPlies_ + 2) {
+        clockSide_ = board_.sideToMove();
+        turnClock_.start();
+    }
+    tickClock();
+}
+
+void MainWindow::stopClock()
+{
+    if (clockSide_)
+        timeLeft_[*clockSide_] = timeLeft(*clockSide_);
+    clockSide_.reset();
+    clockTimer_->stop();
+}
+
+void MainWindow::tickClock()
+{
+    if (clockSide_) {
+        const qint64 left = timeLeft(*clockSide_);
+        if (left <= 0) {
+            flag(*clockSide_);
+            return;
+        }
+        // again when its face changes: each second, under 10 s each tenth
+        clockTimer_->start(int(left < 10000 ? left % 100 + 1 : left % 1000 + 1));
+        if (*clockSide_ == user_ && left < 10000 && !warned_) {
+            warned_ = true;
+            sounds_->play(Sound::TenSeconds);
+        }
+    }
+    if (timeLeft(user_) > 15000)
+        warned_ = false;
+    showClocks();
+}
+
+// the clocks of the game being played; while reviewing or replaying a game with clock times, each side's after its
+// last move before the shown position, the time control's before its first
+void MainWindow::showClocks()
+{
+    const bool past = replay_ || reviewing_;
+    if (puzzles_ || (past ? clocks_.empty() : baseMs_ == 0)) {
+        view_->setClocks(std::nullopt);
+        return;
+    }
+    if (!past) {
+        view_->setClocks(std::array{timeLeft(White), timeLeft(Black)}, clockSide_);
+        return;
+    }
+    std::array<qint64, 2> left{baseMs_ > 0 ? baseMs_ : -1, baseMs_ > 0 ? baseMs_ : -1};
+    for (int i = 0; i < std::min(shownPly(), int(clocks_.size())); ++i)
+        if (clocks_[i] >= 0)
+            left[sideAt(i)] = std::llround(clocks_[i] * 1000);
+    view_->setClocks(left);
+}
+
+void MainWindow::flag(Color side)
+{
+    stopBot();
+    stopClock();
+    timeLeft_[side] = 0;
+    flagged_ = side;
+    rateGame();
+    sounds_->play(Sound::GameEnd);
+    refresh();
+}
+
+qint64 MainWindow::moveBudgetMs() const
+{
+    return clockSide_ && *clockSide_ != user_ ? searchBudgetMs(timeLeft_[*clockSide_], incrementMs_) : std::numeric_limits<qint64>::max();
 }
 
 // the user's moves after the opening's
@@ -1835,6 +2028,7 @@ void MainWindow::refresh()
     if (!wrongMove_.isNull() && viewPly_ < 0)
         shown.makeMove(wrongMove_);
     view_->setPosition(shown);
+    showClocks();
     const Result result = board_.result();
     const bool over = gameOver();
     const bool userTurn = !over && viewPly_ < 0 && board_.sideToMove() == user_ && !botThinking() && wrongMove_.isNull();
@@ -2010,12 +2204,10 @@ QString MainWindow::moveName(int index) const
 QString MainWindow::saveGame(const QString &path)
 {
     std::string result = "*";
-    if (resigned_)
-        result = user_ == White ? "0-1" : "1-0";
-    else if (board_.result() == Result::Checkmate)
-        result = board_.sideToMove() == White ? "0-1" : "1-0";
-    else if (board_.result() != Result::Ongoing)
-        result = "1/2-1/2";
+    if (resigned_ || flagged_ || board_.result() != Result::Ongoing) {
+        const double score = userScore();
+        result = score == 0.5 ? "1/2-1/2" : (score == 1) == (user_ == White) ? "1-0" : "0-1";
+    }
     const std::string bot = maiaChosen() ? "Maia-3 (" + std::to_string(ratedElo_ > 0 ? ratedElo_ : maiaElo()) + ")"
                                          : std::string("Bot (") + levels[level_->currentIndex()].name + ")";
     Game game;
@@ -2026,15 +2218,22 @@ QString MainWindow::saveGame(const QString &path)
                  {"White", user_ == White ? "You" : bot},
                  {"Black", user_ == Black ? "You" : bot},
                  {"Result", result}};
+    if (baseMs_ > 0)
+        game.tags.push_back({"TimeControl", std::to_string(baseMs_ / 1000) + '+' + std::to_string(incrementMs_ / 1000)});
     game.moves = movesFromStart(board_, game.startFen);
-    // while the review is open: White's evaluation after each move, where the game goes on, and the labels' marks
-    if (reviewing_) {
-        for (size_t i = 0; i < game.moves.size(); ++i) {
+    // each move's clock; while the review is open, White's evaluation after the move before it, where the game goes
+    // on, and the labels' marks
+    for (size_t i = 0; i < game.moves.size(); ++i) {
+        std::string comment;
+        if (reviewing_) {
             const std::optional<Evaluation> &after = evals_[i + 1];
-            game.comments.push_back(after && !after->empty() && !after->front().moves.empty() ? pgnEval(after->front().score, sideAt(int(i) + 1))
-                                                                                                : std::string());
+            if (after && !after->empty() && !after->front().moves.empty())
+                comment = pgnEval(after->front().score, sideAt(int(i) + 1));
             game.marks.push_back(i < labels_.size() && labels_[i] ? labelMark(*labels_[i]) : std::string());
         }
+        if (i < clocks_.size() && clocks_[i] >= 0)
+            comment += (comment.empty() ? "" : " ") + clockComment(clocks_[i]);
+        game.comments.push_back(comment);
     }
 
     QSaveFile file(path);
@@ -2075,6 +2274,9 @@ QString MainWindow::openText(const std::string &text, const QString &source, con
     stopPuzzles();
     stopBot();
     stopReview();
+    stopClock();
+    flagged_.reset();
+    thinkingMs_.reset();
     board_ = Board();
     board_.setFen(game.startFen);
     openingPlies_ = 0;
@@ -2098,6 +2300,8 @@ QString MainWindow::openText(const std::string &text, const QString &source, con
     // the increment of a time control such as "180+2"
     const std::string control = game.tag("TimeControl");
     increment_ = control.find('+') == std::string::npos ? 0 : std::atof(control.c_str() + control.find('+') + 1);
+    baseMs_ = std::llround(std::atof(control.c_str()) * 1000);
+    incrementMs_ = std::llround(increment_ * 1000);
     const std::string result = game.tag("Result");
     const QString outcome = result == "1-0" ? tr("White won.")
                             : result == "0-1" ? tr("Black won.")
@@ -2155,6 +2359,13 @@ QString MainWindow::statusText(Result result) const
     const QString opponent = maiaChosen() ? QStringLiteral("Maia-3") : tr("The bot");
     if (resigned_)
         return tr("You resigned. %1 wins.").arg(opponent);
+    if (flagged_) {
+        const QString name = maiaChosen() ? QStringLiteral("Maia-3") : tr("the bot");
+        if (*flagged_ == user_)
+            return board_.canMate(opposite(user_)) ? tr("Your time ran out. %1 wins.").arg(opponent)
+                                                   : tr("Draw: your time ran out, but %1 cannot checkmate.").arg(name);
+        return board_.canMate(user_) ? tr("%1's time ran out. You win.").arg(opponent) : tr("Draw: %1's time ran out, but you cannot checkmate.").arg(name);
+    }
     switch (result) {
     case Result::Checkmate:
         return board_.sideToMove() == user_ ? tr("Checkmate. %1 wins.").arg(opponent) : tr("Checkmate. You win.");

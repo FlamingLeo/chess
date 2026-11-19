@@ -70,6 +70,11 @@ public:
     void setEvaluation(std::optional<double> whiteWin, const QString &score);
     std::optional<double> evaluation() const { return whiteWin_; }
     QString evaluationText() const { return score_; }
+    // The clocks, at the right end of the rows above and below the board: each side's time left in ms, negative for
+    // a side's not known, and the side whose clock runs; none without `left`. Under 10 s a clock is red.
+    void setClocks(std::optional<std::array<qint64, 2>> left, std::optional<chess::Color> running = std::nullopt);
+    const std::optional<std::array<qint64, 2>> &clocks() const { return clocks_; }
+    std::optional<chess::Color> runningClock() const { return runningClock_; }
 
     QSize sizeHint() const override { return {640, 640}; }
     QSize minimumSizeHint() const override { return {240, 240}; }
@@ -90,6 +95,11 @@ private:
     QRectF boardRect() const;
     int takenRowHeight() const;
     void drawTaken(QPainter &painter, const QRectF &row, chess::Color side) const;
+    // the row of taken pieces above the board or below it
+    QRectF takenRow(bool above) const;
+    QFont clockFont() const;
+    QRectF clockRect(const QRectF &row) const;
+    void drawClock(QPainter &painter, const QRectF &row, chess::Color side) const;
     int squareAt(QPointF pos) const;
     bool canPickUp(int sq) const;
     bool canMove(int from, int to) const;
@@ -126,6 +136,8 @@ private:
     bool barShown_ = false;
     std::optional<double> whiteWin_;
     QString score_;
+    std::optional<std::array<qint64, 2>> clocks_;
+    std::optional<chess::Color> runningClock_;
     int animationMs_ = 200;
     int animationDuration_ = 0;    // of the slides in flight
     QElapsedTimer animationClock_; // since they started

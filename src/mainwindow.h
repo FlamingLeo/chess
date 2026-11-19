@@ -62,6 +62,13 @@ public:
     void showPuzzle(int index);
     bool inPuzzles() const { return puzzles_; }
     int puzzleIndex() const { return puzzleIndex_; }
+    // a side's time left in ms in a game with a clock
+    qint64 timeLeft(chess::Color side) const;
+    // Sets a side's time left, as if it had used the rest.
+    void setTimeLeft(chess::Color side, qint64 ms);
+    // with human-like thinking time in a game with a clock, the time Maia-3 takes for the move it is thinking of, or
+    // took for its last
+    std::optional<qint64> thinkingMs() const { return thinkingMs_; }
 
 private:
     void startClicked(bool drill = false);
@@ -95,6 +102,19 @@ private:
     bool drilling() const { return board_.plies() < int(drillLine_.size()); }
     void takeBack();
     void resign();
+    // Stops the clock that runs, then starts the clock of the side to move once each side has made a move after the
+    // opening, unless the game is over.
+    void startClock();
+    void stopClock();
+    // repaints the clocks, ends the game when the running one reaches 0 and gives the ten-second warning
+    void tickClock();
+    void showClocks();
+    // the side's time has run out
+    void flag(chess::Color side);
+    // the longest the opponent may take for its move on its clock; no limit while its clock does not run
+    qint64 moveBudgetMs() const;
+    // the user's score in the game once it is over: 1 for a win, 0.5 for a draw, 0 for a loss
+    double userScore();
     // updates the user's rating against Maia-3 once a game that counts is over
     void rateGame();
     // the rating Maia-3 plays at: the one chosen, or the user's level, their rating against it between 600 and 2600
@@ -168,8 +188,20 @@ private:
     int viewPly_ = -1;     // the position looked back at, in moves from the start; -1 for the latest
     bool replay_ = false;  // an opened saved game: its moves can be looked at, not played on
     QString replayStatus_; // what the status says during a replay
-    std::vector<double> clocks_; // the replayed game's clock times after each move, as in chess::Game
+    std::vector<double> clocks_; // the game's clock times after each move, as in chess::Game
     double increment_ = 0;       // seconds added to a clock after each move
+    // the clocks: each side's time at the start and the time added after each of its moves in ms, 0 for a game
+    // without; each side's time left when its clock last stopped, the side whose clock runs and since when; the side
+    // whose time ran out
+    qint64 baseMs_ = 0;
+    qint64 incrementMs_ = 0;
+    std::array<qint64, 2> timeLeft_{};
+    std::optional<chess::Color> clockSide_;
+    QElapsedTimer turnClock_;
+    QTimer *clockTimer_; // until the running clock's face changes
+    std::optional<chess::Color> flagged_;
+    bool warned_ = false; // the ten-second warning was given, until the user's time is above 15 s again
+    std::optional<qint64> thinkingMs_;
     Sounds *sounds_;
 
     // the review: Stockfish's evaluation of each position from the first, the moves' labels and the accuracy
@@ -208,6 +240,7 @@ private:
     QComboBox *level_;
     QComboBox *maiaElo_; // the user's level first, then the ratings
     QComboBox *delay_;
+    QCheckBox *humanTime_;
     QComboBox *animation_;
     QCheckBox *sound_;
     QCheckBox *pieceIcons_;
@@ -235,6 +268,7 @@ private:
     QLabel *commentTitle_;
     QLabel *comment_;            // the comment's lines
     QComboBox *color_;
+    QComboBox *time_;
     QComboBox *openingChoice_;                   // shows the opening chosen in its dialog
     std::vector<chess::OpeningLine> openingLines_; // by name
     int openingIndex_ = -1;                       // in openingLines_, -1 for none

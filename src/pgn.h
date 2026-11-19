@@ -26,6 +26,9 @@ struct Game {
     std::string tag(const std::string &name) const;
 };
 
+// The [%clk] command for a clock's time in seconds, cut to the tenth, as in "[%clk 0:02:59.8]".
+std::string clockComment(double seconds);
+
 // The game as PGN text. The Result tag, or "*" without one, also ends the moves.
 std::string writePgn(const Game &game);
 

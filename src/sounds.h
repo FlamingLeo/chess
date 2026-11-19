@@ -12,9 +12,9 @@
 class QAudioDevice;
 class QAudioFormat;
 
-enum class Sound { MoveSelf, MoveOpponent, Capture, Castle, Promote, Check, GameStart, GameEnd, Illegal, Premove };
+enum class Sound { MoveSelf, MoveOpponent, Capture, Castle, Promote, Check, GameStart, GameEnd, Illegal, Premove, TenSeconds };
 
-constexpr int SoundCount = 10;
+constexpr int SoundCount = 11;
 constexpr int SoundRate = 48000;
 constexpr int SoundChannels = 2;
 

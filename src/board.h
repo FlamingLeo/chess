@@ -99,6 +99,10 @@ public:
     // How often the current position occurred before, counting back to the last capture or pawn move.
     int repetitions() const;
     bool insufficientMaterial() const;
+    // Whether `side` has the pieces to checkmate by some series of moves, by lichess's rule for when the other side's
+    // time runs out: not with a lone king, a lone knight against queens or nothing, or bishops of one square color
+    // against no knight or pawn.
+    bool canMate(Color side) const;
     Result result();
     // Standard algebraic notation of a legal move, e.g. "Nbd2", "exd6", "e8=Q+", "O-O".
     std::string san(Move m);
