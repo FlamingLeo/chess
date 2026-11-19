@@ -8,6 +8,7 @@
 #include <map>
 #include <optional>
 
+#include "drawresign.h"
 #include "engine.h"
 #include "maia.h"
 #include "openings.h"
@@ -52,7 +53,8 @@ public:
     void newGame(chess::Color user, const std::string &fen = chess::Board::startFen, const std::vector<chess::Move> &moves = {},
                  const std::string &drill = {});
     const chess::Board &board() const { return board_; }
-    // the bot is searching, or holding its move back for the bot delay
+    // the bot is searching, or holding its move back for the bot delay, or Stockfish is judging the position for
+    // the opponent's turn or the user's draw offer
     bool botThinking() const;
     // Saves the game as PGN, or opens a saved one to replay it. Return "" on success, otherwise what went wrong.
     // A file with several games asks which one.
@@ -120,6 +122,19 @@ private:
     void drillAnswer(bool right);
     void takeBack();
     void resign();
+    // Draw offers and resigning, with the setting on and Stockfish installed: Stockfish's score of the position on
+    // the board, asked for at each of the opponent's turns, beside its move, and when the user offers a draw.
+    bool drawsOn() const;
+    enum class Judging { None, Turn, Offer };
+    void judge(Judging kind);
+    // its score for the side to move, empty if it found none
+    void judged(std::optional<chess::Score> score);
+    // Offers a draw, or accepts the opponent's.
+    void offerDrawClicked();
+    void agreeDraw();
+    // ends the game once the opponent has resigned or a draw is agreed
+    void endByDecision();
+    void clearDrawOffers();
     // The analysis board: the game's moves from its first position, both sides moved by the user, with Stockfish's
     // best lines for the shown position. A move at an earlier position replaces the moves after it.
     void analysisClicked();
@@ -222,7 +237,18 @@ private:
     chess::Move botMove_{};  // found, waiting for the delay to pass
     Maia *maia_;
     QString maiaError_; // why Maia-3 stopped, shown on its turn
-    bool resigned_ = false;
+    std::optional<chess::Color> resigned_; // the side that resigned
+    bool drawAgreed_ = false;
+    // draw offers and resigning: what Stockfish is asked for, its answers carrying the number of the request and
+    // older ones dropped; the opponent's move waiting for the answer; the opponent's turns counted toward a draw offer
+    // or resigning; a draw offered by the opponent with its last move, or by the user since their last move
+    Stockfish *judge_;
+    Judging judging_ = Judging::None;
+    int judgeId_ = 0;
+    std::optional<chess::Move> heldMove_;
+    chess::DrawOrResign drawOrResign_;
+    bool opponentOffer_ = false;
+    bool userOffered_ = false;
     int viewPly_ = -1;     // the position looked back at, in moves from the start; -1 for the latest
     bool replay_ = false;  // an opened saved game: its moves can be looked at, not played on
     QString replayStatus_; // what the status says during a replay
@@ -287,11 +313,13 @@ private:
     QComboBox *maiaElo_; // the user's level first, then the ratings
     QComboBox *delay_;
     QCheckBox *humanTime_;
+    QCheckBox *drawsResign_;
     QComboBox *animation_;
     QCheckBox *sound_;
     QCheckBox *pieceIcons_;
     QPushButton *takeBack_;
     QPushButton *resign_;
+    QPushButton *offerDraw_;
     QPushButton *playOn_;
     QPushButton *flip_;
     QToolButton *back_;

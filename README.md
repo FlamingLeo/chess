@@ -31,7 +31,7 @@ The game looks for `maia3-uci` on the PATH (uv puts it in `~/.local/bin`); witho
 
 ## Stockfish
 
-[Stockfish](https://stockfishchess.org) is the chess engine that reviews games and shows the best lines on the analysis board (see Reviewing and Analysis board below). It is not part of the game. Install it with your package manager (`sudo apt install stockfish`), or put the program from its [download page](https://stockfishchess.org/download/) on the PATH, e.g. in `~/.local/bin`. The game looks for `stockfish` on the PATH; without it, **Review game** is greyed out and the analysis board shows no lines. Stockfish is licensed under the GPL-3.0.
+[Stockfish](https://stockfishchess.org) is the chess engine that reviews games, shows the best lines on the analysis board and judges draw offers and resigning (see Playing, Reviewing and Analysis board below). It is not part of the game. Install it with your package manager (`sudo apt install stockfish`), or put the program from its [download page](https://stockfishchess.org/download/) on the PATH, e.g. in `~/.local/bin`. The game looks for `stockfish` on the PATH; without it, **Review game** and **Draw offers and resigning** are greyed out and the analysis board shows no lines. Stockfish is licensed under the GPL-3.0.
 
 ## Tablebases
 
@@ -54,6 +54,7 @@ If that folder exists (`$XDG_DATA_HOME/syzygy` if that is set), the game gives i
 - To look back, press Left or the ◀ button, or click a move in the list; Right or ▶ goes forward again. The board shows that position and the list marks its move, with the move's sound; going back one move sounds like a plain move. You cannot move while looking back; the game continues when you return to the last move.
 - **Take back** (Ctrl+Z) takes back your last move and the bot's reply.
 - **Resign** ends the game after asking.
+- **Offer draw**, under Take back and Resign while Draw offers and resigning is on, offers the bot or Maia-3 a draw on your turn. It answers at once: it accepts where Stockfish finds the position level or worse for it (0.00 or less), with at most 10 pieces on the board, kings and pawns counted, and declines otherwise. You can offer again after your next move. When the opponent offers a draw, the button says **Accept draw**, and your next move declines the offer.
 - **Play on**, in Resign's place once a game is over, in a replay and in a review, starts a game from the position on the board against the chosen opponent, also from a move tried again in a review. You play the side at the bottom of the board. The moves before it stay in the list, and Take back stops at them.
 - **Flip board** (Ctrl+F) turns the board around.
 - **Save game…** (Ctrl+S) saves the game as a PGN file, the usual format for chess games, which other chess programs and sites can also open. Saved while its review is open, the file also has the review as lichess writes it: after each move a comment with White's evaluation, as in `{ [%eval 0.17] }` or `{ [%eval #-2] }` when Black mates in 2, and the move's mark: `!!` for Brilliant, `!` Great, `?!` Inaccuracy, `?` Mistake or Miss, `??` Blunder. Lichess's analysis board and other programs show them. A game with a clock is saved with its time control and each move's clock time, as in `{ [%clk 0:02:51.3] }`, as lichess and chess.com write them.
@@ -81,11 +82,12 @@ If that folder exists (`$XDG_DATA_HOME/syzygy` if that is set), the game gives i
 - **Human-like thinking time** (for Maia-3, in games with a clock) has Maia-3 take about as long for a move as lichess players of its rating: less in the first moves, more with many moves to choose from or in check, less with little time left or at a higher rating. Each time is drawn at random around the typical one, from a fit on 4,000 lichess games of September 2025 that explains only a third of how real times vary, so it gives the rhythm roughly. It takes at most a quarter of Maia-3's time left, and replaces the bot delay.
 - **Your level**, the first choice there, is your own rating against Maia-3, and Maia-3 plays at it (from 600 to 2600). It starts at 1500 and changes after each game against Maia-3 that counts, in the rating system the puzzles use, with Maia-3's rating as the opponent's. A game counts if you started it with Start or Drill opening, took no move back, and each side made a move after the opening, all of Maia-3's at one rating. It then ends with a line such as "Your level: 1580? (+80)." The question mark means the rating is still provisional, for about the first 10 games.
 - **Bot delay** is the shortest time from your move to the bot's or Maia-3's reply (0.5 s by default). Time spent thinking counts toward it.
+- **Draw offers and resigning** (off by default, needs Stockfish) has the bot and Maia-3 offer draws, answer yours and resign as [lichess-bot](https://github.com/lichess-bot-devs/lichess-bot), the program that runs engines as lichess accounts, does by default. At each of their turns Stockfish scores the position, searching 300,000 positions while they find their move. They resign instead of moving once the score has been −10 or worse, or a mate against them, at three turns in a row. They offer a draw with their move once it has been 0.00 at ten turns in a row and there are at most 10 pieces on the board; after an offer they count ten turns again. Stockfish gives 0.00 in dead draws such as rook against rook and in every draw the tablebases find; a queen down early in a game is about −9, so they play on there. Not during the book moves of a drill. A resigned game is a win and a draw by agreement a draw, also for your level against Maia-3.
 - **Animation** sets how fast moved pieces slide to their squares: Off, Fast (0.1 s), Normal (0.2 s, the default) or Slow (0.4 s). A piece you drag stays where you drop it.
 - **Sound** turns the sounds on or off: your moves, the bot's moves, captures, castling, promotion, check, the start and end of a game, dropping a piece where it cannot go, making a premove, stepping through moves, and your time dropping under 10 s.
 - **Piece icons in moves** shows the move list and the review's lines with piece images instead of letters, e.g. a knight instead of N.
 
-The settings (opponent, bot level, Maia rating, human-like thinking time, bot delay, animation, sound, piece icons, the color to play, the time and the opening) are kept in `~/.config/chess/chess.conf` and restored at the next start; the first game uses the saved color. The puzzle rating, the puzzles played, the puzzle filters, your rating against Maia-3, and the puzzles and drill positions you got wrong with the days they come back are kept there too.
+The settings (opponent, bot level, Maia rating, human-like thinking time, bot delay, draw offers and resigning, animation, sound, piece icons, the color to play, the time and the opening) are kept in `~/.config/chess/chess.conf` and restored at the next start; the first game uses the saved color. The puzzle rating, the puzzles played, the puzzle filters, your rating against Maia-3, and the puzzles and drill positions you got wrong with the days they come back are kept there too.
 
 All rules are supported, including castling, en passant and promotion. Checkmate, stalemate, threefold repetition, the 50-move rule and positions where neither side can mate end the game automatically.
 
@@ -150,7 +152,7 @@ python3 puzzles/select.py lichess_db_puzzle.csv.zst puzzles/puzzles.qz
 - Beside the board, a bar shows the evaluation of the shown position, e.g. +0.4, M3 when the side ahead mates in 3, or Win where the tablebases decide (see Tablebases). The shown move's label sits on its square, and an arrow shows Stockfish's best move unless it was played, or the move played was Best or Book.
 - **Next key move** goes to the next inaccuracy, mistake, miss or blunder.
 - **Retry** sets up the position before the shown move, to find a better one. Stockfish judges your move; **Try again** takes it back for another try.
-- **Close review** goes back to the game. While reviewing, the settings, Take back, Resign and New game (with Ctrl+Z and Ctrl+N) make room for the review. A new game, or opening or pasting one, also ends the review.
+- **Close review** goes back to the game. While reviewing, the settings, Take back, Resign, Offer draw and New game (with Ctrl+Z and Ctrl+N) make room for the review. A new game, or opening or pasting one, also ends the review.
 
 ## Analysis board
 
@@ -173,6 +175,7 @@ python3 puzzles/select.py lichess_db_puzzle.csv.zst puzzles/puzzles.qz
 - `src/maia.*`: running Maia-3 and asking it for moves, and running the review script
 - `maia/review.py`: scoring a game's moves with Maia-3 at each rating, for the estimated ratings and how often each move is played
 - `src/stockfish.*`: running Stockfish, with the tablebases if they are there, and asking it for evaluations, of a game's positions or deeper and deeper of one
+- `src/drawresign.*`: when the opponent offers or accepts a draw or resigns
 - `src/review.*`: win chances, accuracy, game phases, move labels, why a move was good or bad, estimated ratings, move chances by rating and practical chances
 - `src/badges.*`, `src/evalgraph.*`: the label badges and the graphs of a review
 - `src/moveline.*`: drawing moves with piece images, for the move list and the review's lines

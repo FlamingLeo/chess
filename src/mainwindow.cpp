@@ -30,6 +30,7 @@
 #include <QSaveFile>
 #include <QSettings>
 #include <QShortcut>
+#include <QSignalBlocker>
 #include <QStackedWidget>
 #include <QStandardItemModel>
 #include <QStandardPaths>
@@ -657,6 +658,9 @@ MainWindow::MainWindow()
     humanTime_->setToolTip(tr("In a game with a clock, Maia-3 takes about as long for each move as lichess players of its rating, "
                               "at most a quarter of its time left, instead of the bot delay"));
 
+    drawsResign_ = new QCheckBox(tr("Draw offers and resigning"));
+    drawsResign_->setObjectName("drawsResign");
+
     animation_ = new QComboBox;
     animation_->setObjectName("animation");
     for (const auto &a : animationSpeeds)
@@ -679,6 +683,9 @@ MainWindow::MainWindow()
 
     resign_ = new QPushButton(tr("Resign"));
     resign_->setObjectName("resign");
+
+    offerDraw_ = new QPushButton(tr("Offer draw"));
+    offerDraw_->setObjectName("offerDraw");
 
     playOn_ = new QPushButton(tr("Play on"));
     playOn_->setObjectName("playOn");
@@ -941,6 +948,7 @@ MainWindow::MainWindow()
     settings->addRow(QString(), humanTime_);
     settings->setRowVisible(humanTime_, false);
     settings->addRow(tr("Bot delay:"), delay_);
+    settings->addRow(QString(), drawsResign_);
     settings->addRow(tr("Animation:"), animation_);
     settings->addRow(QString(), sound_);
     settings->addRow(QString(), pieceIcons_);
@@ -1141,6 +1149,7 @@ MainWindow::MainWindow()
     side->addLayout(browse);
     side->addWidget(settingsBox_);
     side->addLayout(buttons);
+    side->addWidget(offerDraw_);
     side->addLayout(files);
     side->addWidget(newGameBox);
     side->addWidget(puzzleBox);
@@ -1150,7 +1159,7 @@ MainWindow::MainWindow()
     auto *layout = new QHBoxLayout(this);
     layout->addWidget(view_, 1);
     layout->addWidget(panel);
-    resize(940, 720);
+    resize(1000, 780);
 
     sounds_ = new Sounds(this);
     botDelay_ = new QTimer(this);
@@ -1167,6 +1176,15 @@ MainWindow::MainWindow()
     clockTimer_->setTimerType(Qt::PreciseTimer);
     maia_ = new Maia(this);
     stockfish_ = new Stockfish(Stockfish::defaultCount(), this);
+    judge_ = new Stockfish(1, this);
+    connect(judge_, &Stockfish::evaluated, this, [this](int id, const std::vector<Stockfish::Line> &lines) {
+        if (id == judgeId_ && judging_ != Judging::None)
+            judged(lines.empty() ? std::nullopt : std::optional(lines.front().score));
+    });
+    connect(judge_, &Stockfish::failed, this, [this] {
+        if (judging_ != Judging::None)
+            judged(std::nullopt);
+    });
     maiaReview_ = new MaiaReview(this);
 
     connect(view_, &BoardView::moveChosen, this, &MainWindow::moveChosen);
@@ -1218,6 +1236,7 @@ MainWindow::MainWindow()
     });
     connect(takeBack_, &QPushButton::clicked, this, &MainWindow::takeBack);
     connect(resign_, &QPushButton::clicked, this, &MainWindow::resign);
+    connect(offerDraw_, &QPushButton::clicked, this, &MainWindow::offerDrawClicked);
     connect(playOn_, &QPushButton::clicked, this, &MainWindow::playOn);
     connect(flip_, &QPushButton::clicked, this, [this] { view_->setFlipped(!view_->flipped()); });
     connect(start_, &QPushButton::clicked, this, [this] { startClicked(); });
@@ -1322,11 +1341,28 @@ MainWindow::MainWindow()
         const QStringList fields = entry.split('\t');
         puzzleReviews_[fields[0].toStdString()] = savedReview(fields, 1);
     }
-    const std::pair<QCheckBox *, const char *> switches[] = {{sound_, "sound"}, {pieceIcons_, "pieceIcons"}, {humanTime_, "humanTime"}};
+    const std::pair<QCheckBox *, const char *> switches[] = {
+        {sound_, "sound"}, {pieceIcons_, "pieceIcons"}, {humanTime_, "humanTime"}, {drawsResign_, "drawsAndResigning"}};
     for (auto [box, key] : switches) {
         box->setChecked(saved.value(key, box->isChecked()).toBool());
         connect(box, &QCheckBox::toggled, this, [key](bool on) { QSettings().setValue(key, on); });
     }
+    // draw offers and resigning need Stockfish; without it the setting stays as it was saved
+    if (stockfishInstalled_) {
+        drawsResign_->setToolTip(tr("The bot and Maia-3 offer draws, answer yours and resign as lichess's bots do by default, with Stockfish "
+                                    "judging the position at each of their turns: they resign after three turns in a row at −10 or "
+                                    "worse, and offer a draw after ten in a row at 0.00 with at most %1 pieces on the board")
+                                     .arg(drawPieces));
+    } else {
+        const QSignalBlocker blocker(drawsResign_);
+        drawsResign_->setChecked(false);
+        drawsResign_->setEnabled(false);
+        drawsResign_->setToolTip(tr("Stockfish is not installed: stockfish was not found on the PATH. The README says how to install it."));
+    }
+    connect(drawsResign_, &QCheckBox::toggled, this, [this] {
+        clearDrawOffers();
+        refresh();
+    });
 
     // one width for the panel, the widest its contents want: in play with either opponent's settings, while
     // reviewing, in the puzzles, the analysis board and its editor, and with each text of the buttons that change it
@@ -1338,7 +1374,7 @@ MainWindow::MainWindow()
         for (bool second : {false, true}) {
             for (QWidget *widget : std::array<QWidget *, 4>{reviewBox_, nextKey_, retry_, playOn_})
                 widget->setVisible(mode == std::string("review"));
-            for (QWidget *widget : std::array<QWidget *, 4>{settingsBox_, newGameBox_, takeBack_, resign_})
+            for (QWidget *widget : std::array<QWidget *, 5>{settingsBox_, newGameBox_, takeBack_, resign_, offerDraw_})
                 widget->setVisible(mode == std::string("play"));
             puzzleBox_->setVisible(mode == std::string("puzzles"));
             analysisBox_->setVisible(mode == std::string("analysis"));
@@ -1347,6 +1383,7 @@ MainWindow::MainWindow()
             retry_->setText(second ? tr("Try again") : tr("Retry"));
             puzzlesButton_->setText(second ? tr("Close puzzles") : tr("Puzzles"));
             analysisButton_->setText(second ? tr("Close analysis") : tr("Analysis board"));
+            offerDraw_->setText(second ? tr("Accept draw") : tr("Offer draw"));
             panel->layout()->invalidate();
             width = std::max(width, panel->sizeHint().width());
         }
@@ -1387,7 +1424,9 @@ void MainWindow::newGame(Color user, const std::string &fen, const std::vector<M
     board_ = Board();
     board_.setFen(fen);
     user_ = user;
-    resigned_ = false;
+    resigned_.reset();
+    drawAgreed_ = false;
+    clearDrawOffers();
     replay_ = false;
     viewPly_ = -1;
     firstSide_ = board_.sideToMove();
@@ -1597,7 +1636,9 @@ void MainWindow::showPuzzle(int index)
     baseMs_ = 0;
     flagged_.reset();
     gameRatings_ = {0, 0};
-    resigned_ = false;
+    resigned_.reset();
+    drawAgreed_ = false;
+    clearDrawOffers();
     replay_ = false;
     viewPly_ = -1;
     openingPlies_ = 0;
@@ -1823,7 +1864,7 @@ void MainWindow::refreshPuzzle()
 
 bool MainWindow::botThinking() const
 {
-    return bot_ || botDelay_->isActive() || maia_->busy();
+    return bot_ || botDelay_->isActive() || maia_->busy() || judging_ != Judging::None;
 }
 
 void MainWindow::moveChosen(int from, int to)
@@ -1833,7 +1874,7 @@ void MainWindow::moveChosen(int from, int to)
     if (puzzles_    ? !puzzleTurn()
         : analysis_ ? editing_
         : retrying  ? !retryMove_.isNull()
-                    : botThinking() || resigned_ || !wrongMove_.isNull() || board_.sideToMove() != user_)
+                    : botThinking() || resigned_ || drawAgreed_ || !wrongMove_.isNull() || board_.sideToMove() != user_)
         return;
     Board position = retrying ? positionAt(retryPly_) : analysis_ ? shownBoard() : board_;
     std::vector<Move> matching;
@@ -1887,6 +1928,7 @@ void MainWindow::userMove(Move m)
             drillAnswer(true);
     }
     drillTries_ = 0;
+    opponentOffer_ = userOffered_ = false;
     play(m);
     startBotIfItsTurn();
 }
@@ -2007,6 +2049,8 @@ void MainWindow::startBotIfItsTurn()
         refresh();
         return;
     }
+    if (drawsOn())
+        judge(Judging::Turn);
     if (maiaChosen()) {
         std::string fen;
         QStringList moves;
@@ -2059,6 +2103,11 @@ void MainWindow::botFinished(SearchResult result, int generation)
 // time for a move; with human-like thinking time until that has passed
 void MainWindow::botMoved(Move m)
 {
+    // held until Stockfish has judged the position
+    if (judging_ == Judging::Turn) {
+        heldMove_ = m;
+        return;
+    }
     const qint64 shortest = thinkingMs_ ? *thinkingMs_ : std::min<qint64>(botDelays[delay_->currentIndex()].ms, moveBudgetMs());
     const qint64 wait = shortest - botClock_.elapsed();
     if (wait > 0) {
@@ -2075,6 +2124,9 @@ void MainWindow::stopBot()
     premoveDelay_->stop();
     premove_ = {};
     maia_->cancel();
+    judge_->clear();
+    judging_ = Judging::None;
+    heldMove_.reset();
     if (!bot_)
         return;
     stop_ = true;
@@ -2087,6 +2139,7 @@ void MainWindow::stopBot()
 void MainWindow::takeBack()
 {
     stopBot();
+    clearDrawOffers();
     viewPly_ = -1;
     if (userMoves() == 0) {
         refresh();
@@ -2123,10 +2176,85 @@ void MainWindow::resign()
         return;
     stopBot();
     stopClock();
-    resigned_ = true;
+    resigned_ = user_;
     rateGame();
     sounds_->play(Sound::GameEnd);
     refresh();
+}
+
+bool MainWindow::drawsOn() const
+{
+    return drawsResign_->isChecked();
+}
+
+void MainWindow::judge(Judging kind)
+{
+    std::string fen;
+    QStringList moves;
+    for (Move m : movesFromStart(board_, fen))
+        moves << QString::fromStdString(uciName(m));
+    judging_ = kind;
+    judge_->evaluateLine(++judgeId_, QString::fromStdString(fen), moves);
+}
+
+void MainWindow::judged(std::optional<Score> score)
+{
+    const Judging kind = std::exchange(judging_, Judging::None);
+    const int pieces = pieceCount(board_);
+    // the user's offer, judged with the user to move: taken where the score is level or better for the user
+    if (kind == Judging::Offer) {
+        if (score && acceptsDraw({score->mate, -score->value}, pieces)) {
+            agreeDraw();
+            return;
+        }
+        userOffered_ = score.has_value();
+        refresh();
+        return;
+    }
+    // the opponent's turn: it resigns instead of moving, or offers a draw with its move
+    const DrawOrResign::Verdict verdict = score ? drawOrResign_.turn(*score, pieces) : DrawOrResign::Verdict::Play;
+    if (verdict == DrawOrResign::Verdict::Resign) {
+        resigned_ = board_.sideToMove();
+        endByDecision();
+        return;
+    }
+    opponentOffer_ = verdict == DrawOrResign::Verdict::OfferDraw;
+    if (heldMove_)
+        botMoved(*std::exchange(heldMove_, std::nullopt));
+    refresh();
+}
+
+void MainWindow::offerDrawClicked()
+{
+    if (opponentOffer_) {
+        agreeDraw();
+        return;
+    }
+    userOffered_ = true;
+    judge(Judging::Offer);
+    refresh();
+}
+
+void MainWindow::agreeDraw()
+{
+    drawAgreed_ = true;
+    endByDecision();
+}
+
+void MainWindow::endByDecision()
+{
+    stopBot();
+    stopClock();
+    clearDrawOffers();
+    rateGame();
+    sounds_->play(Sound::GameEnd);
+    refresh();
+}
+
+void MainWindow::clearDrawOffers()
+{
+    opponentOffer_ = userOffered_ = false;
+    drawOrResign_ = {};
 }
 
 void MainWindow::rateGame()
@@ -2166,13 +2294,15 @@ void MainWindow::refreshLevel()
 
 bool MainWindow::gameOver()
 {
-    return replay_ || puzzles_ || analysis_ || resigned_ || flagged_ || board_.result() != Result::Ongoing;
+    return replay_ || puzzles_ || analysis_ || resigned_ || drawAgreed_ || flagged_ || board_.result() != Result::Ongoing;
 }
 
 double MainWindow::userScore()
 {
     if (resigned_)
-        return 0;
+        return *resigned_ == user_ ? 0 : 1;
+    if (drawAgreed_)
+        return 0.5;
     if (flagged_)
         return !board_.canMate(opposite(*flagged_)) ? 0.5 : *flagged_ == user_ ? 0 : 1;
     if (board_.result() == Result::Checkmate)
@@ -2343,6 +2473,16 @@ void MainWindow::refresh()
         text += '\n' + (drillWrong_ == 0   ? tr("Drill done, without a wrong move.")
                          : drillWrong_ == 1 ? tr("Drill done, with 1 wrong move.")
                                             : tr("Drill done, with %1 wrong moves.").arg(drillWrong_));
+    // a draw offered, or the opponent's answer to the user's offer, until the user's next move
+    const QString opponent = maiaChosen() ? QStringLiteral("Maia-3") : tr("The bot");
+    if (!over && !reviewing_ && board_.sideToMove() == user_) {
+        if (judging_ == Judging::Offer)
+            text += '\n' + tr("You offer a draw…");
+        else if (opponentOffer_)
+            text += '\n' + tr("%1 offers a draw.").arg(opponent);
+        else if (userOffered_)
+            text += '\n' + tr("%1 declines the draw.").arg(opponent);
+    }
     if (maiaRatingChange_ && !reviewing_ && !analysis_)
         text += '\n' + tr("Your level: %1 (%2).").arg(ratingText(maiaRating_), signedChange(*maiaRatingChange_));
     if (!reviewing_ && !analysis_ && viewPly_ == 0)
@@ -2367,8 +2507,19 @@ void MainWindow::refresh()
         opening_->setText(tag >= 0 ? puzzleTagNames_[size_t(tag)] : QString());
         opening_->setToolTip(tag >= 0 ? tr("The opening of the game the puzzle comes from") : QString());
     }
-    takeBack_->setEnabled(!replay_ && !puzzles_ && !resigned_ && userMoves() > 0);
+    takeBack_->setEnabled(!replay_ && !puzzles_ && !resigned_ && !drawAgreed_ && userMoves() > 0);
     resign_->setEnabled(!over);
+    const bool offered = opponentOffer_ && board_.sideToMove() == user_;
+    offerDraw_->setText(offered ? tr("Accept draw") : tr("Offer draw"));
+    offerDraw_->setToolTip(offered       ? (maiaChosen() ? tr("Accept Maia-3's draw offer; your next move declines it")
+                                                         : tr("Accept the bot's draw offer; your next move declines it"))
+                           : maiaChosen() ? tr("Offer Maia-3 a draw: it accepts where Stockfish finds the position level or worse for it, with "
+                                               "at most %1 pieces on the board")
+                                                .arg(drawPieces)
+                                          : tr("Offer the bot a draw: it accepts where Stockfish finds the position level or worse for it, with "
+                                               "at most %1 pieces on the board")
+                                                .arg(drawPieces));
+    offerDraw_->setEnabled(userTurn && !drilling() && (offered || !userOffered_));
     playOn_->setEnabled(canPlayOn());
     save_->setEnabled(!replay_ && !puzzles_ && !analysis_);
     review_->setText(reviewing_ ? tr("Close review") : tr("Review game"));
@@ -2506,7 +2657,9 @@ void MainWindow::startAnalysis()
     stopClock();
     analysis_ = true;
     editing_ = false;
-    replay_ = resigned_ = rated_ = false;
+    replay_ = rated_ = drawAgreed_ = false;
+    resigned_.reset();
+    clearDrawOffers();
     flagged_.reset();
     thinkingMs_.reset();
     baseMs_ = incrementMs_ = 0;
@@ -2835,7 +2988,7 @@ QString MainWindow::moveName(int index) const
 QString MainWindow::saveGame(const QString &path)
 {
     std::string result = "*";
-    if (resigned_ || flagged_ || board_.result() != Result::Ongoing) {
+    if (resigned_ || drawAgreed_ || flagged_ || board_.result() != Result::Ongoing) {
         const double score = userScore();
         result = score == 0.5 ? "1/2-1/2" : (score == 1) == (user_ == White) ? "1-0" : "0-1";
     }
@@ -2925,7 +3078,9 @@ QString MainWindow::openText(const std::string &text, const QString &source, con
         sans_.push_back(QString::fromStdString(board_.san(m)));
         board_.makeMove(m);
     }
-    resigned_ = false;
+    resigned_.reset();
+    drawAgreed_ = false;
+    clearDrawOffers();
     replay_ = true;
     viewPly_ = game.moves.empty() ? -1 : 0;
     clocks_ = game.clocks;
@@ -2993,7 +3148,9 @@ QString MainWindow::statusText(Result result) const
         return replayStatus_;
     const QString opponent = maiaChosen() ? QStringLiteral("Maia-3") : tr("The bot");
     if (resigned_)
-        return tr("You resigned. %1 wins.").arg(opponent);
+        return *resigned_ == user_ ? tr("You resigned. %1 wins.").arg(opponent) : tr("%1 resigns. You win.").arg(opponent);
+    if (drawAgreed_)
+        return tr("Draw by agreement.");
     if (flagged_) {
         const QString name = maiaChosen() ? QStringLiteral("Maia-3") : tr("the bot");
         if (*flagged_ == user_)
@@ -3512,14 +3669,17 @@ void MainWindow::refreshReview(const Board &shown)
     // the game's widgets, the review's or the puzzles'; the others hidden before these are shown, as each show lays out
     // the window at once, which grows to fit both
     // shows Play on instead of Resign once the game is over
-    const std::vector<QWidget *> sets[] = {{settingsBox_, newGameBox_, takeBack_, gameOver() ? playOn_ : resign_},
+    std::vector<QWidget *> play = {settingsBox_, newGameBox_, takeBack_, gameOver() ? playOn_ : resign_};
+    if (drawsOn())
+        play.push_back(offerDraw_);
+    const std::vector<QWidget *> sets[] = {play,
                                            {reviewBox_, nextKey_, retry_, playOn_},
                                            {puzzleBox_},
                                            {analysisBox_, playOn_},
                                            {editorBox_}};
     const std::vector<QWidget *> &visible = sets[reviewing_ ? 1 : puzzles_ ? 2 : editing_ ? 4 : analysis_ ? 3 : 0];
-    for (QWidget *widget : std::initializer_list<QWidget *>{settingsBox_, newGameBox_, takeBack_, resign_, playOn_, reviewBox_, nextKey_, retry_,
-                                                            puzzleBox_, analysisBox_, editorBox_})
+    for (QWidget *widget : std::initializer_list<QWidget *>{settingsBox_, newGameBox_, takeBack_, resign_, offerDraw_, playOn_, reviewBox_, nextKey_,
+                                                            retry_, puzzleBox_, analysisBox_, editorBox_})
         if (std::find(visible.begin(), visible.end(), widget) == visible.end())
             widget->setVisible(false);
     for (QWidget *widget : visible)

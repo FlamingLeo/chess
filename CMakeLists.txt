@@ -23,6 +23,7 @@ add_executable(chess
     src/maia.cpp src/maia.h
     src/stockfish.cpp src/stockfish.h
     src/review.cpp src/review.h
+    src/drawresign.cpp src/drawresign.h
     src/badges.cpp src/badges.h
     src/evalgraph.cpp src/evalgraph.h
     src/pieces.cpp src/pieces.h
