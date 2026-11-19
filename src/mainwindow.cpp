@@ -187,22 +187,27 @@ QString translated(const char *text)
     return QCoreApplication::translate("MainWindow", text);
 }
 
-// A score from White's side: "+0.4", "−3.1", "M3" when White mates in 3, "−M2" when Black mates in 2, the
-// result when the side to move is checkmated. `side` is the side the score is for.
+// A score from White's side: "+0.4", "−3.1", "M3" when White mates in 3, "−M2" when Black mates in 2, "White wins"
+// or "Black wins" where the tablebases decide, the result when the side to move is checkmated. `side` is the side
+// the score is for.
 QString scoreText(Score score, Color side)
 {
     if (score.mate && score.value == 0)
         return side == White ? QStringLiteral("0-1") : QStringLiteral("1-0");
     const int value = side == White ? score.value : -score.value;
+    if (tablebaseScore(score))
+        return value > 0 ? translated(QT_TRANSLATE_NOOP("MainWindow", "White wins")) : translated(QT_TRANSLATE_NOOP("MainWindow", "Black wins"));
     if (score.mate)
         return value > 0 ? QStringLiteral("M%1").arg(value) : QStringLiteral("\u2212M%1").arg(-value);
     const QString number = QString::number(std::abs(value) / 100.0, 'f', 1);
     return number == "0.0" ? number : (value > 0 ? '+' : QChar(0x2212)) + number;
 }
 
-// the same for the evaluation bar, without the sign, as the bar shows who is ahead
+// the same for the evaluation bar, without the sign, as the bar shows who is ahead; "Win" where the tablebases decide
 QString barText(Score score, Color side)
 {
+    if (tablebaseScore(score))
+        return translated(QT_TRANSLATE_NOOP("MainWindow", "Win"));
     if (score.mate)
         return score.value == 0 ? scoreText(score, side) : QStringLiteral("M%1").arg(std::abs(score.value));
     const double pawns = std::abs(score.value) / 100.0;
@@ -2609,9 +2614,9 @@ void MainWindow::refreshAnalysis(Board shown)
         view_->setHint(-1, -1);
         return;
     }
-    // White's chances, all or nothing with a mate
+    // White's chances, all or nothing with a mate or where the tablebases decide
     const EngineLine &best = analysisLines_.front();
-    const double win = best.score.mate ? (best.score.value > 0 ? 100.0 : 0.0) : winPercent(best.score);
+    const double win = best.score.mate || tablebaseScore(best.score) ? (best.score.value > 0 ? 100.0 : 0.0) : winPercent(best.score);
     view_->setEvaluation(side == White ? win : 100 - win, barText(best.score, side));
     view_->setHint(best.moves.front().from, best.moves.front().to);
 }
@@ -3467,10 +3472,11 @@ void MainWindow::refreshReview(const Board &shown)
         return;
     }
 
-    // White's chances as shown, all or nothing with a mate
+    // White's chances as shown, all or nothing with a mate or where the tablebases decide
     const auto shownWin = [this](int i) -> std::optional<double> {
         const std::optional<double> win = whiteWin(i);
-        return win && evals_[i]->front().score.mate ? std::optional(*win > 50 ? 100.0 : 0.0) : win;
+        const Score score = win ? evals_[i]->front().score : Score{};
+        return win && (score.mate || tablebaseScore(score)) ? std::optional(*win > 50 ? 100.0 : 0.0) : win;
     };
     const int ply = retryPly_ >= 0 ? retryPly_ : shownPly();
     std::vector<std::optional<double>> wins, practical;

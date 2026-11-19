@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstdlib>
 #include <optional>
 #include <string>
 #include <utility>
@@ -16,6 +17,10 @@ struct Score {
     bool mate = false;
     int value = 0;
 };
+
+// Whether a score is Stockfish's for a position the endgame tablebases decide as won or lost: 20000 centipawns less
+// the half-moves to the position they decide, for the side that wins. Their draws are 0.
+inline bool tablebaseScore(Score score) { return std::abs(score.value) > 19000; }
 
 // A move an engine considers in a position: its score for the side to move and the moves it expects, this one
 // first.

@@ -33,6 +33,16 @@ The game looks for `maia3-uci` on the PATH (uv puts it in `~/.local/bin`); witho
 
 [Stockfish](https://stockfishchess.org) is the chess engine that reviews games and shows the best lines on the analysis board (see Reviewing and Analysis board below). It is not part of the game. Install it with your package manager (`sudo apt install stockfish`), or put the program from its [download page](https://stockfishchess.org/download/) on the PATH, e.g. in `~/.local/bin`. The game looks for `stockfish` on the PATH; without it, **Review game** is greyed out and the analysis board shows no lines. Stockfish is licensed under the GPL-3.0.
 
+## Tablebases
+
+The Syzygy endgame tablebases hold the result with best play (win, draw or loss) of every position with up to 5 pieces, kings included. They are not part of the game. With them, Stockfish gets these endgames right for certain in the review, on the analysis board and in the threat search. Without them it misjudges some: king, bishop and knight against king, a win, comes out at about +2, and king and rook against king and bishop, mostly a draw, at +0.4. A move that throws away such a win is then labelled a mistake instead of a blunder. Download the 290 files (939 MiB) from lichess's mirror into `~/.local/share/syzygy`, with the list of [syzygy-tables.info](https://syzygy-tables.info) (`-c` resumes a download that was cut off):
+
+```
+curl -s 'https://syzygy-tables.info/download.txt?source=lichess&max-pieces=5' | wget -c -P ~/.local/share/syzygy -i -
+```
+
+If that folder exists (`$XDG_DATA_HOME/syzygy` if that is set), the game gives it to each Stockfish program it starts. A position the tablebases decide shows as "White wins" or "Black wins" instead of Stockfish's +200.0, and the bar beside the board shows "Win"; their draws show as 0.0.
+
 ## Playing
 
 - Move a piece by clicking it and then its target square, or by dragging it. Dots show where it can go, rings show captures. Any of your pieces can be picked up, also one that cannot move.
@@ -136,7 +146,7 @@ python3 puzzles/select.py lichess_db_puzzle.csv.zst puzzles/puzzles.qz
   - For an inaccuracy or worse, the material it loses or misses, by playing out the move's line and the best line (4 half-moves, on while they capture, then the captures after them): "This hangs the knight on c3.", "This allows Nc2+, which wins the exchange.", "Bxa8 would have won the rook on a8.", "gxf3 would have taken back the bishop." Pieces traded evenly are left out, and nothing is said where it is not clear-cut: when the best line loses the same, when a line's captures run into a mate, when a missed win starts with a quiet move, or when a single pawn is lost to one.
   - For a good move that takes nothing, what it threatens: Stockfish searches the position after it with the mover to move again (at 300,000 positions), and "This threatens Qxf7#." or "This threatens Rxd5, winning the knight on d5." follows if that wins a mate or at least 2 in material, by a line that takes something and does not start with a capture that was possible before the move. These searches run after the review's evaluations, so the threats appear a moment later; without Maia-3 they add about 0.3 s to the Opera game's review.
 - The rating for how often a move is played is the player's rating in the game file if it has one, else the estimated rating, else 1500. Maia-3 gives it with both players at that rating, so "Maia-3 at 1500: played 15%, best 2%" means 15% of players rated 1500 would play the move played, and 2% the best move: the best move is hard to find at that level. The line appears once Maia-3 has scored the game, with the estimated ratings.
-- Beside the board, a bar shows the evaluation of the shown position, e.g. +0.4, or M3 when the side ahead mates in 3. The shown move's label sits on its square, and an arrow shows Stockfish's best move unless it was played, or the move played was Best or Book.
+- Beside the board, a bar shows the evaluation of the shown position, e.g. +0.4, M3 when the side ahead mates in 3, or Win where the tablebases decide (see Tablebases). The shown move's label sits on its square, and an arrow shows Stockfish's best move unless it was played, or the move played was Best or Book.
 - **Next key move** goes to the next inaccuracy, mistake, miss or blunder.
 - **Retry** sets up the position before the shown move, to find a better one. Stockfish judges your move; **Try again** takes it back for another try.
 - **Close review** goes back to the game. While reviewing, the settings, Take back, Resign and New game (with Ctrl+Z and Ctrl+N) make room for the review. A new game, or opening or pasting one, also ends the review.
@@ -161,7 +171,7 @@ python3 puzzles/select.py lichess_db_puzzle.csv.zst puzzles/puzzles.qz
 - `src/engine.*`: the bot (alpha-beta search with a transposition table) and its levels
 - `src/maia.*`: running Maia-3 and asking it for moves, and running the review script
 - `maia/review.py`: scoring a game's moves with Maia-3 at each rating, for the estimated ratings and how often each move is played
-- `src/stockfish.*`: running Stockfish and asking it for evaluations, of a game's positions or deeper and deeper of one
+- `src/stockfish.*`: running Stockfish, with the tablebases if they are there, and asking it for evaluations, of a game's positions or deeper and deeper of one
 - `src/review.*`: win chances, accuracy, game phases, move labels, why a move was good or bad, estimated ratings, move chances by rating and practical chances
 - `src/badges.*`, `src/evalgraph.*`: the label badges and the graphs of a review
 - `src/moveline.*`: drawing moves with piece images, for the move list and the review's lines

@@ -35,6 +35,9 @@ public:
     static QString program();
     // half the processor's threads, so the game stays responsive
     static int defaultCount();
+    // the folder of Syzygy endgame tablebases each program is given, ~/.local/share/syzygy, or "" if it does not
+    // exist
+    static QString tablebases();
 
     // runs up to `count` programs of `threads` threads each
     explicit Stockfish(int count, QObject *parent = nullptr, int threads = 1);

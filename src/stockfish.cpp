@@ -1,5 +1,6 @@
 #include "stockfish.h"
 
+#include <QFileInfo>
 #include <QProcess>
 #include <QStandardPaths>
 #include <QThread>
@@ -15,6 +16,12 @@ QString Stockfish::program()
 int Stockfish::defaultCount()
 {
     return std::max(1, QThread::idealThreadCount() / 2);
+}
+
+QString Stockfish::tablebases()
+{
+    const QString folder = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/syzygy";
+    return QFileInfo(folder).isDir() ? folder : QString();
 }
 
 Stockfish::Stockfish(int count, QObject *parent, int threads)
@@ -69,6 +76,8 @@ Stockfish::Engine *Stockfish::start()
     send(*engine, QString("setoption name Threads value %1").arg(threads_));
     send(*engine, QString("setoption name Hash value %1").arg(64 * threads_));
     send(*engine, QString("setoption name MultiPV value %1").arg(multiPv));
+    if (const QString folder = tablebases(); !folder.isEmpty())
+        send(*engine, "setoption name SyzygyPath value " + folder);
     send(*engine, "isready");
     return engine;
 }
