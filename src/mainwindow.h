@@ -337,6 +337,14 @@ private:
     QGroupBox *analysisBox_;
     QLabel *analysisInfo_;
     std::array<QLabel *, 3> analysisLineLabels_;
+    // with Show threat, Stockfish's line where the side that just moved is to move again, from a program of its own
+    // (one thread), asked for each position shown as the lines are; unknown until it comes
+    QCheckBox *showThreat_;
+    QLabel *analysisThreatLine_;
+    Stockfish *analysisThreatEngine_ = nullptr;
+    int analysisThreatId_ = 0;
+    QString analysisThreatRequest_;
+    std::optional<chess::Evaluation> analysisThreat_;
     QPushButton *editPosition_;
     QGroupBox *editorBox_;
     QButtonGroup *editPieces_; // by piece

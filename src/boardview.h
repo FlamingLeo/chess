@@ -16,8 +16,8 @@ class QTimer;
 // The right mouse button marks a square (click) or draws an arrow (drag); a left click clears them.
 // Changes of position slide the pieces that moved and fade out the ones that left the board.
 // A row above and below the board shows what the side there has taken and its lead in material. For a review it
-// can show an engine's move as an arrow, a move's label as a badge, and an evaluation bar beside the board. For a
-// position being edited, it tells which square was clicked instead.
+// can show an engine's move as an arrow, a move's label as a badge, and an evaluation bar beside the board, and for
+// the analysis board a threat as a red arrow. For a position being edited, it tells which square was clicked instead.
 class BoardView : public QWidget {
     Q_OBJECT
 
@@ -67,6 +67,9 @@ public:
     // a move, as an arrow in a colour of its own, or a square, as a ring in that colour when `to` is `from`; -1 for none
     void setHint(int from, int to);
     std::pair<int, int> hint() const { return hint_; }
+    // a threat: the move the side not to move would make, as a red arrow; -1 for none
+    void setThreat(int from, int to);
+    std::pair<int, int> threat() const { return threat_; }
     // a label's badge at the top right corner of a square; -1 for none
     void setBadge(int square, chess::Label label = chess::Label::Best);
     int badgeSquare() const { return badgeSquare_; }
@@ -142,6 +145,7 @@ private:
     std::vector<std::pair<int, int>> arrows_;
     int markFrom_ = -1; // square where a right-button drag started
     std::pair<int, int> hint_{-1, -1};
+    std::pair<int, int> threat_{-1, -1};
     int badgeSquare_ = -1;
     chess::Label badgeLabel_ = chess::Label::Best;
     bool barShown_ = false;

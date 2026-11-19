@@ -612,6 +612,8 @@ void Board::makeNullMove()
     }
     // positions before a null move do not count as repetitions
     halfmove_ = 0;
+    if (side_ == Black)
+        ++fullmove_;
     side_ = opposite(side_);
     key_ ^= tables.side;
 }
@@ -621,6 +623,8 @@ void Board::unmakeNullMove()
     const Undo u = history_.back();
     history_.pop_back();
     side_ = opposite(side_);
+    if (side_ == Black)
+        --fullmove_;
     ep_ = u.ep;
     halfmove_ = u.halfmove;
     key_ = u.key;

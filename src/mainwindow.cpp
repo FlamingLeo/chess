@@ -983,6 +983,20 @@ MainWindow::MainWindow()
         analysisLineLabels_[size_t(k)] = line;
         analysisLayout->addWidget(line);
     }
+    // the threat's line beside its box, while it is ticked
+    showThreat_ = new QCheckBox(tr("Show threat"));
+    showThreat_->setObjectName("showThreat");
+    showThreat_->setToolTip(tr("Show what the side that just moved would play if it could move again: Stockfish's line from there, its first "
+                               "move as a red arrow"));
+    showThreat_->setEnabled(stockfishInstalled_);
+    analysisThreatLine_ = new QLabel;
+    analysisThreatLine_->setObjectName("analysisThreat");
+    analysisThreatLine_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    auto *threatRow = new QHBoxLayout;
+    threatRow->addWidget(showThreat_);
+    threatRow->addWidget(analysisThreatLine_, 1);
+    analysisLayout->addLayout(threatRow);
+    connect(showThreat_, &QCheckBox::toggled, this, &MainWindow::refresh);
     editPosition_ = new QPushButton(tr("Edit position"));
     editPosition_->setObjectName("editPosition");
     editPosition_->setToolTip(tr("Set up a position to analyse: the pieces, the side to move and castling"));
@@ -2419,6 +2433,8 @@ void MainWindow::startAnalysis()
     analysisRequest_.clear();
     analysisLines_.clear();
     analysisError_.clear();
+    analysisThreatRequest_.clear();
+    analysisThreat_.reset();
     if (!analysisEngine_ && stockfishInstalled_) {
         analysisEngine_ = new Stockfish(1, this, Stockfish::defaultCount());
         connect(analysisEngine_, &Stockfish::evaluated, this, [this](int id, const std::vector<Stockfish::Line> &lines) {
@@ -2434,6 +2450,20 @@ void MainWindow::startAnalysis()
             if (analysis_ && !editing_)
                 refreshAnalysis(shownBoard());
         });
+        analysisThreatEngine_ = new Stockfish(1, this);
+        connect(analysisThreatEngine_, &Stockfish::evaluated, this, [this](int id, const std::vector<Stockfish::Line> &lines) {
+            if (!analysis_ || editing_ || id != analysisThreatId_)
+                return;
+            Board passed = shownBoard();
+            passed.makeNullMove();
+            analysisThreat_ = toEvaluation(passed, lines);
+            refreshAnalysis(shownBoard());
+        });
+        connect(analysisThreatEngine_, &Stockfish::failed, this, [this](const QString &message) {
+            analysisError_ = message;
+            if (analysis_ && !editing_)
+                refreshAnalysis(shownBoard());
+        });
     }
     refresh();
 }
@@ -2442,7 +2472,12 @@ void MainWindow::stopAnalysis()
 {
     if (analysisEngine_)
         analysisEngine_->clear();
+    if (analysisThreatEngine_)
+        analysisThreatEngine_->clear();
     ++analysisId_;
+    ++analysisThreatId_;
+    analysisThreatRequest_.clear();
+    analysisThreat_.reset();
     analysis_ = editing_ = false;
     view_->setEditing(false);
     analysisRequest_.clear();
@@ -2466,7 +2501,8 @@ void MainWindow::analysisMove(Move m)
 }
 
 // Stockfish's lines for the shown position, asked for when it changes: the best ones as many as fit, the depth
-// reached, the evaluation on the bar and the best move as an arrow
+// reached, the evaluation on the bar and the best move as an arrow; with Show threat also the threat's line and
+// its first move as a red arrow
 void MainWindow::refreshAnalysis(Board shown)
 {
     const bool over = shown.result() != Result::Ongoing;
@@ -2492,6 +2528,17 @@ void MainWindow::refreshAnalysis(Board shown)
                            : over                      ? QString()
                            : analysisLines_.empty()    ? tr("Stockfish is thinking…")
                                                        : tr("Stockfish, depth %1").arg(analysisDepth_));
+    // as many moves of a line as fit in `room` pixels of a label, at least one
+    const auto fitted = [](const QLabel *label, const Board &board, const std::vector<Move> &moves, int room) {
+        QString text = lineText(board, moves, 1);
+        for (int count = 2; count <= int(moves.size()); ++count) {
+            const QString longer = lineText(board, moves, count);
+            if (label->fontMetrics().horizontalAdvance(longer) > room)
+                break;
+            text = longer;
+        }
+        return text;
+    };
     const Color side = shown.sideToMove();
     QFont bold = analysisLineLabels_[0]->font();
     bold.setBold(true);
@@ -2501,19 +2548,39 @@ void MainWindow::refreshAnalysis(Board shown)
             label->clear();
             continue;
         }
-        // as many moves as fit in the label
         const EngineLine &line = analysisLines_[k];
         const QString score = scoreText(line.score, side);
         const int room = label->contentsRect().width() - QFontMetrics(bold).horizontalAdvance(score + ' ');
-        QString moves = lineText(shown, line.moves, 1);
-        for (int count = 2; count <= int(line.moves.size()); ++count) {
-            const QString longer = lineText(shown, line.moves, count);
-            if (label->fontMetrics().horizontalAdvance(longer) > room)
-                break;
-            moves = longer;
-        }
-        label->setText(QStringLiteral("<b>%1</b> %2").arg(score, moves));
+        label->setText(QStringLiteral("<b>%1</b> %2").arg(score, fitted(label, shown, line.moves, room)));
     }
+
+    // the threat: what the side that just moved would play if it could move again, from a search of the position
+    // with that side to move, asked for when it changes; none while in check
+    const bool threatAsked = showThreat_->isChecked() && !over;
+    std::optional<Board> passed;
+    if (threatAsked && !shown.inCheck()) {
+        passed = shown;
+        passed->makeNullMove();
+    }
+    if (const QString threatRequest = passed ? request : QString(); threatRequest != analysisThreatRequest_) {
+        analysisThreatRequest_ = threatRequest;
+        analysisThreat_.reset();
+        ++analysisThreatId_;
+        if (analysisThreatEngine_) {
+            analysisThreatEngine_->clear();
+            if (passed)
+                analysisThreatEngine_->evaluateLine(analysisThreatId_, QString::fromStdString(passed->fen()), {});
+        }
+    }
+    const bool threatShown = passed && analysisThreat_ && !analysisThreat_->empty() && !analysisThreat_->front().moves.empty();
+    analysisThreatLine_->setText(threatShown ? fitted(analysisThreatLine_, *passed, analysisThreat_->front().moves, analysisThreatLine_->contentsRect().width())
+                                 : threatAsked && shown.inCheck() ? tr("none in check")
+                                                                  : QString());
+    if (threatShown)
+        view_->setThreat(analysisThreat_->front().moves.front().from, analysisThreat_->front().moves.front().to);
+    else
+        view_->setThreat(-1, -1);
+
     if (analysisLines_.empty()) {
         view_->setEvaluation(std::nullopt, QString());
         view_->setHint(-1, -1);
@@ -2545,9 +2612,14 @@ void MainWindow::editClicked()
 {
     if (analysisEngine_)
         analysisEngine_->clear();
+    if (analysisThreatEngine_)
+        analysisThreatEngine_->clear();
     analysisRequest_.clear();
     analysisLines_.clear();
     ++analysisId_;
+    analysisThreatRequest_.clear();
+    analysisThreat_.reset();
+    ++analysisThreatId_;
     editing_ = true;
     setEditPosition(shownBoard());
     view_->setEditing(true);
@@ -3323,6 +3395,7 @@ void MainWindow::refreshReview(const Board &shown)
         widget->setVisible(true);
     view_->setEvaluationBar(reviewing_ || (analysis_ && !editing_ && stockfishInstalled_));
     view_->setHint(-1, -1);
+    view_->setThreat(-1, -1);
     view_->setBadge(-1);
     if (!reviewing_)
         return;

@@ -27,6 +27,7 @@ const QColor premoveColor(20, 30, 85, 128);
 const QColor premoveTargetColor(20, 30, 85, 80);
 const QColor markColor(21, 120, 27, 170);
 const QColor hintColor(40, 110, 200, 170);
+const QColor threatColor(200, 40, 40, 170);
 const QColor barWhite(235, 235, 235);
 const QColor barBlack(64, 64, 64);
 const QColor lowTimeColor(200, 40, 40);
@@ -138,6 +139,12 @@ void BoardView::setPremove(int from, int to)
 void BoardView::setHint(int from, int to)
 {
     hint_ = {from, to};
+    update();
+}
+
+void BoardView::setThreat(int from, int to)
+{
+    threat_ = {from, to};
     update();
 }
 
@@ -424,6 +431,8 @@ void BoardView::paintEvent(QPaintEvent *)
     }
     if (hint_.first >= 0 && hint_.second >= 0)
         drawMark(p, hint_.first, hint_.second, hintColor);
+    if (threat_.first >= 0 && threat_.second >= 0)
+        drawMark(p, threat_.first, threat_.second, threatColor);
     for (int sq : circles_)
         drawMark(p, sq, sq, markColor);
     for (auto [from, to] : arrows_)

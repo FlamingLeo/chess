@@ -91,6 +91,7 @@ public:
     // Makes a pseudo-legal move. Returns false and leaves the board unchanged if it would leave the own king in check.
     bool makeMove(Move m);
     void unmakeMove();
+    // A pass: the other side is to move, without an en passant square, the move number counted on as after a move.
     void makeNullMove();
     void unmakeNullMove();
 
