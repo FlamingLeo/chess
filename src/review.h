@@ -94,17 +94,18 @@ struct Sacrifice {
 Sacrifice sacrificedMaterial(Board board, Move move);
 
 // Why a move was good or bad, as far as the board and Stockfish's lines show it for sure; one reason at most, none
-// for a book move. Mates come first, from Stockfish's scores. Then, for a move labelled Inaccuracy or worse, the
-// material it loses or misses, by each line's material after its first reasonPlies half-moves from the position
-// before the move and on while it captures, the captures after those played out (a line whose captures run into a
-// mate says nothing), with the pieces each side takes along it, less those that trade evenly (of the same value, on
-// the same square first). The move counts if it leaves at least a pawn less than the best line. Its reason is what
-// the opponent's reply wins, if the best line loses a pawn at most and the reply's line wins at least as much as the
-// best line from the position before the move, a single pawn only where the reply is a capture or a check; otherwise
-// what the best line wins, if at least as much, where its first move is a capture or a check and the played line
-// takes none of its pieces (none of the same type, no pawn on the same square). For a good move (Good or better) that
-// takes nothing, what it threatens: a mate, or at least threatGain in material, that the mover would win with another
-// move, by a line that takes something and does not start with a capture the mover could make before the move.
+// for a book move. Mates come first, from Stockfish's scores, a mate allowed or missed only for a move labelled
+// Inaccuracy or worse. Then, for such a move, the material it loses or misses, by each line's material after its
+// first reasonPlies half-moves from the position before the move and on while it captures, the captures after
+// those played out (a line whose captures run into a mate says nothing), with the pieces each side takes along it,
+// less those that trade evenly (of the same value, on the same square first). The move counts if it leaves at
+// least a pawn less than the best line. Its reason is what the opponent's reply wins, if the best line loses a
+// pawn at most and the reply's line wins at least as much as the best line from the position before the move, a
+// single pawn only where the reply is a capture or a check; otherwise what the best line wins, if at least as
+// much, where its first move is a capture or a check and the played line takes none of its pieces (none of the
+// same type, no pawn on the same square). For a good move (Good or better) that takes nothing, what it threatens:
+// a mate, or at least threatGain in material, that the mover would win with another move, by a line that takes
+// something and does not start with a capture the mover could make before the move.
 inline constexpr int reasonPlies = 4;
 inline constexpr int threatGain = 2;
 struct Reason {

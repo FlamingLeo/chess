@@ -425,14 +425,14 @@ Reason explainMove(const Board &board, Move move, Label label, const Evaluation 
     const bool mates = reply.score.mate && reply.score.value <= 0;
 
     // mates
+    const bool good = label <= Label::Good;
     if (reply.score.mate && reply.score.value > 0) {
-        if (mated || reply.moves.empty())
+        if (good || mated || reply.moves.empty())
             return {};
         return {Kind::AllowsMate, reply.score.value, played.san(reply.moves[0])};
     }
-    if (best.score.mate && best.score.value > 0 && !mates && !best.moves.empty())
+    if (!good && best.score.mate && best.score.value > 0 && !mates && !best.moves.empty())
         return {Kind::MissesMate, best.score.value, start.san(best.moves[0])};
-    const bool good = label <= Label::Good;
     if (mates) {
         if (good && reply.score.value < 0)
             return {Kind::ForcesMate, -reply.score.value};
