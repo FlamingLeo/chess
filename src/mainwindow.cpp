@@ -834,8 +834,9 @@ MainWindow::MainWindow()
     start_->setToolTip(tr("Start a new game (%1)").arg(start_->shortcut().toString(QKeySequence::NativeText)));
     drill_ = new QPushButton(tr("Drill opening"));
     drill_->setObjectName("drill");
-    drill_->setToolTip(tr("Start from the usual position and find your side's moves of the opening; the opponent plays its side's. "
-                          "A wrong move is taken back. After the opening, the game goes on."));
+    drill_->setToolTip(tr("Start from the usual position and find your side's moves of the opening and its variations; the opponent "
+                          "plays one of its side's at random, toward positions you got wrong before while it can. A wrong move is "
+                          "taken back. Where the opening's lines end, the game goes on."));
 
     // the puzzles: the rating, the theme and opening to pick puzzles by, what the puzzle was once it is over, and
     // buttons for the solution and the next puzzle
@@ -1171,7 +1172,7 @@ MainWindow::~MainWindow()
     stopBot();
 }
 
-void MainWindow::newGame(Color user, const std::string &fen, const std::vector<Move> &moves, bool drill)
+void MainWindow::newGame(Color user, const std::string &fen, const std::vector<Move> &moves, const std::string &drill)
 {
     stopPuzzles();
     stopBot();
@@ -1200,15 +1201,18 @@ void MainWindow::newGame(Color user, const std::string &fen, const std::vector<M
     firstSide_ = board_.sideToMove();
     firstMoveNumber_ = board_.fullmoveNumber();
     sans_.clear();
-    drillLine_ = drill ? moves : std::vector<Move>{};
+    drillName_ = drill;
+    drillTree_.reset();
+    if (!drill.empty())
+        drillTree_.emplace(openingBook().linesUnder(drill));
     drillWrong_ = drillTries_ = 0;
-    for (Move m : drillLine_.empty() ? moves : std::vector<Move>{}) {
+    for (Move m : drill.empty() ? moves : std::vector<Move>{}) {
         sans_.push_back(QString::fromStdString(board_.san(m)));
         board_.makeMove(m);
         if (baseMs_ > 0)
             clocks_.push_back(control.base);
     }
-    openingPlies_ = int(moves.size());
+    openingPlies_ = drill.empty() ? int(moves.size()) : 0;
     engine_.clear();
     seed_ = QRandomGenerator::global()->generate64();
     view_->setFlipped(user == Black);
@@ -1225,7 +1229,9 @@ void MainWindow::startClicked(bool drill)
     Color user = color_->currentIndex() == 1 ? Black : White;
     if (color_->currentIndex() == 2)
         user = QRandomGenerator::global()->bounded(2) ? Black : White;
-    newGame(user, Board::startFen, openingIndex_ >= 0 ? openingLines_[openingIndex_].moves : std::vector<Move>{}, drill && openingIndex_ >= 0);
+    const bool chosen = openingIndex_ >= 0;
+    newGame(user, Board::startFen, chosen ? openingLines_[openingIndex_].moves : std::vector<Move>{},
+            drill && chosen ? openingLines_[openingIndex_].opening.name : std::string());
     rated_ = true;
 }
 
@@ -1395,7 +1401,7 @@ void MainWindow::showPuzzle(int index)
     replay_ = false;
     viewPly_ = -1;
     openingPlies_ = 0;
-    drillLine_.clear();
+    drillTree_.reset();
     rated_ = false;
     sans_.clear();
     board_ = Board();
@@ -1637,15 +1643,21 @@ void MainWindow::moveChosen(int from, int to)
         userMove(move);
 }
 
-// The user's move in a game, and the opponent's reply. In a drill, a move that is not the book move is shown
-// and taken back.
+// The user's move in a game, and the opponent's reply. In a drill, a move that is not a book move is shown and
+// taken back, and its position kept as missed; a book move at the first try clears it.
 void MainWindow::userMove(Move m)
 {
-    if (drilling() && m != drillLine_[size_t(board_.plies())]) {
-        ++drillWrong_;
-        drillTries_ = std::min(drillTries_ + 1, 2);
-        showWrongMove(m);
-        return;
+    if (drilling()) {
+        const std::vector<Move> book = drillTree_->moves(board_);
+        if (std::find(book.begin(), book.end(), m) == book.end()) {
+            ++drillWrong_;
+            drillTries_ = std::min(drillTries_ + 1, 2);
+            setMissed(true);
+            showWrongMove(m);
+            return;
+        }
+        if (drillTries_ == 0)
+            setMissed(false);
     }
     drillTries_ = 0;
     play(m);
@@ -1702,7 +1714,10 @@ void MainWindow::play(Move m)
     }
     sans_.push_back(QString::fromStdString(board_.san(m)));
     const bool byUser = mover == user_;
+    const bool book = drilling();
     board_.makeMove(m);
+    if (book)
+        openingPlies_ = board_.plies();
     if (timed)
         timeLeft_[mover] += incrementMs_;
     if (baseMs_ > 0)
@@ -1746,10 +1761,21 @@ void MainWindow::startBotIfItsTurn()
     botClock_.start();
     maiaError_.clear();
     thinkingMs_.reset();
-    // in a drill, the book move after the bot delay
+    // in a drill, one of the book moves after the bot delay, at random, of those toward a missed position if any are
     if (drilling()) {
         askedElo_ = -1;
-        botMoved(drillLine_[size_t(board_.plies())]);
+        const std::vector<Move> book = drillTree_->moves(board_);
+        const std::set<std::string> missed = missedPositions();
+        std::vector<Move> toward;
+        Board after = board_;
+        for (Move m : book) {
+            after.makeMove(m);
+            if (drillTree_->leadsTo(after, missed))
+                toward.push_back(m);
+            after.unmakeMove();
+        }
+        const std::vector<Move> &choices = toward.empty() ? book : toward;
+        botMoved(choices[size_t(QRandomGenerator::global()->bounded(int(choices.size())))]);
         refresh();
         return;
     }
@@ -2011,6 +2037,36 @@ qint64 MainWindow::moveBudgetMs() const
     return clockSide_ && *clockSide_ != user_ ? searchBudgetMs(timeLeft_[*clockSide_], incrementMs_) : std::numeric_limits<qint64>::max();
 }
 
+bool MainWindow::drilling() const
+{
+    return drillTree_ && board_.plies() == openingPlies_ && !drillTree_->moves(board_).empty();
+}
+
+std::set<std::string> MainWindow::missedPositions() const
+{
+    std::set<std::string> out;
+    const QString prefix = QString::fromStdString(drillName_) + '\t';
+    for (const QString &entry : QSettings().value("drillMissed").toStringList())
+        if (entry.startsWith(prefix))
+            out.insert(entry.mid(prefix.size()).toStdString());
+    return out;
+}
+
+// keeps the position on the board as missed in the drilled opening, or no longer
+void MainWindow::setMissed(bool missed)
+{
+    const QString entry = QString::fromStdString(drillName_ + '\t' + positionKey(board_));
+    QSettings settings;
+    QStringList entries = settings.value("drillMissed").toStringList();
+    entries.removeAll(entry);
+    if (missed)
+        entries << entry;
+    if (entries.isEmpty())
+        settings.remove("drillMissed");
+    else
+        settings.setValue("drillMissed", entries);
+}
+
 // the user's moves after the opening's
 int MainWindow::userMoves() const
 {
@@ -2041,7 +2097,7 @@ void MainWindow::refresh()
         view_->setPremove(-1, -1);
     // while reviewing, the comment says which move is shown
     QString text = statusText(result);
-    if (!drillLine_.empty() && board_.plies() == int(drillLine_.size()) && !reviewing_)
+    if (drillTree_ && board_.plies() == openingPlies_ && !drilling() && !reviewing_)
         text += '\n' + (drillWrong_ == 0   ? tr("Drill done, without a wrong move.")
                          : drillWrong_ == 1 ? tr("Drill done, with 1 wrong move.")
                                             : tr("Drill done, with %1 wrong moves.").arg(drillWrong_));
@@ -2128,14 +2184,14 @@ void MainWindow::refresh()
     refreshPuzzle();
     // in a drill, a wrong move crossed out, the book move found with its badge, and after wrong tries the book
     // move's piece, then the move
-    if (!drillLine_.empty() && !over && viewPly_ < 0 && !reviewing_) {
+    if (drillTree_ && !over && viewPly_ < 0 && !reviewing_) {
         const int ply = board_.plies();
         if (!wrongMove_.isNull())
             view_->setBadge(wrongMove_.to, Label::Miss);
-        else if (ply > 0 && ply <= int(drillLine_.size()) && sideAt(ply - 1) == user_)
+        else if (ply > 0 && ply <= openingPlies_ && sideAt(ply - 1) == user_)
             view_->setBadge(board_.lastMove().to, Label::Book);
         if (drilling() && drillTries_ > 0 && wrongMove_.isNull() && board_.sideToMove() == user_) {
-            const Move book = drillLine_[size_t(ply)];
+            const Move book = drillTree_->moves(board_).front();
             view_->setHint(book.from, drillTries_ >= 2 ? book.to : book.from);
         }
     }
@@ -2280,7 +2336,7 @@ QString MainWindow::openText(const std::string &text, const QString &source, con
     board_ = Board();
     board_.setFen(game.startFen);
     openingPlies_ = 0;
-    drillLine_.clear();
+    drillTree_.reset();
     rated_ = false;
     firstSide_ = board_.sideToMove();
     firstMoveNumber_ = board_.fullmoveNumber();

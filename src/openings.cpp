@@ -1,22 +1,19 @@
 #include "openings.h"
 
+#include <algorithm>
 #include <sstream>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "pgn.h"
 
 namespace chess {
 
-namespace {
-
-// the position, side to move, castling rights and en passant square, without the move counters
 std::string positionKey(const Board &board)
 {
     const std::string fen = board.fen();
     return fen.substr(0, fen.rfind(' ', fen.rfind(' ') - 1));
 }
-
-} // namespace
 
 int OpeningBook::load(const std::string &tsv)
 {
@@ -80,6 +77,64 @@ std::vector<OpeningLine> OpeningBook::lines() const
             out[it->second] = line;
     }
     return out;
+}
+
+std::vector<OpeningLine> OpeningBook::linesUnder(const std::string &name) const
+{
+    std::vector<OpeningLine> out;
+    for (const OpeningLine &line : lines_) {
+        const std::string &n = line.opening.name;
+        if (!name.empty() && n.starts_with(name) && (n.size() == name.size() || n[name.size()] == ':' || n[name.size()] == ','))
+            out.push_back(line);
+    }
+    return out;
+}
+
+OpeningTree::OpeningTree(const std::vector<OpeningLine> &lines)
+{
+    for (const OpeningLine &line : lines) {
+        Board board;
+        for (Move m : line.moves) {
+            std::vector<Next> &next = next_[positionKey(board)];
+            board.makeMove(m);
+            const auto it = std::find_if(next.begin(), next.end(), [m](const Next &n) { return n.move == m; });
+            if (it == next.end())
+                next.push_back({m, positionKey(board), 1});
+            else
+                ++it->lines;
+        }
+    }
+    for (auto &[key, next] : next_)
+        std::stable_sort(next.begin(), next.end(), [](const Next &a, const Next &b) { return a.lines > b.lines; });
+}
+
+std::vector<Move> OpeningTree::moves(const Board &board) const
+{
+    std::vector<Move> out;
+    if (const auto it = next_.find(positionKey(board)); it != next_.end())
+        for (const Next &n : it->second)
+            out.push_back(n.move);
+    return out;
+}
+
+bool OpeningTree::leadsTo(const Board &board, const std::set<std::string> &targets) const
+{
+    if (targets.empty())
+        return false;
+    // depth first through the positions after it, each once
+    std::vector<std::string> todo{positionKey(board)};
+    std::unordered_set<std::string> seen{todo.front()};
+    while (!todo.empty()) {
+        const std::string key = std::move(todo.back());
+        todo.pop_back();
+        if (targets.contains(key))
+            return true;
+        if (const auto it = next_.find(key); it != next_.end())
+            for (const Next &n : it->second)
+                if (seen.insert(n.key).second)
+                    todo.push_back(n.key);
+    }
+    return false;
 }
 
 } // namespace chess

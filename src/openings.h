@@ -1,5 +1,6 @@
 #pragma once
 
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -19,6 +20,9 @@ struct OpeningLine {
     std::vector<Move> moves;
 };
 
+// the position, side to move, castling rights and en passant square in FEN, without the move counters
+std::string positionKey(const Board &board);
+
 // Names of openings by position, so a named position is found whatever the move order.
 class OpeningBook {
 public:
@@ -35,10 +39,33 @@ public:
     int bookMoves(Board board, const std::vector<Move> &moves) const;
     // each name once, with the shortest of its lines (the first loaded of equals), in the order the names came
     std::vector<OpeningLine> lines() const;
+    // the lines of the name and of the names under it, as loaded: "Sicilian Defense" has those of
+    // "Sicilian Defense: Najdorf Variation" too, "Queen's Gambit" not those of "Queen's Gambit Declined"
+    std::vector<OpeningLine> linesUnder(const std::string &name) const;
 
 private:
     std::unordered_map<std::string, Opening> byPosition_; // by FEN without the move counters
     std::vector<OpeningLine> lines_;                      // as loaded
+};
+
+// The moves of opening lines from the usual starting position, by position, so a line that reaches another's
+// position by a different move order goes on with its moves.
+class OpeningTree {
+public:
+    explicit OpeningTree(const std::vector<OpeningLine> &lines);
+    // the lines' moves from the board's position, those of the most lines first, of equals the first loaded; none if
+    // the lines end there or do not reach it
+    std::vector<Move> moves(const Board &board) const;
+    // whether the lines reach one of `targets` (as positionKey gives them) from the board's position, which counts too
+    bool leadsTo(const Board &board, const std::set<std::string> &targets) const;
+
+private:
+    struct Next {
+        Move move;
+        std::string key; // of the position after it
+        int lines;
+    };
+    std::unordered_map<std::string, std::vector<Next>> next_; // by position
 };
 
 } // namespace chess

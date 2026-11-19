@@ -36,10 +36,11 @@ public:
     ~MainWindow() override;
 
     // Starts a game from the given position, the user playing `user` against the bot, with `moves` played from it
-    // already (an opening's line), which Take back does not take back. In a drill the moves are not played: the user
-    // has to find their side's, the opponent plays the other side's, and the game goes on after them.
+    // already (an opening's line), which Take back does not take back. In a drill of the opening named `drill`, from
+    // the usual position, the moves are not played: the user has to find their side's moves of the lines under the
+    // name, the opponent plays the other side's, and the game goes on where the lines end.
     void newGame(chess::Color user, const std::string &fen = chess::Board::startFen, const std::vector<chess::Move> &moves = {},
-                 bool drill = false);
+                 const std::string &drill = {});
     const chess::Board &board() const { return board_; }
     // the bot is searching, or holding its move back for the bot delay
     bool botThinking() const;
@@ -98,8 +99,11 @@ private:
     void stopBot();
     void userMove(chess::Move m);
     void showWrongMove(chess::Move m);
-    // in a drill, before the end of its line
-    bool drilling() const { return board_.plies() < int(drillLine_.size()); }
+    // in a drill, before the end of its lines
+    bool drilling() const;
+    // the positions of the drilled opening where the user's move was wrong, until a book move there at the first try
+    std::set<std::string> missedPositions() const;
+    void setMissed(bool missed);
     void takeBack();
     void resign();
     // Stops the clock that runs, then starts the clock of the side to move once each side has made a move after the
@@ -272,11 +276,13 @@ private:
     QComboBox *openingChoice_;                   // shows the opening chosen in its dialog
     std::vector<chess::OpeningLine> openingLines_; // by name
     int openingIndex_ = -1;                       // in openingLines_, -1 for none
-    int openingPlies_ = 0;                        // the opening's moves at the start of the game
+    int openingPlies_ = 0;                        // the opening's moves at the start of the game, in a drill those found so far
     QPushButton *start_;
-    // a drill: the opening's moves to find, from the start; empty if the game is not one. The wrong moves made, and
-    // the wrong tries at the book move to find now: after one its piece is shown, after two the move.
-    std::vector<chess::Move> drillLine_;
+    // a drill: the opening and the moves of its lines, none if the game is not one; its moves so far are the
+    // opening's. The wrong moves made, and the wrong tries at the book move to find now: after one its piece is
+    // shown, after two the move.
+    std::string drillName_;
+    std::optional<chess::OpeningTree> drillTree_;
     int drillWrong_ = 0;
     int drillTries_ = 0;
     QPushButton *drill_;
