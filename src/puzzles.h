@@ -1,7 +1,10 @@
 #pragma once
 
+#include <array>
 #include <bitset>
 #include <cstdint>
+#include <map>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -43,6 +46,19 @@ Rating rated(Rating solver, int opponentRating, int opponentDeviation, double sc
 constexpr double provisionalDeviation = 110;
 inline bool provisional(Rating rating) { return rating.deviation >= provisionalDeviation; }
 
+// When a missed puzzle or drill position comes back: the day after a miss, then after each right answer on or after
+// the day it is due, the next of reviewGaps in days, and no more after the last. Days are Julian day numbers.
+inline constexpr std::array<int, 5> reviewGaps{1, 3, 7, 14, 30};
+struct Review {
+    long long due = 0; // the day it comes back
+    int gap = 0;       // the index in reviewGaps of the wait before it
+    bool operator==(const Review &) const = default;
+};
+// The review after an answer on `today`: after a miss, the first gap from today; after a right answer when it is
+// due, the next gap from today, none after the last; after a right answer before it is due, the same. None for a
+// right answer without one.
+std::optional<Review> reviewed(const std::optional<Review> &review, bool right, long long today);
+
 class PuzzleSet {
 public:
     // Adds the puzzles of a TSV text with the columns id, FEN, moves, rating, rating deviation, themes and opening
@@ -62,6 +78,9 @@ public:
     // all of them if each has been played. -1 if none has the theme and opening.
     int pick(double rating, int theme, int opening, const std::unordered_set<std::string> &played, uint64_t random,
              int choices = 20) const;
+    // Of the puzzles of `reviews` (by id) due by `today`, with the theme and from the opening as for pick, the one due
+    // longest, other than the puzzle at `shown`; -1 if none.
+    int dueReview(const std::map<std::string, Review> &reviews, long long today, int theme, int opening, int shown) const;
 
 private:
     int index(std::vector<std::string> &names, std::unordered_map<std::string, int> &indexes, const std::string &name);

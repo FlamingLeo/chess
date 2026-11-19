@@ -27,6 +27,12 @@ bool number(const std::string &text, int &value)
     return error == std::errc() && end == text.data() + text.size();
 }
 
+// whether a puzzle has the theme and comes from the opening's family or variation, by index, -1 for any
+bool fits(const Puzzle &puzzle, int theme, int opening)
+{
+    return (theme < 0 || puzzle.themes[size_t(theme)]) && (opening < 0 || puzzle.family == opening || puzzle.variation == opening);
+}
+
 } // namespace
 
 std::vector<Move> puzzleMoves(const Puzzle &puzzle)
@@ -119,7 +125,7 @@ int PuzzleSet::pick(double rating, int theme, int opening, const std::unordered_
     std::vector<std::pair<double, int>> fresh, all;
     for (int i = 0; i < int(puzzles_.size()); ++i) {
         const Puzzle &p = puzzles_[i];
-        if ((theme >= 0 && !p.themes[size_t(theme)]) || (opening >= 0 && p.family != opening && p.variation != opening))
+        if (!fits(p, theme, opening))
             continue;
         all.emplace_back(std::abs(p.rating - rating), i);
         if (!played.contains(p.id))
@@ -131,6 +137,34 @@ int PuzzleSet::pick(double rating, int theme, int opening, const std::unordered_
     const size_t nearest = std::min(candidates.size(), size_t(std::max(1, choices)));
     std::partial_sort(candidates.begin(), candidates.begin() + long(nearest), candidates.end());
     return candidates[random % nearest].second;
+}
+
+int PuzzleSet::dueReview(const std::map<std::string, Review> &reviews, long long today, int theme, int opening, int shown) const
+{
+    int best = -1;
+    long long bestDue = 0;
+    for (const auto &[id, review] : reviews) {
+        const int i = find(id);
+        if (review.due > today || i < 0 || i == shown || !fits(puzzles_[size_t(i)], theme, opening))
+            continue;
+        if (best < 0 || review.due < bestDue) {
+            best = i;
+            bestDue = review.due;
+        }
+    }
+    return best;
+}
+
+std::optional<Review> reviewed(const std::optional<Review> &review, bool right, long long today)
+{
+    if (!right)
+        return Review{today + reviewGaps[0], 0};
+    if (!review || review->due > today)
+        return review;
+    const int next = review->gap + 1;
+    if (next >= int(reviewGaps.size()))
+        return std::nullopt;
+    return Review{today + reviewGaps[size_t(next)], next};
 }
 
 } // namespace chess

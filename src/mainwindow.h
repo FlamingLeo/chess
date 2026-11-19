@@ -5,6 +5,7 @@
 #include <QWidget>
 #include <array>
 #include <atomic>
+#include <map>
 #include <optional>
 
 #include "engine.h"
@@ -95,7 +96,7 @@ private:
     void puzzleStep();
     void hintClicked();
     void solutionClicked();
-    void ratePuzzle(bool solved);
+    void puzzleResult(bool solved);
     void stopPuzzles();
     // whether the user can make a move in the puzzle now
     bool puzzleTurn() const;
@@ -114,9 +115,9 @@ private:
     void showWrongMove(chess::Move m);
     // in a drill, before the end of its lines
     bool drilling() const;
-    // the positions of the drilled opening where the user's move was wrong, until a book move there at the first try
-    std::set<std::string> missedPositions() const;
-    void setMissed(bool missed);
+    // the positions of the drilled opening where the user's move was wrong that are due to come back
+    std::set<std::string> duePositions() const;
+    void drillAnswer(bool right);
     void takeBack();
     void resign();
     // The analysis board: the game's moves from its first position, both sides moved by the user, with Stockfish's
@@ -379,7 +380,8 @@ private:
     std::optional<int> maiaRatingChange_;
 
     // the puzzles: whether they are shown, the puzzle by its index in puzzleSet() and its moves from its position
-    // (the opponent's first), how it is going; the rating, the puzzles played and how many were solved
+    // (the opponent's first), how it is going; the rating, the puzzles played and how many were solved, the puzzles
+    // missed and when each comes back
     bool puzzles_ = false;
     int puzzleIndex_ = -1;
     std::vector<chess::Move> puzzleMoves_;
@@ -389,6 +391,7 @@ private:
     bool puzzleDone_ = false;     // solved, or the solution has been shown to its end
     bool showingSolution_ = false;
     bool lastMoveWrong_ = false;  // the user's last try
+    bool puzzleReview_ = false;   // the puzzle was missed before and is due to come back
     std::optional<int> ratingChange_; // what this puzzle did to the rating, if it counted
     chess::Move wrongMove_{};     // in a puzzle or a drill, shown until it is taken back
     QTimer *puzzleTimer_;         // until the opponent's next move, or the solution's
@@ -396,6 +399,7 @@ private:
     chess::Rating puzzleRating_;
     std::unordered_set<std::string> puzzlesPlayed_; // by id
     int puzzlesSolved_ = 0;
+    std::map<std::string, chess::Review> puzzleReviews_; // by id
     // the openings the puzzles come from: the tag's index in puzzleSet().openings(), its name and how many puzzles
     // come from it, by name; the names of all tags by index
     struct PuzzleOpening {

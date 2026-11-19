@@ -187,6 +187,25 @@ QString translated(const char *text)
     return QCoreApplication::translate("MainWindow", text);
 }
 
+// the local date as a Julian day number
+long long today()
+{
+    return QDate::currentDate().toJulianDay();
+}
+
+// a review saved as its day and gap after the first `at` fields of an entry, separated by tabs: due at once if they
+// are missing, as in entries from before reviews
+Review savedReview(const QStringList &fields, int at)
+{
+    const QDate due = QDate::fromString(fields.value(at), Qt::ISODate);
+    return {due.isValid() ? due.toJulianDay() : 0, std::clamp(fields.value(at + 1).toInt(), 0, int(reviewGaps.size()) - 1)};
+}
+
+QString reviewFields(const Review &review)
+{
+    return QDate::fromJulianDay(review.due).toString(Qt::ISODate) + '\t' + QString::number(review.gap);
+}
+
 // A score from White's side: "+0.4", "−3.1", "M3" when White mates in 3, "−M2" when Black mates in 2, "White wins"
 // or "Black wins" where the tablebases decide, the result when the side to move is checkmated. `side` is the side
 // the score is for.
@@ -1299,6 +1318,10 @@ MainWindow::MainWindow()
     for (const QString &id : saved.value("puzzlesPlayed").toStringList())
         puzzlesPlayed_.insert(id.toStdString());
     puzzlesSolved_ = saved.value("puzzlesSolved", 0).toInt();
+    for (const QString &entry : saved.value("puzzleReviews").toStringList()) {
+        const QStringList fields = entry.split('\t');
+        puzzleReviews_[fields[0].toStdString()] = savedReview(fields, 1);
+    }
     const std::pair<QCheckBox *, const char *> switches[] = {{sound_, "sound"}, {pieceIcons_, "pieceIcons"}, {humanTime_, "humanTime"}};
     for (auto [box, key] : switches) {
         box->setChecked(saved.value(key, box->isChecked()).toBool());
@@ -1531,18 +1554,23 @@ void MainWindow::setPuzzleOpening(int index)
         nextPuzzle();
 }
 
-// a puzzle near the rating with the theme and opening chosen, one not played if there is one
+// with the theme and opening chosen: a missed puzzle due to come back, else one near the rating, one not played if
+// there is one
 void MainWindow::nextPuzzle()
 {
     const PuzzleSet &set = puzzleSet();
+    const std::vector<std::string> &themes = set.themes();
+    const auto chosenTheme = std::find(themes.begin(), themes.end(), puzzleTheme_->currentData().toString().toStdString());
+    const int theme = chosenTheme == themes.end() ? -1 : int(chosenTheme - themes.begin());
+    const int opening = puzzleOpeningIndex_ >= 0 ? puzzleOpenings_[size_t(puzzleOpeningIndex_)].tag : -1;
+    if (const int review = set.dueReview(puzzleReviews_, today(), theme, opening, puzzleIndex_); review >= 0) {
+        showPuzzle(review);
+        return;
+    }
     std::unordered_set<std::string> skipped = puzzlesPlayed_;
     if (puzzleIndex_ >= 0)
         skipped.insert(set[size_t(puzzleIndex_)].id);
-    const std::vector<std::string> &themes = set.themes();
-    const auto theme = std::find(themes.begin(), themes.end(), puzzleTheme_->currentData().toString().toStdString());
-    showPuzzle(set.pick(puzzleRating_.value, theme == themes.end() ? -1 : int(theme - themes.begin()),
-                        puzzleOpeningIndex_ >= 0 ? puzzleOpenings_[size_t(puzzleOpeningIndex_)].tag : -1, skipped,
-                        QRandomGenerator::global()->generate64()));
+    showPuzzle(set.pick(puzzleRating_.value, theme, opening, skipped, QRandomGenerator::global()->generate64()));
 }
 
 void MainWindow::showPuzzle(int index)
@@ -1558,6 +1586,8 @@ void MainWindow::showPuzzle(int index)
     puzzleIndex_ = index;
     puzzleMoves_ = index >= 0 ? puzzleMoves(puzzleSet()[size_t(index)]) : std::vector<Move>{};
     puzzleFailed_ = puzzleHinted_ = showingSolution_ = lastMoveWrong_ = false;
+    const auto review = index >= 0 ? puzzleReviews_.find(puzzleSet()[size_t(index)].id) : puzzleReviews_.end();
+    puzzleReview_ = review != puzzleReviews_.end() && review->second.due <= today();
     puzzleHint_ = 0;
     puzzleDone_ = puzzleMoves_.empty();
     ratingChange_.reset();
@@ -1597,7 +1627,7 @@ void MainWindow::puzzleMove(Move m)
         play(m);
         puzzleDone_ = board_.plies() == int(puzzleMoves_.size()) || board_.result() == Result::Checkmate;
         if (puzzleDone_ && !puzzleFailed_)
-            ratePuzzle(true);
+            puzzleResult(true);
         else if (!puzzleDone_)
             puzzleTimer_->start(puzzleDelayMs);
         refresh();
@@ -1605,7 +1635,7 @@ void MainWindow::puzzleMove(Move m)
     }
     if (!puzzleFailed_) {
         puzzleFailed_ = true;
-        ratePuzzle(false);
+        puzzleResult(false);
     }
     lastMoveWrong_ = true;
     showWrongMove(m);
@@ -1644,7 +1674,7 @@ void MainWindow::hintClicked()
         return;
     if (!puzzleFailed_) {
         puzzleFailed_ = true;
-        ratePuzzle(false);
+        puzzleResult(false);
     }
     puzzleHinted_ = true;
     ++puzzleHint_;
@@ -1658,7 +1688,7 @@ void MainWindow::solutionClicked()
         return;
     if (!puzzleFailed_) {
         puzzleFailed_ = true;
-        ratePuzzle(false);
+        puzzleResult(false);
     }
     showingSolution_ = true;
     lastMoveWrong_ = false;
@@ -1670,10 +1700,25 @@ void MainWindow::solutionClicked()
     refresh();
 }
 
-// the puzzle's result for the rating, the first time it is played; kept for the next run
-void MainWindow::ratePuzzle(bool solved)
+// The puzzle's result each time it is shown: for when it comes back, and for the rating the first time it is
+// played; kept for the next run.
+void MainWindow::puzzleResult(bool solved)
 {
     const Puzzle &puzzle = puzzleSet()[size_t(puzzleIndex_)];
+    const auto review = puzzleReviews_.find(puzzle.id);
+    const std::optional<Review> next = reviewed(review == puzzleReviews_.end() ? std::nullopt : std::optional(review->second), solved, today());
+    if (next)
+        puzzleReviews_[puzzle.id] = *next;
+    else
+        puzzleReviews_.erase(puzzle.id);
+    QStringList reviews;
+    for (const auto &[id, r] : puzzleReviews_)
+        reviews << QString::fromStdString(id) + '\t' + reviewFields(r);
+    QSettings saved;
+    if (reviews.isEmpty())
+        saved.remove("puzzleReviews");
+    else
+        saved.setValue("puzzleReviews", reviews);
     if (!puzzlesPlayed_.insert(puzzle.id).second)
         return;
     const long before = std::lround(puzzleRating_.value);
@@ -1683,7 +1728,6 @@ void MainWindow::ratePuzzle(bool solved)
     QStringList ids;
     for (const std::string &id : puzzlesPlayed_)
         ids << QString::fromStdString(id);
-    QSettings saved;
     saved.setValue("puzzleRating", puzzleRating_.value);
     saved.setValue("puzzleDeviation", puzzleRating_.deviation);
     saved.setValue("puzzlesPlayed", ids);
@@ -1723,9 +1767,16 @@ QString MainWindow::puzzleStatus() const
                          : puzzleHinted_  ? tr("Solved, with a hint.")
                          : puzzleFailed_  ? tr("Solved, after a wrong move.")
                                           : tr("Solved!");
-    if (!ratingChange_)
-        return text + ' ' + tr("You have played it before, so your rating stays.");
-    return text + ' ' + tr("Your rating: %1 (%2).").arg(ratingText(puzzleRating_), signedChange(*ratingChange_));
+    // then the rating, and when the puzzle comes back if it was missed now or before
+    QString after = ratingChange_ ? tr("Your rating: %1 (%2).").arg(ratingText(puzzleRating_), signedChange(*ratingChange_))
+                                  : tr("You have played it before, so your rating stays.");
+    if (const auto review = puzzleReviews_.find(puzzleSet()[size_t(puzzleIndex_)].id); review != puzzleReviews_.end()) {
+        const long long days = review->second.due - today();
+        after += ' ' + (days <= 1 ? tr("It comes back tomorrow.") : tr("It comes back in %1 days.").arg(days));
+    } else if (puzzleReview_) {
+        after += ' ' + tr("It will not come back.");
+    }
+    return text + ' ' + after;
 }
 
 // the puzzle box, and on the board the hint and the last try: a wrong move crossed out, a right one with a star
@@ -1746,7 +1797,8 @@ void MainWindow::refreshPuzzle()
     hint_->setEnabled(puzzleTurn() && puzzleHint_ < 2);
     solution_->setEnabled(!puzzleDone_ && !showingSolution_);
     // what the puzzle was once it is over, as its themes could give it away before
-    QString info = tr("Its rating and themes show when it is over.");
+    QString info = puzzleReview_ ? tr("You missed this puzzle before, so it does not change your rating. Its rating and themes show when it is over.")
+                                 : tr("Its rating and themes show when it is over.");
     if (puzzleIndex_ < 0) {
         info.clear();
     } else if (puzzleDone_) {
@@ -1827,12 +1879,12 @@ void MainWindow::userMove(Move m)
         if (std::find(book.begin(), book.end(), m) == book.end()) {
             ++drillWrong_;
             drillTries_ = std::min(drillTries_ + 1, 2);
-            setMissed(true);
+            drillAnswer(false);
             showWrongMove(m);
             return;
         }
         if (drillTries_ == 0)
-            setMissed(false);
+            drillAnswer(true);
     }
     drillTries_ = 0;
     play(m);
@@ -1941,7 +1993,7 @@ void MainWindow::startBotIfItsTurn()
     if (drilling()) {
         askedElo_ = -1;
         const std::vector<Move> book = drillTree_->moves(board_);
-        const std::set<std::string> missed = missedPositions();
+        const std::set<std::string> missed = duePositions();
         std::vector<Move> toward;
         Board after = board_;
         for (Move m : book) {
@@ -2218,25 +2270,34 @@ bool MainWindow::drilling() const
     return drillTree_ && board_.plies() == openingPlies_ && !drillTree_->moves(board_).empty();
 }
 
-std::set<std::string> MainWindow::missedPositions() const
+std::set<std::string> MainWindow::duePositions() const
 {
     std::set<std::string> out;
-    const QString prefix = QString::fromStdString(drillName_) + '\t';
+    const QString name = QString::fromStdString(drillName_);
     for (const QString &entry : QSettings().value("drillMissed").toStringList())
-        if (entry.startsWith(prefix))
-            out.insert(entry.mid(prefix.size()).toStdString());
+        if (const QStringList fields = entry.split('\t'); fields[0] == name && fields.size() >= 2 && savedReview(fields, 2).due <= today())
+            out.insert(fields[1].toStdString());
     return out;
 }
 
-// keeps the position on the board as missed in the drilled opening, or no longer
-void MainWindow::setMissed(bool missed)
+// The user's answer in the position on the board in the drilled opening, wrong or a book move at the first try:
+// kept for when the position comes back, or no longer.
+void MainWindow::drillAnswer(bool right)
 {
-    const QString entry = QString::fromStdString(drillName_ + '\t' + positionKey(board_));
+    const QString name = QString::fromStdString(drillName_), key = QString::fromStdString(positionKey(board_));
     QSettings settings;
     QStringList entries = settings.value("drillMissed").toStringList();
-    entries.removeAll(entry);
-    if (missed)
-        entries << entry;
+    std::optional<Review> review;
+    for (auto entry = entries.begin(); entry != entries.end();) {
+        if (const QStringList fields = entry->split('\t'); fields[0] == name && fields.value(1) == key) {
+            review = savedReview(fields, 2);
+            entry = entries.erase(entry);
+        } else {
+            ++entry;
+        }
+    }
+    if (const std::optional<Review> next = reviewed(review, right, today()))
+        entries << name + '\t' + key + '\t' + reviewFields(*next);
     if (entries.isEmpty())
         settings.remove("drillMissed");
     else
