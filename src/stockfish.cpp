@@ -17,8 +17,8 @@ int Stockfish::defaultCount()
     return std::max(1, QThread::idealThreadCount() / 2);
 }
 
-Stockfish::Stockfish(int count, QObject *parent)
-    : QObject(parent), count_(std::max(1, count))
+Stockfish::Stockfish(int count, QObject *parent, int threads)
+    : QObject(parent), count_(std::max(1, count)), threads_(std::max(1, threads))
 {
 }
 
@@ -65,10 +65,9 @@ Stockfish::Engine *Stockfish::start()
     process->start(program(), {});
     if (engines_.empty() || engines_.back().get() != engine)
         return nullptr;
-    // one thread each, as several run side by side
     send(*engine, "uci");
-    send(*engine, "setoption name Threads value 1");
-    send(*engine, "setoption name Hash value 64");
+    send(*engine, QString("setoption name Threads value %1").arg(threads_));
+    send(*engine, QString("setoption name Hash value %1").arg(64 * threads_));
     send(*engine, QString("setoption name MultiPV value %1").arg(multiPv));
     send(*engine, "isready");
     return engine;
@@ -87,6 +86,12 @@ void Stockfish::evaluate(int id, const QString &fen, const QStringList &moves, b
 void Stockfish::evaluateMoves(int id, const QString &fen, const QStringList &moves, const QStringList &searchMoves)
 {
     queue_.push_back({id, fen, moves, searchMoves});
+    next();
+}
+
+void Stockfish::analyse(int id, const QString &fen, const QStringList &moves, int lineCount)
+{
+    queue_.push_back({id, fen, moves, {}, std::clamp(lineCount, 1, multiPv)});
     next();
 }
 
@@ -112,16 +117,20 @@ void Stockfish::next()
         queue_.pop_front();
         engine->searching = true;
         engine->searchId = request.id;
+        engine->analysis = request.analysisLines > 0;
         engine->dropped = false;
         engine->lines.clear();
-        const int lineCount = request.searchMoves.isEmpty() ? multiPv : int(request.searchMoves.size());
+        const int lineCount = engine->analysis ? request.analysisLines : request.searchMoves.isEmpty() ? multiPv : int(request.searchMoves.size());
         if (engine->lineCount != lineCount) {
             engine->lineCount = lineCount;
             send(*engine, QString("setoption name MultiPV value %1").arg(lineCount));
         }
-        send(*engine, "ucinewgame");
+        if (!engine->analysis)
+            send(*engine, "ucinewgame");
         send(*engine, "position fen " + request.fen + (request.moves.isEmpty() ? QString() : " moves " + request.moves.join(' ')));
-        if (request.searchMoves.isEmpty())
+        if (engine->analysis)
+            send(*engine, QString("go depth %1").arg(analysisDepth));
+        else if (request.searchMoves.isEmpty())
             send(*engine, QString("go nodes %1").arg(nodes));
         else
             send(*engine, QString("go nodes %1 searchmoves %2").arg(movesNodes * lineCount).arg(request.searchMoves.join(' ')));
@@ -150,16 +159,18 @@ void Stockfish::readOutput(Engine &engine)
             continue;
         }
 
-        // "info ... multipv 2 score cp 31 ... pv e2e4 e7e5": the latest line for each multipv number, without
-        // the ones whose score is only a bound
+        // "info depth 12 ... multipv 2 score cp 31 ... pv e2e4 e7e5": the latest line for each multipv number,
+        // without the ones whose score is only a bound
         if (words[0] != "info")
             continue;
-        int number = 1;
+        int number = 1, depth = 0;
         Score score;
         bool scored = false;
         QStringList moves;
         for (int i = 1; i < words.size(); ++i) {
-            if (words[i] == "multipv" && i + 1 < words.size()) {
+            if (words[i] == "depth" && i + 1 < words.size()) {
+                depth = words[++i].toInt();
+            } else if (words[i] == "multipv" && i + 1 < words.size()) {
                 number = words[++i].toInt();
             } else if (words[i] == "score" && i + 2 < words.size()) {
                 score = {words[i + 1] == "mate", words[i + 2].toInt()};
@@ -176,7 +187,10 @@ void Stockfish::readOutput(Engine &engine)
             continue;
         if (int(engine.lines.size()) < number)
             engine.lines.resize(number);
-        engine.lines[number - 1] = {score, moves};
+        engine.lines[number - 1] = {score, moves, depth};
+        // for the analysis board, each depth's lines once the last of them has come
+        if (engine.analysis && number == engine.lineCount && !engine.dropped)
+            emit evaluated(engine.searchId, engine.lines);
     }
 }
 

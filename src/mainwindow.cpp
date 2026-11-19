@@ -1,6 +1,7 @@
 #include "mainwindow.h"
 
 #include <QApplication>
+#include <QButtonGroup>
 #include <QCheckBox>
 #include <QCollator>
 #include <QComboBox>
@@ -712,6 +713,8 @@ MainWindow::MainWindow()
 
     puzzlesButton_ = new QPushButton(tr("Puzzles"));
     puzzlesButton_->setObjectName("puzzles");
+    analysisButton_ = new QPushButton(tr("Analysis board"));
+    analysisButton_->setObjectName("analysis");
 
     nextKey_ = new QPushButton(tr("Next key move"));
     nextKey_->setObjectName("nextKey");
@@ -910,9 +913,11 @@ MainWindow::MainWindow()
     files->addWidget(open_, 0, 1);
     files->addWidget(paste_, 1, 0);
     files->addWidget(review_, 1, 1);
-    files->addWidget(puzzlesButton_, 2, 0, 1, 2);
+    files->addWidget(puzzlesButton_, 2, 0);
+    files->addWidget(analysisButton_, 2, 1);
     auto *newGameBox = new QGroupBox(tr("New game"));
     newGameBox_ = newGameBox;
+    newGameBox_->setObjectName("newGame");
     auto *newGameForm = new QFormLayout(newGameBox);
     newGameForm->addRow(tr("Play as:"), color_);
     newGameForm->addRow(tr("Time:"), time_);
@@ -958,6 +963,110 @@ MainWindow::MainWindow()
     puzzleForm->addRow(puzzleButtons);
     puzzleForm->addRow(nextPuzzle_);
 
+    // the analysis board: Stockfish's depth and best lines, each a line high also while empty and cut to the box's
+    // width by refreshAnalysis, so a long one does not widen the panel
+    auto *analysisBox = new QGroupBox(tr("Analysis board"));
+    analysisBox_ = analysisBox;
+    analysisBox_->setObjectName("analysisBox");
+    auto *analysisLayout = new QVBoxLayout(analysisBox);
+    analysisInfo_ = new QLabel;
+    analysisInfo_->setObjectName("analysisInfo");
+    analysisInfo_->setWordWrap(true);
+    analysisLayout->addWidget(analysisInfo_);
+    for (int k = 0; k < 3; ++k) {
+        auto *line = new QLabel;
+        line->setObjectName(QStringLiteral("analysisLine%1").arg(k));
+        line->setTextFormat(Qt::RichText);
+        line->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        line->setMinimumHeight(line->fontMetrics().height());
+        analysisLineLabels_[size_t(k)] = line;
+        analysisLayout->addWidget(line);
+    }
+    editPosition_ = new QPushButton(tr("Edit position"));
+    editPosition_->setObjectName("editPosition");
+    editPosition_->setToolTip(tr("Set up a position to analyse: the pieces, the side to move and castling"));
+    analysisLayout->addWidget(editPosition_);
+
+    // the position editor: the piece to place, the side to move, castling, and the usual position or an empty board
+    auto *editorBox = new QGroupBox(tr("Edit position"));
+    editorBox_ = editorBox;
+    editorBox_->setObjectName("editorBox");
+    auto *editorLayout = new QVBoxLayout(editorBox);
+    auto *palette = new QGridLayout;
+    palette->setSpacing(2);
+    editPieces_ = new QButtonGroup(this);
+    const char *const pieceNames[] = {"", QT_TR_NOOP("pawn"), QT_TR_NOOP("knight"), QT_TR_NOOP("bishop"), QT_TR_NOOP("rook"), QT_TR_NOOP("queen"), QT_TR_NOOP("king")};
+    for (Color side : {White, Black})
+        for (int type = King; type >= Pawn; --type) {
+            const int piece = makePiece(side, PieceType(type));
+            const QChar letter = QStringLiteral("PNBRQK")[type - 1];
+            auto *button = new QPushButton;
+            button->setObjectName(QStringLiteral("edit") + (side == White ? letter : letter.toLower()));
+            button->setCheckable(true);
+            button->setFixedSize(34, 34);
+            button->setIconSize(QSize(28, 28));
+            // on a light square, the chosen one on a selected square, so that both colours show in a dark look
+            QIcon icon;
+            for (bool chosen : {false, true})
+                icon.addPixmap(BoardView::squarePixmap(piece, 28, devicePixelRatioF(), chosen), QIcon::Normal, chosen ? QIcon::On : QIcon::Off);
+            button->setIcon(icon);
+            button->setToolTip((side == White ? tr("White %1") : tr("Black %1")).arg(tr(pieceNames[type])));
+            editPieces_->addButton(button, piece);
+            palette->addWidget(button, side == White ? 0 : 1, King - type);
+        }
+    editPieces_->button(makePiece(White, Pawn))->setChecked(true);
+    editorLayout->addLayout(palette);
+    editSide_ = new QComboBox;
+    editSide_->setObjectName("editSide");
+    editSide_->addItem(tr("White"));
+    editSide_->addItem(tr("Black"));
+    auto *editForm = new QFormLayout;
+    editForm->addRow(tr("To move:"), editSide_);
+    editorLayout->addLayout(editForm);
+    auto *castling = new QGridLayout;
+    const char *const castleNames[] = {"castleK", "castleQ", "castlek", "castleq"};
+    const QString castleTexts[] = {tr("White O-O"), tr("White O-O-O"), tr("Black O-O"), tr("Black O-O-O")};
+    for (size_t k = 0; k < castle_.size(); ++k) {
+        castle_[k] = new QCheckBox(castleTexts[k]);
+        castle_[k]->setObjectName(castleNames[k]);
+        castle_[k]->setToolTip(tr("Castling is only possible while the king and the rook are on their first squares"));
+        castling->addWidget(castle_[k], int(k / 2), int(k % 2));
+    }
+    editorLayout->addLayout(castling);
+    auto *editStart = new QPushButton(tr("Start position"));
+    editStart->setObjectName("editStart");
+    auto *editEmpty = new QPushButton(tr("Empty board"));
+    editEmpty->setObjectName("editEmpty");
+    auto *editDone = new QPushButton(tr("Done"));
+    editDone->setObjectName("editDone");
+    editDone->setToolTip(tr("Analyse this position"));
+    auto *editCancel = new QPushButton(tr("Cancel"));
+    editCancel->setObjectName("editCancel");
+    editCancel->setToolTip(tr("Back to the analysis as it was"));
+    auto *editButtons = new QGridLayout;
+    editButtons->addWidget(editStart, 0, 0);
+    editButtons->addWidget(editEmpty, 0, 1);
+    editButtons->addWidget(editDone, 1, 0);
+    editButtons->addWidget(editCancel, 1, 1);
+    editorLayout->addLayout(editButtons);
+    connect(editStart, &QPushButton::clicked, this, [this] {
+        setEditPosition(Board());
+        refresh();
+    });
+    connect(editEmpty, &QPushButton::clicked, this, [this] {
+        editSquares_.fill(0);
+        editError_.clear();
+        refreshEditor();
+        refresh();
+    });
+    connect(editDone, &QPushButton::clicked, this, &MainWindow::editDone);
+    connect(editCancel, &QPushButton::clicked, this, [this] {
+        editing_ = false;
+        view_->setEditing(false);
+        view_->setPosition(shownBoard(), false);
+        refresh();
+    });
+
     auto *panel = new QWidget;
     panel->setObjectName("panel");
     panel->setMinimumWidth(220);
@@ -974,6 +1083,8 @@ MainWindow::MainWindow()
     side->addLayout(files);
     side->addWidget(newGameBox);
     side->addWidget(puzzleBox);
+    side->addWidget(analysisBox);
+    side->addWidget(editorBox);
 
     auto *layout = new QHBoxLayout(this);
     layout->addWidget(view_, 1);
@@ -1062,6 +1173,9 @@ MainWindow::MainWindow()
     connect(nextKey_, &QPushButton::clicked, this, &MainWindow::nextKeyMove);
     connect(retry_, &QPushButton::clicked, this, &MainWindow::retryClicked);
     connect(puzzlesButton_, &QPushButton::clicked, this, &MainWindow::puzzlesClicked);
+    connect(analysisButton_, &QPushButton::clicked, this, &MainWindow::analysisClicked);
+    connect(editPosition_, &QPushButton::clicked, this, &MainWindow::editClicked);
+    connect(view_, &BoardView::squareClicked, this, &MainWindow::editSquare);
     connect(hint_, &QPushButton::clicked, this, &MainWindow::hintClicked);
     connect(solution_, &QPushButton::clicked, this, &MainWindow::solutionClicked);
     connect(nextPuzzle_, &QPushButton::clicked, this, &MainWindow::nextPuzzle);
@@ -1141,21 +1255,24 @@ MainWindow::MainWindow()
     }
 
     // one width for the panel, the widest its contents want: in play with either opponent's settings, while
-    // reviewing, in the puzzles, and with each text of the buttons that change it
+    // reviewing, in the puzzles, the analysis board and its editor, and with each text of the buttons that change it
     int width = 0;
     settings->setRowVisible(level_, true);
     settings->setRowVisible(maiaElo_, true);
     settings->setRowVisible(humanTime_, true);
-    for (const auto *mode : {"play", "review", "puzzles"})
+    for (const auto *mode : {"play", "review", "puzzles", "analysis", "editor"})
         for (bool second : {false, true}) {
             for (QWidget *widget : std::array<QWidget *, 4>{reviewBox_, nextKey_, retry_, playOn_})
                 widget->setVisible(mode == std::string("review"));
             for (QWidget *widget : std::array<QWidget *, 4>{settingsBox_, newGameBox_, takeBack_, resign_})
                 widget->setVisible(mode == std::string("play"));
             puzzleBox_->setVisible(mode == std::string("puzzles"));
+            analysisBox_->setVisible(mode == std::string("analysis"));
+            editorBox_->setVisible(mode == std::string("editor"));
             review_->setText(second ? tr("Close review") : tr("Review game"));
             retry_->setText(second ? tr("Try again") : tr("Retry"));
             puzzlesButton_->setText(second ? tr("Close puzzles") : tr("Puzzles"));
+            analysisButton_->setText(second ? tr("Close analysis") : tr("Analysis board"));
             panel->layout()->invalidate();
             width = std::max(width, panel->sizeHint().width());
         }
@@ -1174,6 +1291,7 @@ MainWindow::~MainWindow()
 
 void MainWindow::newGame(Color user, const std::string &fen, const std::vector<Move> &moves, const std::string &drill)
 {
+    stopAnalysis();
     stopPuzzles();
     stopBot();
     stopReview();
@@ -1379,6 +1497,7 @@ void MainWindow::nextPuzzle()
 void MainWindow::showPuzzle(int index)
 {
     // its position, the user playing the side that moves after the opponent's first move, which comes after a moment
+    stopAnalysis();
     stopBot();
     stopReview();
     puzzleTimer_->stop();
@@ -1608,11 +1727,12 @@ void MainWindow::moveChosen(int from, int to)
 {
     // a move of the game, or one tried again in an earlier position of the review
     const bool retrying = retryPly_ >= 0;
-    if (puzzles_ ? !puzzleTurn()
-        : retrying ? !retryMove_.isNull()
-                   : botThinking() || resigned_ || !wrongMove_.isNull() || board_.sideToMove() != user_)
+    if (puzzles_    ? !puzzleTurn()
+        : analysis_ ? editing_
+        : retrying  ? !retryMove_.isNull()
+                    : botThinking() || resigned_ || !wrongMove_.isNull() || board_.sideToMove() != user_)
         return;
-    Board position = retrying ? positionAt(retryPly_) : board_;
+    Board position = retrying ? positionAt(retryPly_) : analysis_ ? shownBoard() : board_;
     std::vector<Move> matching;
     for (Move m : position.legalMoves())
         if (m.from == from && m.to == to)
@@ -1636,6 +1756,10 @@ void MainWindow::moveChosen(int from, int to)
     }
     if (retrying) {
         tryMove(move);
+        return;
+    }
+    if (analysis_) {
+        analysisMove(move);
         return;
     }
     // the time may have run out while the promotion menu was open
@@ -1713,7 +1837,8 @@ void MainWindow::play(Move m)
         return;
     }
     sans_.push_back(QString::fromStdString(board_.san(m)));
-    const bool byUser = mover == user_;
+    // on the analysis board the side at the bottom sounds as the user's
+    const bool byUser = analysis_ ? mover == (view_->flipped() ? Black : White) : mover == user_;
     const bool book = drilling();
     board_.makeMove(m);
     if (book)
@@ -1938,7 +2063,7 @@ void MainWindow::refreshLevel()
 
 bool MainWindow::gameOver()
 {
-    return replay_ || puzzles_ || resigned_ || flagged_ || board_.result() != Result::Ongoing;
+    return replay_ || puzzles_ || analysis_ || resigned_ || flagged_ || board_.result() != Result::Ongoing;
 }
 
 double MainWindow::userScore()
@@ -2079,33 +2204,38 @@ int MainWindow::userMoves() const
 void MainWindow::refresh()
 {
     // the board at the shown move, the later moves taken back, or the position of a move tried again, or a wrong move
-    // in a puzzle or drill; it only takes moves at the latest position, or the move to try
+    // in a puzzle or drill, or the position being edited; it only takes moves at the latest position, the move to try,
+    // or on the analysis board at the shown position
     Board shown = shownBoard();
     if (!wrongMove_.isNull() && viewPly_ < 0)
         shown.makeMove(wrongMove_);
-    view_->setPosition(shown);
+    if (editing_)
+        view_->setPieces(editSquares_);
+    else
+        view_->setPosition(shown);
     showClocks();
     const Result result = board_.result();
     const bool over = gameOver();
     const bool userTurn = !over && viewPly_ < 0 && board_.sideToMove() == user_ && !botThinking() && wrongMove_.isNull();
     const bool retryTurn = retryPly_ >= 0 && retryMove_.isNull();
+    const bool analysisTurn = analysis_ && !editing_;
     // premoves while the bot or Maia-3 is thinking
     const bool premoveTurn = !over && viewPly_ < 0 && board_.sideToMove() != user_ && botThinking();
-    view_->setMovable(retryTurn ? shown.legalMoves() : userTurn || puzzleTurn() ? board_.legalMoves() : std::vector<Move>{},
+    view_->setMovable(retryTurn || analysisTurn ? shown.legalMoves() : userTurn || puzzleTurn() ? board_.legalMoves() : std::vector<Move>{},
                       premoveTurn ? board_.premoves(user_) : std::vector<Move>{});
     if (!premoveTurn)
         view_->setPremove(-1, -1);
     // while reviewing, the comment says which move is shown
-    QString text = statusText(result);
+    QString text = analysis_ ? analysisStatus(shown) : statusText(result);
     if (drillTree_ && board_.plies() == openingPlies_ && !drilling() && !reviewing_)
         text += '\n' + (drillWrong_ == 0   ? tr("Drill done, without a wrong move.")
                          : drillWrong_ == 1 ? tr("Drill done, with 1 wrong move.")
                                             : tr("Drill done, with %1 wrong moves.").arg(drillWrong_));
-    if (maiaRatingChange_ && !reviewing_)
+    if (maiaRatingChange_ && !reviewing_ && !analysis_)
         text += '\n' + tr("Your level: %1 (%2).").arg(ratingText(maiaRating_), signedChange(*maiaRatingChange_));
-    if (!reviewing_ && viewPly_ == 0)
+    if (!reviewing_ && !analysis_ && viewPly_ == 0)
         text += '\n' + tr("Showing the start position.");
-    else if (!reviewing_ && viewPly_ > 0)
+    else if (!reviewing_ && !analysis_ && viewPly_ > 0)
         text += '\n' + tr("Showing the position after %1.").arg(moveName(viewPly_ - 1));
     if (reviewing_ && !stockfishError_.isEmpty()) {
         text += '\n' + stockfishError_;
@@ -2116,7 +2246,7 @@ void MainWindow::refresh()
     status_->setText(text);
     // the opening of the shown position, or the last named one before it, without a wrong move shown; in the puzzles
     // the opening of the game the puzzle comes from
-    const Opening *opening = puzzles_ ? nullptr : openingBook().find(wrongMove_.isNull() ? shown : board_);
+    const Opening *opening = puzzles_ || editing_ ? nullptr : openingBook().find(wrongMove_.isNull() ? shown : board_);
     opening_->setText(opening ? QString::fromStdString(opening->name) : QString());
     opening_->setToolTip(opening ? tr("ECO code %1").arg(QString::fromStdString(opening->eco)) : QString());
     if (puzzles_ && puzzleIndex_ >= 0) {
@@ -2128,14 +2258,16 @@ void MainWindow::refresh()
     takeBack_->setEnabled(!replay_ && !puzzles_ && !resigned_ && userMoves() > 0);
     resign_->setEnabled(!over);
     playOn_->setEnabled(canPlayOn());
-    save_->setEnabled(!replay_ && !puzzles_);
+    save_->setEnabled(!replay_ && !puzzles_ && !analysis_);
     review_->setText(reviewing_ ? tr("Close review") : tr("Review game"));
-    review_->setEnabled(reviewing_ || (stockfishInstalled_ && over && !puzzles_));
+    review_->setEnabled(reviewing_ || (stockfishInstalled_ && over && !puzzles_ && !analysis_));
     review_->setToolTip(reviewing_             ? tr("Leave the review, back to the game and the settings")
                         : stockfishInstalled_ ? tr("Let Stockfish judge each move of this game and each side's accuracy")
                                               : tr("Stockfish is not installed: stockfish was not found on the PATH. The README says how to install it."));
-    back_->setEnabled(shownPly() > 0);
-    forward_->setEnabled(viewPly_ >= 0);
+    back_->setEnabled(!editing_ && shownPly() > 0);
+    forward_->setEnabled(!editing_ && viewPly_ >= 0);
+    moves_->setEnabled(!editing_);
+    analysisButton_->setText(analysis_ ? tr("Close analysis") : tr("Analysis board"));
 
     // move list, one row per move number
     const int offset = firstSide_ == Black ? 1 : 0;
@@ -2182,6 +2314,8 @@ void MainWindow::refresh()
     }
     refreshReview(shown);
     refreshPuzzle();
+    if (analysis_ && !editing_)
+        refreshAnalysis(shown);
     // in a drill, a wrong move crossed out, the book move found with its badge, and after wrong tries the book
     // move's piece, then the move
     if (drillTree_ && !over && viewPly_ < 0 && !reviewing_) {
@@ -2240,6 +2374,277 @@ void MainWindow::playOn()
     std::string fen;
     const std::vector<Move> moves = movesFromStart(shownBoard(), fen);
     newGame(view_->flipped() ? Black : White, fen, moves);
+}
+
+void MainWindow::analysisClicked()
+{
+    if (analysis_)
+        startClicked();
+    else
+        startAnalysis();
+}
+
+void MainWindow::startAnalysis()
+{
+    // the moves on the board from its first position, at the shown one, without the game's opponent, clocks and
+    // review; Stockfish started the first time
+    stopPuzzles();
+    stopBot();
+    stopReview();
+    stopClock();
+    analysis_ = true;
+    editing_ = false;
+    replay_ = resigned_ = rated_ = false;
+    flagged_.reset();
+    thinkingMs_.reset();
+    baseMs_ = incrementMs_ = 0;
+    increment_ = 0;
+    askedElo_ = -1;
+    maiaRatingChange_.reset();
+    openingPlies_ = 0;
+    drillTree_.reset();
+    premoveDelay_->stop();
+    premove_ = {};
+    view_->setPremove(-1, -1);
+    view_->clearMarks();
+    analysisRequest_.clear();
+    analysisLines_.clear();
+    analysisError_.clear();
+    if (!analysisEngine_ && stockfishInstalled_) {
+        analysisEngine_ = new Stockfish(1, this, Stockfish::defaultCount());
+        connect(analysisEngine_, &Stockfish::evaluated, this, [this](int id, const std::vector<Stockfish::Line> &lines) {
+            if (!analysis_ || editing_ || id != analysisId_)
+                return;
+            const Board shown = shownBoard();
+            analysisLines_ = toEvaluation(shown, lines);
+            analysisDepth_ = lines.empty() ? 0 : lines.front().depth;
+            refreshAnalysis(shown);
+        });
+        connect(analysisEngine_, &Stockfish::failed, this, [this](const QString &message) {
+            analysisError_ = message;
+            if (analysis_ && !editing_)
+                refreshAnalysis(shownBoard());
+        });
+    }
+    refresh();
+}
+
+void MainWindow::stopAnalysis()
+{
+    if (analysisEngine_)
+        analysisEngine_->clear();
+    ++analysisId_;
+    analysis_ = editing_ = false;
+    view_->setEditing(false);
+    analysisRequest_.clear();
+    analysisLines_.clear();
+    analysisError_.clear();
+}
+
+// A move in the shown position: the line's next move goes on to it, another replaces the moves after it.
+void MainWindow::analysisMove(Move m)
+{
+    const int ply = shownPly();
+    if (ply < board_.plies() && positionAt(ply + 1).lastMove() == m) {
+        showPly(ply + 1);
+        return;
+    }
+    while (board_.plies() > ply)
+        board_.unmakeMove();
+    sans_.resize(size_t(ply));
+    viewPly_ = -1;
+    play(m);
+}
+
+// Stockfish's lines for the shown position, asked for when it changes: the best ones as many as fit, the depth
+// reached, the evaluation on the bar and the best move as an arrow
+void MainWindow::refreshAnalysis(Board shown)
+{
+    const bool over = shown.result() != Result::Ongoing;
+    std::string fen;
+    QStringList moves;
+    for (Move m : movesFromStart(shown, fen))
+        moves << QString::fromStdString(uciName(m));
+    const QString request = QString::fromStdString(fen) + ' ' + moves.join(' ');
+    if (request != analysisRequest_) {
+        analysisRequest_ = request;
+        analysisLines_.clear();
+        analysisDepth_ = 0;
+        ++analysisId_;
+        if (analysisEngine_) {
+            analysisEngine_->clear();
+            if (!over)
+                analysisEngine_->analyse(analysisId_, QString::fromStdString(fen), moves, std::min(3, int(shown.legalMoves().size())));
+        }
+    }
+
+    analysisInfo_->setText(!stockfishInstalled_        ? tr("Stockfish is not installed, see the README.")
+                           : !analysisError_.isEmpty() ? analysisError_
+                           : over                      ? QString()
+                           : analysisLines_.empty()    ? tr("Stockfish is thinking…")
+                                                       : tr("Stockfish, depth %1").arg(analysisDepth_));
+    const Color side = shown.sideToMove();
+    QFont bold = analysisLineLabels_[0]->font();
+    bold.setBold(true);
+    for (size_t k = 0; k < analysisLineLabels_.size(); ++k) {
+        QLabel *label = analysisLineLabels_[k];
+        if (k >= analysisLines_.size()) {
+            label->clear();
+            continue;
+        }
+        // as many moves as fit in the label
+        const EngineLine &line = analysisLines_[k];
+        const QString score = scoreText(line.score, side);
+        const int room = label->contentsRect().width() - QFontMetrics(bold).horizontalAdvance(score + ' ');
+        QString moves = lineText(shown, line.moves, 1);
+        for (int count = 2; count <= int(line.moves.size()); ++count) {
+            const QString longer = lineText(shown, line.moves, count);
+            if (label->fontMetrics().horizontalAdvance(longer) > room)
+                break;
+            moves = longer;
+        }
+        label->setText(QStringLiteral("<b>%1</b> %2").arg(score, moves));
+    }
+    if (analysisLines_.empty()) {
+        view_->setEvaluation(std::nullopt, QString());
+        view_->setHint(-1, -1);
+        return;
+    }
+    // White's chances, all or nothing with a mate
+    const EngineLine &best = analysisLines_.front();
+    const double win = best.score.mate ? (best.score.value > 0 ? 100.0 : 0.0) : winPercent(best.score);
+    view_->setEvaluation(side == White ? win : 100 - win, barText(best.score, side));
+    view_->setHint(best.moves.front().from, best.moves.front().to);
+}
+
+QString MainWindow::analysisStatus(Board shown) const
+{
+    if (editing_)
+        return editError_.isEmpty() ? tr("Left click places the chosen piece, right click empties a square.") : editError_;
+    const QString side = shown.sideToMove() == White ? tr("White") : tr("Black");
+    switch (shown.result()) {
+    case Result::Checkmate:
+        return tr("Checkmate. %1 wins.").arg(shown.sideToMove() == White ? tr("Black") : tr("White"));
+    case Result::Ongoing:
+        return shown.inCheck() ? tr("Check. %1 to move.").arg(side) : tr("%1 to move.").arg(side);
+    default:
+        return statusText(shown.result());
+    }
+}
+
+void MainWindow::editClicked()
+{
+    if (analysisEngine_)
+        analysisEngine_->clear();
+    analysisRequest_.clear();
+    analysisLines_.clear();
+    ++analysisId_;
+    editing_ = true;
+    setEditPosition(shownBoard());
+    view_->setEditing(true);
+    refresh();
+}
+
+// the editor's pieces, side to move and castling as in `board`
+void MainWindow::setEditPosition(const Board &board)
+{
+    for (int square = 0; square < 64; ++square)
+        editSquares_[size_t(square)] = board.at(square);
+    editSide_->setCurrentIndex(board.sideToMove() == White ? 0 : 1);
+    const int rights[] = {WhiteShort, WhiteLong, BlackShort, BlackLong};
+    for (size_t k = 0; k < castle_.size(); ++k)
+        castle_[k]->setChecked(board.castling() & rights[k]);
+    editError_.clear();
+    refreshEditor();
+}
+
+// A left click places the chosen piece, over the one there; a right click empties the square.
+void MainWindow::editSquare(int square, bool remove)
+{
+    if (!editing_)
+        return;
+    editSquares_[size_t(square)] = remove ? 0 : editPieces_->checkedId();
+    editError_.clear();
+    refreshEditor();
+    refresh();
+}
+
+// castling only while its king and rook are on their first squares
+void MainWindow::refreshEditor()
+{
+    const auto on = [this](const char *square, Color side, PieceType type) {
+        return editSquares_[size_t(makeSquare(square[0] - 'a', square[1] - '1'))] == makePiece(side, type);
+    };
+    const bool possible[] = {on("e1", White, King) && on("h1", White, Rook), on("e1", White, King) && on("a1", White, Rook),
+                             on("e8", Black, King) && on("h8", Black, Rook), on("e8", Black, King) && on("a8", Black, Rook)};
+    for (size_t k = 0; k < castle_.size(); ++k) {
+        castle_[k]->setEnabled(possible[k]);
+        if (!possible[k])
+            castle_[k]->setChecked(false);
+    }
+}
+
+// The edited position, without moves, if it can be played; otherwise the status says why.
+void MainWindow::editDone()
+{
+    int kings[2] = {};
+    bool pawnOnEdge = false;
+    for (int square = 0; square < 64; ++square) {
+        const int piece = editSquares_[size_t(square)];
+        if (piece && typeOf(piece) == King)
+            ++kings[colorOf(piece)];
+        if (piece && typeOf(piece) == Pawn && (rankOf(square) == 0 || rankOf(square) == 7))
+            pawnOnEdge = true;
+    }
+    // its FEN
+    std::string fen;
+    for (int rank = 7; rank >= 0; --rank) {
+        int empty = 0;
+        for (int file = 0; file < 8; ++file) {
+            const int piece = editSquares_[size_t(makeSquare(file, rank))];
+            if (!piece) {
+                ++empty;
+                continue;
+            }
+            if (empty)
+                fen += char('0' + empty);
+            empty = 0;
+            const char letter = "?PNBRQK"[typeOf(piece)];
+            fen += colorOf(piece) == White ? letter : char(letter - 'A' + 'a');
+        }
+        if (empty)
+            fen += char('0' + empty);
+        if (rank > 0)
+            fen += '/';
+    }
+    fen += editSide_->currentIndex() == 0 ? " w " : " b ";
+    std::string castling;
+    for (size_t k = 0; k < castle_.size(); ++k)
+        if (castle_[k]->isChecked())
+            castling += "KQkq"[k];
+    fen += (castling.empty() ? "-" : castling) + " - 0 1";
+
+    Board board;
+    if (kings[White] != 1 || kings[Black] != 1)
+        editError_ = tr("Each side needs one king.");
+    else if (pawnOnEdge)
+        editError_ = tr("Pawns cannot stand on the first or last rank.");
+    else if (!board.setFen(fen))
+        editError_ = tr("The side not to move cannot be in check.");
+    else
+        editError_.clear();
+    if (!editError_.isEmpty()) {
+        refresh();
+        return;
+    }
+    editing_ = false;
+    view_->setEditing(false);
+    board_ = board;
+    sans_.clear();
+    viewPly_ = -1;
+    firstSide_ = board_.sideToMove();
+    firstMoveNumber_ = board_.fullmoveNumber();
+    refresh();
 }
 
 Board MainWindow::positionAt(int ply) const
@@ -2326,7 +2731,9 @@ QString MainWindow::openText(const std::string &text, const QString &source, con
             return tr("Could not read %1: %2").arg(source, QString::fromStdString(error));
     }
 
-    // the whole game, shown from its first position
+    // the whole game, shown from its first position, in the analysis board if it is open
+    const bool analysing = analysis_;
+    stopAnalysis();
     stopPuzzles();
     stopBot();
     stopReview();
@@ -2368,6 +2775,8 @@ QString MainWindow::openText(const std::string &text, const QString &source, con
     else
         replayStatus_ = tr("%1: %2 vs %3. %4").arg(kind, playerName(game, "White"), playerName(game, "Black"), outcome);
     refresh();
+    if (analysing)
+        startAnalysis();
     return {};
 }
 
@@ -2758,14 +3167,19 @@ void MainWindow::refreshReview(const Board &shown)
     // the game's widgets, the review's or the puzzles'; the others hidden before these are shown, as each show lays out
     // the window at once, which grows to fit both
     // shows Play on instead of Resign once the game is over
-    const std::vector<QWidget *> sets[] = {{settingsBox_, newGameBox_, takeBack_, gameOver() ? playOn_ : resign_}, {reviewBox_, nextKey_, retry_, playOn_}, {puzzleBox_}};
-    const std::vector<QWidget *> &visible = sets[reviewing_ ? 1 : puzzles_ ? 2 : 0];
-    for (QWidget *widget : std::initializer_list<QWidget *>{settingsBox_, newGameBox_, takeBack_, resign_, playOn_, reviewBox_, nextKey_, retry_, puzzleBox_})
+    const std::vector<QWidget *> sets[] = {{settingsBox_, newGameBox_, takeBack_, gameOver() ? playOn_ : resign_},
+                                           {reviewBox_, nextKey_, retry_, playOn_},
+                                           {puzzleBox_},
+                                           {analysisBox_, playOn_},
+                                           {editorBox_}};
+    const std::vector<QWidget *> &visible = sets[reviewing_ ? 1 : puzzles_ ? 2 : editing_ ? 4 : analysis_ ? 3 : 0];
+    for (QWidget *widget : std::initializer_list<QWidget *>{settingsBox_, newGameBox_, takeBack_, resign_, playOn_, reviewBox_, nextKey_, retry_,
+                                                            puzzleBox_, analysisBox_, editorBox_})
         if (std::find(visible.begin(), visible.end(), widget) == visible.end())
             widget->setVisible(false);
     for (QWidget *widget : visible)
         widget->setVisible(true);
-    view_->setEvaluationBar(reviewing_);
+    view_->setEvaluationBar(reviewing_ || (analysis_ && !editing_ && stockfishInstalled_));
     view_->setHint(-1, -1);
     view_->setBadge(-1);
     if (!reviewing_)

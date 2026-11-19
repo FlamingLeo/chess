@@ -16,7 +16,8 @@ class QTimer;
 // The right mouse button marks a square (click) or draws an arrow (drag); a left click clears them.
 // Changes of position slide the pieces that moved and fade out the ones that left the board.
 // A row above and below the board shows what the side there has taken and its lead in material. For a review it
-// can show an engine's move as an arrow, a move's label as a badge, and an evaluation bar beside the board.
+// can show an engine's move as an arrow, a move's label as a badge, and an evaluation bar beside the board. For a
+// position being edited, it tells which square was clicked instead.
 class BoardView : public QWidget {
     Q_OBJECT
 
@@ -29,6 +30,13 @@ public:
     };
 
     void setPosition(const chess::Board &board, bool animate = true);
+    // pieces to show without a game, as in a position being edited, which may not be one that can be played
+    void setPieces(const std::array<int, 64> &squares);
+    int pieceAt(int sq) const { return squares_[sq]; }
+    // While editing, a click on a square sends squareClicked, and nothing is picked up or marked.
+    void setEditing(bool editing);
+    // a piece on a light square, or on a selected one, as the board draws them
+    static QPixmap squarePixmap(int piece, int size, qreal devicePixelRatio, bool selected);
     // Moves the user may make now; an empty list locks the board. While unlocked, the side to move
     // can pick up any of its pieces, also ones that cannot move. While it is locked, `premoves` are the moves the
     // other side may premove, picking up its pieces the same way.
@@ -84,6 +92,8 @@ signals:
     void premoveChosen(int from, int to);
     // a piece was dropped on a square it cannot move to
     void illegalDrop();
+    // while editing, a left or right click on a square
+    void squareClicked(int square, bool right);
 
 protected:
     void paintEvent(QPaintEvent *event) override;
@@ -121,6 +131,7 @@ private:
     std::vector<chess::Move> premovable_;
     std::pair<int, int> premove_{-1, -1};
     bool flipped_ = false;
+    bool editing_ = false;
     int selected_ = -1;
     bool wasSelected_ = false; // the pressed piece was already selected before the press
     bool pressed_ = false;     // the pressed piece follows the mouse

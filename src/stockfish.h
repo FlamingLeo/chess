@@ -10,29 +10,34 @@
 
 class QProcess;
 
-// Stockfish, the strongest chess engine, for reviewing games. It runs as its own program, stockfish (installed
-// separately, see the README), spoken to over UCI, the text protocol of chess engines: the best few moves of each
-// position, with their scores. Several programs of one thread each evaluate positions side by side, each position
-// from a cleared memory, so its result does not depend on which program evaluated it or what it did before.
+// Stockfish, the strongest chess engine, for reviewing games and the analysis board. It runs as its own program,
+// stockfish (installed separately, see the README), spoken to over UCI, the text protocol of chess engines: the best
+// few moves of each position, with their scores. For a review, several programs of one thread each evaluate
+// positions side by side, each position from a cleared memory, so its result does not depend on which program
+// evaluated it or what it did before. For the analysis board, one program of several threads looks at one position
+// after another, deeper and deeper.
 class Stockfish : public QObject {
     Q_OBJECT
 
 public:
-    // a move it considers: the score for the side to move, and the moves it expects (UCI), this one first
+    // a move it considers: the score for the side to move, the moves it expects (UCI), this one first, and how many
+    // moves deep it searched
     struct Line {
         chess::Score score;
         QStringList moves;
+        int depth = 0;
     };
     static constexpr int multiPv = 3;           // moves evaluated per position
     static constexpr int nodes = 2'000'000;     // positions searched per position evaluated
     static constexpr int movesNodes = 300'000;  // positions searched per move scored by evaluateMoves
+    static constexpr int analysisDepth = 24;    // how deep analyse searches
     // the stockfish program on the PATH, or "" if it is not installed
     static QString program();
     // half the processor's threads, so the game stays responsive
     static int defaultCount();
 
-    // runs up to `count` programs
-    explicit Stockfish(int count, QObject *parent = nullptr);
+    // runs up to `count` programs of `threads` threads each
+    explicit Stockfish(int count, QObject *parent = nullptr, int threads = 1);
     ~Stockfish() override;
 
     // Queues the position after `moves` (UCI, e.g. "e2e4") from `fen`, before the queued ones if `first`; starts
@@ -41,6 +46,10 @@ public:
     void evaluate(int id, const QString &fen, const QStringList &moves, bool first = false);
     // Queues the same for a line for each of `searchMoves` (UCI) instead of the best few, at the back.
     void evaluateMoves(int id, const QString &fen, const QStringList &moves, const QStringList &searchMoves);
+    // Queues the position for the analysis board, at the back: searched to analysisDepth, keeping what the program
+    // found in positions before, with the best `lineCount` lines (at most multiPv) coming with evaluated after each
+    // depth and when the search ends.
+    void analyse(int id, const QString &fen, const QStringList &moves, int lineCount);
     // The queued positions and the ones being evaluated do not come.
     void clear();
 
@@ -57,6 +66,7 @@ private:
         QString fen;
         QStringList moves;
         QStringList searchMoves; // only these, a line each; the best multiPv if empty
+        int analysisLines = 0;   // for analyse, the lines asked for
     };
     // a running program and the position it evaluates
     struct Engine {
@@ -64,6 +74,7 @@ private:
         bool searching = false;
         int searchId = 0;          // of the position being evaluated
         int lineCount = multiPv;   // lines it gives, its MultiPV setting
+        bool analysis = false;     // the search is analyse's
         bool dropped = false;      // its lines are not wanted any more
         std::vector<Line> lines;   // found so far, by multipv number
         QString errors;            // the end of the program's error output
@@ -75,6 +86,7 @@ private:
     void stopped(const QString &message);
 
     int count_;
+    int threads_;
     std::vector<std::unique_ptr<Engine>> engines_;
     std::deque<Request> queue_;
 };

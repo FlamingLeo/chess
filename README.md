@@ -31,7 +31,7 @@ The game looks for `maia3-uci` on the PATH (uv puts it in `~/.local/bin`); witho
 
 ## Stockfish
 
-[Stockfish](https://stockfishchess.org) is the chess engine that reviews games (see Reviewing below). It is not part of the game. Install it with your package manager (`sudo apt install stockfish`), or put the program from its [download page](https://stockfishchess.org/download/) on the PATH, e.g. in `~/.local/bin`. The game looks for `stockfish` on the PATH; without it, **Review game** is greyed out. Stockfish is licensed under the GPL-3.0.
+[Stockfish](https://stockfishchess.org) is the chess engine that reviews games and shows the best lines on the analysis board (see Reviewing and Analysis board below). It is not part of the game. Install it with your package manager (`sudo apt install stockfish`), or put the program from its [download page](https://stockfishchess.org/download/) on the PATH, e.g. in `~/.local/bin`. The game looks for `stockfish` on the PATH; without it, **Review game** is greyed out and the analysis board shows no lines. Stockfish is licensed under the GPL-3.0.
 
 ## Playing
 
@@ -51,6 +51,7 @@ The game looks for `maia3-uci` on the PATH (uv puts it in `~/.local/bin`); witho
 - **Paste game…** opens a game in PGN or a position in FEN that you copied, e.g. from lichess or chess.com.
 - **Review game** lets Stockfish judge every move of a game that has ended or was opened or pasted, see Reviewing.
 - **Puzzles** shows chess puzzles to solve, see Puzzles.
+- **Analysis board** lets you move both sides from the shown position, or set up a position, with Stockfish's best lines, see Analysis board.
 - **New game**: choose your color (White, Black or Random) and press **Start** (Ctrl+N).
 - **Time** in New game gives both sides a clock: None (the default), 3 min + 2 s, 5 min + 3 s, 10 min + 5 s or 15 min + 10 s, where the seconds are added after each move. The clocks are at the right end of the rows above and below the board, the running one highlighted; under 10 s they turn red and show tenths, and a sound warns when your time drops under 10 s (again only after it was above 15 s). As on lichess, each side's first move takes no time; after a chosen opening or a drill, that is its first move after the opening's moves. A side whose time runs out loses, or the game is drawn if the other side cannot checkmate with the pieces it has left. The clocks keep running while you look back, and Take back puts them back to their times after the moves before. The bot delay and the bot's thinking are cut to fit the opponent's time: to a 30th of its time left plus three quarters of the increment, and at most half its time left.
 - **Opening** in New game, to practise one: click it and type words of the opening's name in any order, or its ECO code, e.g. "sicilian najdorf", "grunfeld" or "B90"; accents and case do not matter. Up and Down move through the names found, Enter takes one, and the moves of the selected opening show under the list. New games then start after its moves, against the bot or Maia-3, and Take back stops there. **None** starts from the usual position. The names are lichess's, see below; where several lines have the same name, the shortest one is used, so 3,177 names are listed.
@@ -134,6 +135,15 @@ python3 puzzles/select.py lichess_db_puzzle.csv.zst puzzles/puzzles.qz
 - **Retry** sets up the position before the shown move, to find a better one. Stockfish judges your move; **Try again** takes it back for another try.
 - **Close review** goes back to the game. While reviewing, the settings, Take back, Resign and New game (with Ctrl+Z and Ctrl+N) make room for the review. A new game, or opening or pasting one, also ends the review.
 
+## Analysis board
+
+**Analysis board** takes the moves of the game on the board, also one opened, pasted or being reviewed, at the shown move, and replaces the settings and New game with the analysis box. Opening or pasting a game or position while it is open opens it there. **Close analysis** goes back to a new game; **Puzzles** also closes it.
+
+- Move either side, by clicking or dragging; there is no opponent and no clock. A move at an earlier position replaces the moves after it, except the line's own next move, which just goes forward to it. Left, Right and the move list step through the line.
+- Stockfish searches the shown position deeper and deeper, up to depth 24, with one program of as many threads as a review runs programs (4 on an 8-thread processor) and 64 MB of memory per thread. The box shows the depth reached and the best three lines, each with White's evaluation and as many moves as fit. The bar beside the board shows the evaluation, and an arrow the best move. Each new position shown starts a new search.
+- **Edit position** sets up a position: pick a piece in the box, then left-click squares to place it, over any piece there; right-click empties a square. **Start position** and **Empty board** reset the board. Set the side to move and castling; a castling box can only be ticked while that king and rook are on their first squares. **Done** analyses the position, with no moves yet. It needs one king for each side, no pawn on the first or last rank, and the side not to move not in check; otherwise the status says what is wrong. **Cancel** goes back to the analysis as it was.
+- **Play on** starts a game from the shown position against the chosen opponent, with the side at the bottom of the board yours.
+
 ## Source
 
 - `src/board.*`: rules, move generation, FEN and move notation
@@ -144,11 +154,11 @@ python3 puzzles/select.py lichess_db_puzzle.csv.zst puzzles/puzzles.qz
 - `src/engine.*`: the bot (alpha-beta search with a transposition table) and its levels
 - `src/maia.*`: running Maia-3 and asking it for moves, and running the review script
 - `maia/review.py`: scoring a game's moves with Maia-3 at each rating, for the estimated ratings and how often each move is played
-- `src/stockfish.*`: running Stockfish and asking it for evaluations
+- `src/stockfish.*`: running Stockfish and asking it for evaluations, of a game's positions or deeper and deeper of one
 - `src/review.*`: win chances, accuracy, move labels, estimated ratings, move chances by rating and practical chances
 - `src/badges.*`, `src/evalgraph.*`: the label badges and the graph of a review
 - `src/boardview.*`, `src/pieces.*`: the board widget, its animations, the taken pieces, the clocks and piece drawing
 - `src/clock.*`: the clock's face, the bot's time for a move and the human-like thinking time
-- `src/mainwindow.*`: the window, game flow, opening drills, looking back, reviewing, puzzles, saving, opening and settings, and the bot's thread
+- `src/mainwindow.*`: the window, game flow, opening drills, looking back, reviewing, puzzles, the analysis board and its position editor, saving, opening and settings, and the bot's thread
 - `src/sounds.*`: which sounds a move gets, mixing them, and the audio output
 - `install.sh`: building and installing the game with a menu entry, and removing it

@@ -79,6 +79,44 @@ void BoardView::setPosition(const Board &board, bool animate)
     update();
 }
 
+void BoardView::setPieces(const std::array<int, 64> &squares)
+{
+    frameTimer_->stop();
+    slides_.clear();
+    fading_.clear();
+    squares_ = squares;
+    selected_ = -1;
+    pressed_ = dragging_ = false;
+    droppedAt_ = -1;
+    captures_.clear();
+    lastMove_ = {};
+    checkSquare_ = -1;
+    update();
+}
+
+void BoardView::setEditing(bool editing)
+{
+    editing_ = editing;
+    selected_ = -1;
+    pressed_ = dragging_ = false;
+    markFrom_ = -1;
+    if (editing)
+        clearMarks();
+    update();
+}
+
+QPixmap BoardView::squarePixmap(int piece, int size, qreal devicePixelRatio, bool selected)
+{
+    QPixmap pixmap(QSize(size, size) * devicePixelRatio);
+    pixmap.setDevicePixelRatio(devicePixelRatio);
+    pixmap.fill(lightSquare);
+    QPainter painter(&pixmap);
+    if (selected)
+        painter.fillRect(QRectF(0, 0, size, size), selectedColor);
+    drawPiece(painter, QRectF(0, 0, size, size), piece);
+    return pixmap;
+}
+
 void BoardView::setMovable(std::vector<Move> moves, std::vector<Move> premoves)
 {
     movable_ = std::move(moves);
@@ -452,6 +490,12 @@ void BoardView::animateFrom(const std::array<int, 64> &before)
 
 void BoardView::mousePressEvent(QMouseEvent *event)
 {
+    if (editing_) {
+        const int sq = squareAt(event->position());
+        if (sq >= 0 && (event->button() == Qt::LeftButton || event->button() == Qt::RightButton))
+            emit squareClicked(sq, event->button() == Qt::RightButton);
+        return;
+    }
     if (event->button() == Qt::RightButton) {
         markFrom_ = squareAt(event->position());
         mousePos_ = event->position();
@@ -491,6 +535,8 @@ void BoardView::mouseMoveEvent(QMouseEvent *event)
 
 void BoardView::mouseReleaseEvent(QMouseEvent *event)
 {
+    if (editing_)
+        return;
     if (event->button() == Qt::RightButton) {
         const int to = squareAt(event->position());
         if (markFrom_ >= 0 && to >= 0)

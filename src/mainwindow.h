@@ -17,9 +17,11 @@ class BoardView;
 class EvalGraph;
 class Maia;
 class Stockfish;
+class QButtonGroup;
 class QCheckBox;
 class QComboBox;
 class QFrame;
+class QGroupBox;
 class QLabel;
 class QPushButton;
 class QTableWidget;
@@ -62,6 +64,8 @@ public:
     // Shows a puzzle by its index in puzzleSet(), in the puzzles; -1 for none.
     void showPuzzle(int index);
     bool inPuzzles() const { return puzzles_; }
+    bool inAnalysis() const { return analysis_; }
+    bool editingPosition() const { return editing_; }
     int puzzleIndex() const { return puzzleIndex_; }
     // a side's time left in ms in a game with a clock
     qint64 timeLeft(chess::Color side) const;
@@ -106,6 +110,20 @@ private:
     void setMissed(bool missed);
     void takeBack();
     void resign();
+    // The analysis board: the game's moves from its first position, both sides moved by the user, with Stockfish's
+    // best lines for the shown position. A move at an earlier position replaces the moves after it.
+    void analysisClicked();
+    void startAnalysis();
+    void stopAnalysis();
+    void analysisMove(chess::Move m);
+    void refreshAnalysis(chess::Board shown);
+    QString analysisStatus(chess::Board shown) const;
+    // the position editor of the analysis board: pieces placed on the squares, the side to move and castling
+    void editClicked();
+    void setEditPosition(const chess::Board &board);
+    void editSquare(int square, bool remove);
+    void refreshEditor();
+    void editDone();
     // Stops the clock that runs, then starts the clock of the side to move once each side has made a move after the
     // opening, unless the game is over.
     void startClock();
@@ -286,6 +304,28 @@ private:
     int drillWrong_ = 0;
     int drillTries_ = 0;
     QPushButton *drill_;
+
+    // the analysis board, and its position editor. Stockfish's lines are asked for each position shown, its
+    // start FEN and moves kept to tell when it changes; lines of an earlier one, by id, are dropped.
+    bool analysis_ = false;
+    bool editing_ = false;
+    Stockfish *analysisEngine_ = nullptr; // started when first needed
+    int analysisId_ = 0;
+    QString analysisRequest_;
+    chess::Evaluation analysisLines_;
+    int analysisDepth_ = 0;
+    QString analysisError_;
+    QPushButton *analysisButton_;
+    QGroupBox *analysisBox_;
+    QLabel *analysisInfo_;
+    std::array<QLabel *, 3> analysisLineLabels_;
+    QPushButton *editPosition_;
+    QGroupBox *editorBox_;
+    QButtonGroup *editPieces_; // by piece
+    QComboBox *editSide_;
+    std::array<QCheckBox *, 4> castle_; // by castling right: White short, White long, Black short, Black long
+    std::array<int, 64> editSquares_{};
+    QString editError_;
 
     // the user's rating against Maia-3 and the games it comes from. A game counts if it was started with Start or Drill
     // opening, no move was taken back, each side made a move after the opening, and Maia-3 played every move of the
