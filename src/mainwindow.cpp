@@ -68,8 +68,10 @@ constexpr int commentBorder = 2;
 constexpr int commentGap = 6;
 constexpr int bestBorder = 1;
 
-// Stockfish's ids for the practical chances' lines start here, the review's positions at 0
+// Stockfish's ids for the practical chances' lines start here, and for the threats' after them; the review's
+// positions start at 0
 constexpr int practicalIds = 1 << 20;
+constexpr int threatIds = 1 << 21;
 
 // the text with each move number joined to its move by a no-break space, so a wrapped line keeps them together
 QString keepMoveNumbers(const QString &text)
@@ -642,7 +644,7 @@ MainWindow::MainWindow()
 
     pieceIcons_ = new QCheckBox(tr("Piece icons in moves"));
     pieceIcons_->setObjectName("pieceIcons");
-    pieceIcons_->setToolTip(tr("Show the pieces in the move list and the review's best line as images instead of letters, e.g. a knight for N"));
+    pieceIcons_->setToolTip(tr("Show the pieces in the move list and the review's lines as images instead of letters, e.g. a knight for N"));
 
     takeBack_ = new QPushButton(tr("Take back"));
     takeBack_->setObjectName("takeBack");
@@ -750,7 +752,8 @@ MainWindow::MainWindow()
     rating_->setVisible(maiaReviewInstalled_);
 
     // what the review says about the shown move, in a box of one height coloured by the move's label: the badge
-    // and the verdict, then the evaluation, the best line in a box of its own, and the other lines
+    // and the verdict, then the evaluation and why, the best line and the best reply in a box of their own, and the
+    // other lines
     commentBox_ = new QFrame;
     commentBox_->setObjectName("commentBox");
     commentBadge_ = new QLabel;
@@ -784,22 +787,27 @@ MainWindow::MainWindow()
     bestBox_->setObjectName("bestBox");
     bestLine_ = new MoveLine;
     bestLine_->setObjectName("bestLine");
+    replyLine_ = new MoveLine;
+    replyLine_->setObjectName("replyLine");
     auto *bestLayout = new QVBoxLayout(bestBox_);
     bestLayout->setContentsMargins(6, 3, 6, 3);
+    bestLayout->setSpacing(0);
     bestLayout->addWidget(bestLine_);
+    bestLayout->addWidget(replyLine_);
     commentLayout->addLayout(commentHead);
     commentLayout->addWidget(comment_);
     commentLayout->addWidget(bestBox_);
     commentLayout->addWidget(commentNotes_);
     commentLayout->addStretch(1);
-    // room inside the border for the title, the evaluation, two rows of the best line in its box, and the time (with
-    // Maia-3's two lines before it), as their text takes them: the arrow and the minus can come from a taller font
+    // room inside the border for the title, the evaluation and a line of why, three rows of the best line and reply in
+    // their box, and the time (with Maia-3's two lines before it), as their text takes them: the arrow and the minus
+    // can come from a taller font
     const auto textHeight = [](const QFont &font, const QString &text) {
         return QFontMetrics(font).boundingRect(QRect(0, 0, 100000, 100000), 0, text).height();
     };
     commentBox_->setFixedHeight(2 * commentBorder + 12 + std::max(badgeSize_, textHeight(bold, QStringLiteral("Ag\u2026!"))) + 2 +
-                                textHeight(comment_->font(), QStringLiteral("Evaluation: \u22120.0 \u2192 +0.0")) + 2 + 2 * bestBorder + 6 +
-                                2 * bestLine_->rowHeight() + 2 +
+                                textHeight(comment_->font(), QStringLiteral("Evaluation: \u22120.0 \u2192 +0.0\nAg")) + 2 + 2 * bestBorder + 6 +
+                                3 * bestLine_->rowHeight() + 2 +
                                 textHeight(comment_->font(), maiaReviewInstalled_ ? QStringLiteral("Ag\nAg\nAg") : QStringLiteral("Ag")));
 
     reviewBox_ = new QWidget;
@@ -1144,6 +1152,7 @@ MainWindow::MainWindow()
         moveDelegate->pieceIcons = on;
         moves_->viewport()->update();
         bestLine_->setPieceIcons(on);
+        replyLine_->setPieceIcons(on);
         if (reviewing_)
             refresh();
     });
@@ -1181,11 +1190,15 @@ MainWindow::MainWindow()
         refresh();
     });
     connect(graph_, &EvalGraph::positionClicked, this, &MainWindow::showPly);
-    // a review position's lines, its lines for the practical chances, or those of the position after a move tried
-    // again
+    // a review position's lines, what a move threatens, its lines for the practical chances, or those of the
+    // position after a move tried again
     connect(stockfish_, &Stockfish::evaluated, this, [this](int id, const std::vector<Stockfish::Line> &lines) {
         if (id >= 0 && reviewing_ && id < int(evals_.size())) {
             evaluated(id, toEvaluation(positionAt(id), lines));
+        } else if (id >= threatIds && reviewing_ && id - threatIds < int(threatEvals_.size())) {
+            const int ply = id - threatIds;
+            threatEvals_[ply] = toEvaluation(*threatPosition(positionAt(ply), positionAt(ply + 1).lastMove()), lines);
+            refresh();
         } else if (id >= practicalIds && reviewing_ && id - practicalIds < int(practicalEvals_.size())) {
             practicalEvals_[id - practicalIds] = toEvaluation(positionAt(id - practicalIds), lines);
             refresh();
@@ -2886,6 +2899,8 @@ void MainWindow::reviewClicked()
 
     // every position in order; where the game has ended there is nothing to ask
     evals_.assign(moves.size() + 1, std::nullopt);
+    threatEvals_.assign(moves.size(), std::nullopt);
+    threatAsked_.assign(moves.size(), false);
     QStringList uci;
     for (size_t i = 0; i <= moves.size() && stockfishError_.isEmpty(); ++i) {
         const Result result = board.result();
@@ -2931,6 +2946,8 @@ void MainWindow::stopReview()
     stockfishError_.clear();
     evals_.clear();
     labels_.clear();
+    threatEvals_.clear();
+    threatAsked_.clear();
     accuracy_.reset();
     retryPly_ = -1;
     retryMove_ = {};
@@ -2960,6 +2977,9 @@ void MainWindow::updateReview()
     start.setFen(fen);
     labels_ = labelMoves(evals_, start, moves, bookMoves_, maiaScores_ ? maiaScores_->chances : std::vector<MoveChances>{},
                          {chanceRating(White), chanceRating(Black)});
+    for (int i = 0; i < int(labels_.size()) && i < int(threatAsked_.size()); ++i)
+        if (labels_[i] && *labels_[i] != Label::Book && *labels_[i] <= Label::Good && !threatAsked_[i])
+            askThreat(i);
     std::vector<double> wins;
     for (int i = 0; i < int(evals_.size()); ++i)
         if (const std::optional<double> win = whiteWin(i))
@@ -3003,6 +3023,28 @@ bool MainWindow::practicalScoring() const
     return std::any_of(practicalEvals_.begin(), practicalEvals_.end(), [](const auto &e) { return !e.has_value(); });
 }
 
+// Asks Stockfish what the move after `ply` moves threatens, a good move's. A capture's threats are not told, so
+// there is nothing to search after one, nor where the opponent is in check or the game has ended.
+void MainWindow::askThreat(int ply)
+{
+    threatAsked_[ply] = true;
+    const Move move = positionAt(ply + 1).lastMove();
+    const std::optional<Board> flipped = move.isCapture() ? std::nullopt : threatPosition(positionAt(ply), move);
+    if (!flipped) {
+        threatEvals_[ply] = Evaluation{};
+        return;
+    }
+    stockfish_->evaluateLine(threatIds + ply, QString::fromStdString(flipped->fen()), {});
+}
+
+bool MainWindow::threatsSearching() const
+{
+    for (size_t i = 0; i < threatAsked_.size(); ++i)
+        if (threatAsked_[i] && !threatEvals_[i])
+            return true;
+    return false;
+}
+
 // the mover's practical chances in the position after `ply` moves, once Stockfish has scored its likely moves
 std::optional<double> MainWindow::practicalWin(int ply) const
 {
@@ -3022,7 +3064,86 @@ const char *const verdicts[] = {QT_TRANSLATE_NOOP("MainWindow", "%1 is a book mo
                                 QT_TRANSLATE_NOOP("MainWindow", "%1 is a miss"),         QT_TRANSLATE_NOOP("MainWindow", "%1 is a blunder")};
 static_assert(std::size(verdicts) == labelCount);
 
+const char *const pieceNouns[] = {"", QT_TRANSLATE_NOOP("MainWindow", "pawn"), QT_TRANSLATE_NOOP("MainWindow", "knight"),
+                                  QT_TRANSLATE_NOOP("MainWindow", "bishop"), QT_TRANSLATE_NOOP("MainWindow", "rook"),
+                                  QT_TRANSLATE_NOOP("MainWindow", "queen"), QT_TRANSLATE_NOOP("MainWindow", "king")};
+const char *const piecePlurals[] = {"", QT_TRANSLATE_NOOP("MainWindow", "pawns"), QT_TRANSLATE_NOOP("MainWindow", "knights"),
+                                    QT_TRANSLATE_NOOP("MainWindow", "bishops"), QT_TRANSLATE_NOOP("MainWindow", "rooks"),
+                                    QT_TRANSLATE_NOOP("MainWindow", "queens"), QT_TRANSLATE_NOOP("MainWindow", "kings")};
+
+// pieces as in "a rook and two pawns", the most valuable first; empty if there are none or they are of more than
+// `kinds` types
+QString piecesText(std::vector<PieceType> types, size_t kinds)
+{
+    static constexpr int order[] = {0, 1, 2, 2, 3, 4, 5}; // a bishop and a knight count the same, the bishop first
+    std::sort(types.begin(), types.end(), [](PieceType a, PieceType b) { return order[a] != order[b] ? order[a] > order[b] : a > b; });
+    QStringList parts;
+    for (size_t i = 0; i < types.size();) {
+        size_t n = 1;
+        while (i + n < types.size() && types[i + n] == types[i])
+            ++n;
+        parts << (n == 1   ? translated("a %1").arg(translated(pieceNouns[types[i]]))
+                  : n == 2 ? translated("two %1").arg(translated(piecePlurals[types[i]]))
+                  : n == 3 ? translated("three %1").arg(translated(piecePlurals[types[i]]))
+                           : translated("%1 %2").arg(n).arg(translated(piecePlurals[types[i]])));
+        i += n;
+    }
+    if (parts.isEmpty() || parts.size() > int(kinds))
+        return {};
+    return parts.size() == 1 ? parts[0] : translated("%1 and %2").arg(parts.mid(0, parts.size() - 1).join(", "), parts.back());
+}
+
+// what a reason's line wins: "the knight on c3", "a knight", "a rook for a bishop", "the exchange", or "material"
+// where that is not just the pieces or they are of more than two types, or one for what is given
+QString materialText(const Reason &reason)
+{
+    if (!reason.exact || reason.won.empty())
+        return translated("material");
+    if (reason.won.size() == 1 && reason.given.empty() && reason.won[0].second >= 0)
+        return translated("the %1 on %2").arg(translated(pieceNouns[reason.won[0].first]), QString::fromStdString(squareName(reason.won[0].second)));
+    std::vector<PieceType> won;
+    for (auto [type, square] : reason.won)
+        won.push_back(type);
+    if (won == std::vector{Rook} && reason.given.size() == 1 && (reason.given[0] == Knight || reason.given[0] == Bishop))
+        return translated("the exchange");
+    const QString wonText = piecesText(won, 2), givenText = piecesText(reason.given, 1);
+    if (wonText.isEmpty() || (!reason.given.empty() && givenText.isEmpty()))
+        return translated("material");
+    return reason.given.empty() ? wonText : translated("%1 for %2").arg(wonText, givenText);
+}
+
 } // namespace
+
+QString reasonText(const Reason &reason, Color mover)
+{
+    using Kind = Reason::Kind;
+    const QString move = QString::fromStdString(reason.move);
+    switch (reason.kind) {
+    case Kind::None:
+        return {};
+    case Kind::AllowsMate:
+        return reason.mate == 1 ? translated("This allows mate: %1.").arg(move) : translated("This allows mate in %1, starting with %2.").arg(reason.mate).arg(move);
+    case Kind::MissesMate:
+        return reason.mate == 1 ? translated("%1 would have been mate.").arg(move) : translated("%1 would have forced mate in %2.").arg(move).arg(reason.mate);
+    case Kind::ForcesMate: {
+        const QString side = mover == White ? translated("White") : translated("Black");
+        return reason.mate == 1 ? translated("After this, %1 mates next move.").arg(side) : translated("After this, %1 mates in %2.").arg(side).arg(reason.mate);
+    }
+    case Kind::ThreatensMate:
+        return reason.mate == 1 ? translated("This threatens %1.").arg(move) : translated("This threatens mate in %1, starting with %2.").arg(reason.mate).arg(move);
+    case Kind::Hangs:
+        return translated("This hangs the %1 on %2.").arg(translated(pieceNouns[reason.won[0].first]), QString::fromStdString(squareName(reason.won[0].second)));
+    case Kind::Allows:
+        return translated("This allows %1, which wins %2.").arg(move, materialText(reason));
+    case Kind::MissedWin:
+        return translated("%1 would have won %2.").arg(move, materialText(reason));
+    case Kind::MissedRecapture:
+        return translated("%1 would have taken back the %2.").arg(move, translated(pieceNouns[reason.won[0].first]));
+    case Kind::Threatens:
+        return translated("This threatens %1, winning %2.").arg(move, materialText(reason));
+    }
+    return {};
+}
 
 // What the review says about the move to the position after `ply` moves: as many moves of the best line as the
 // comment's box has room for
@@ -3070,17 +3191,26 @@ MainWindow::Comment MainWindow::moveComment(int ply) const
     for (const QString &line : {maia, practical, time})
         if (!line.isEmpty())
             comment.notes << line;
-    for (int count = 8; bestShown && count > 0; --count) {
-        comment.best = lineText(positionAt(i), best.moves, count);
+    // why, and after a bad move the opponent's best reply
+    const Evaluation *threat = i < int(threatEvals_.size()) && threatEvals_[i] ? &*threatEvals_[i] : nullptr;
+    const QString reason = reasonText(explainMove(positionAt(i), positionAt(ply).lastMove(), label, *evals_[i], *evals_[ply], threat), sideAt(i));
+    if (!reason.isEmpty())
+        comment.lines << reason;
+    const EngineLine &reply = evals_[ply]->front();
+    const bool replyShown = label >= Label::Inaccuracy && !reply.moves.empty();
+    for (int count = 8; (bestShown || replyShown) && count > 0; --count) {
+        comment.best = bestShown ? lineText(positionAt(i), best.moves, count) : QString();
+        comment.reply = replyShown ? lineText(positionAt(ply), reply.moves, count) : QString();
         if (commentFits(comment))
             return comment;
     }
     comment.best.clear();
+    comment.reply.clear();
     return comment;
 }
 
-// whether the comment's title, beside its badge, its lines, the best line in its box and the lines under it fit in
-// the comment's box
+// whether the comment's title, beside its badge, its lines, the best line and the best reply in their box and the
+// lines under it fit in the comment's box
 bool MainWindow::commentFits(const Comment &comment) const
 {
     const QRect room = commentBox_->contentsRect().marginsRemoved(commentBox_->layout()->contentsMargins());
@@ -3094,10 +3224,14 @@ bool MainWindow::commentFits(const Comment &comment) const
     int used = std::max(comment.label ? badgeSize_ : 0, height(commentTitle_, room.width() - badge, keepMoveNumbers(comment.title)));
     if (!comment.lines.isEmpty())
         used += spacing + height(comment_, room.width(), keepMoveNumbers(comment.lines.join('\n')));
-    if (!comment.best.isEmpty()) {
+    if (!comment.best.isEmpty() || !comment.reply.isEmpty()) {
         const QMargins margins = bestBox_->layout()->contentsMargins();
-        used += spacing + 2 * bestBorder + margins.top() + margins.bottom() +
-                bestLine_->heightFor(tr("Best:"), comment.best, room.width() - 2 * bestBorder - margins.left() - margins.right());
+        const int width = room.width() - 2 * bestBorder - margins.left() - margins.right();
+        used += spacing + 2 * bestBorder + margins.top() + margins.bottom();
+        if (!comment.best.isEmpty())
+            used += bestLine_->heightFor(tr("Best:"), comment.best, width);
+        if (!comment.reply.isEmpty())
+            used += replyLine_->heightFor(tr("Best reply:"), comment.reply, width);
     }
     if (!comment.notes.isEmpty())
         used += spacing + height(commentNotes_, room.width(), comment.notes.join('\n'));
@@ -3113,7 +3247,10 @@ void MainWindow::showComment(const Comment &comment)
     commentTitle_->setText(keepMoveNumbers(comment.title));
     comment_->setText(keepMoveNumbers(comment.lines.join('\n')));
     bestLine_->setLine(tr("Best:"), comment.best);
-    bestBox_->setVisible(!comment.best.isEmpty());
+    bestLine_->setVisible(!comment.best.isEmpty());
+    replyLine_->setLine(tr("Best reply:"), comment.reply);
+    replyLine_->setVisible(!comment.reply.isEmpty());
+    bestBox_->setVisible(!comment.best.isEmpty() || !comment.reply.isEmpty());
     commentNotes_->setText(comment.notes.join('\n'));
     commentNotes_->setVisible(!comment.notes.isEmpty());
     commentNotes_->setToolTip(comment.toolTip);
@@ -3122,7 +3259,7 @@ void MainWindow::showComment(const Comment &comment)
     const QColor fill = comment.label ? QColor::fromRgbF(base.redF() * 0.85 + edge.redF() * 0.15, base.greenF() * 0.85 + edge.greenF() * 0.15,
                                                          base.blueF() * 0.85 + edge.blueF() * 0.15)
                                       : base;
-    // the best line on the base colour, in a line of the label's colour
+    // the best line and reply on the base colour, in a line of the label's colour
     const QString sheet = QStringLiteral("#commentBox { border: %1px solid %2; border-radius: 6px; background-color: %3; } "
                                          "#bestBox { border: %4px solid %2; border-radius: 4px; background-color: %5; }")
                               .arg(commentBorder)

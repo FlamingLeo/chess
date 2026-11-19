@@ -46,6 +46,8 @@ public:
     void evaluate(int id, const QString &fen, const QStringList &moves, bool first = false);
     // Queues the same for a line for each of `searchMoves` (UCI) instead of the best few, at the back.
     void evaluateMoves(int id, const QString &fen, const QStringList &moves, const QStringList &searchMoves);
+    // Queues the same for the best line only, searched as long as one of evaluateMoves's, at the back.
+    void evaluateLine(int id, const QString &fen, const QStringList &moves);
     // Queues the position for the analysis board, at the back: searched to analysisDepth, keeping what the program
     // found in positions before, with the best `lineCount` lines (at most multiPv) coming with evaluated after each
     // depth and when the search ends.
@@ -67,6 +69,7 @@ private:
         QStringList moves;
         QStringList searchMoves; // only these, a line each; the best multiPv if empty
         int analysisLines = 0;   // for analyse, the lines asked for
+        bool single = false;     // for evaluateLine
     };
     // a running program and the position it evaluates
     struct Engine {

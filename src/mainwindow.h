@@ -31,6 +31,9 @@ class QTimer;
 class QToolButton;
 class Sounds;
 
+// a reason the review gives for a move by `mover`, as a sentence, e.g. "This hangs the knight on c3."
+QString reasonText(const chess::Reason &reason, chess::Color mover);
+
 class MainWindow : public QWidget {
     Q_OBJECT
 
@@ -60,6 +63,8 @@ public:
     bool maiaScoring() const { return maiaScoring_; }
     // Stockfish is scoring Maia-3's likely moves for the practical chances
     bool practicalScoring() const;
+    // Stockfish is searching what good moves threaten
+    bool threatsSearching() const;
     // the puzzles built into the game, read on first use
     static const chess::PuzzleSet &puzzleSet();
     // Shows a puzzle by its index in puzzleSet(), in the puzzles; -1 for none.
@@ -166,14 +171,16 @@ private:
     void updateReview();
     std::optional<double> whiteWin(int ply) const;
     void askPractical(int ply);
+    void askThreat(int ply);
     std::optional<double> practicalWin(int ply) const;
     // what the review says about a move: its label if it has one, a title, lines of detail, the best line's moves
-    // where it is shown, the lines under it, and what those mean
+    // and the opponent's best reply where they are shown, the lines under them, and what those mean
     struct Comment {
         std::optional<chess::Label> label;
         QString title;
         QStringList lines;
         QString best = {};
+        QString reply = {};
         QStringList notes = {};
         QString toolTip = {};
     };
@@ -256,6 +263,10 @@ private:
     // for the practical chances, Stockfish's lines for the moves practicalMoves adds in each position before a move:
     // empty where it adds none, unknown until scored; no entries before Maia-3 has scored the game
     std::vector<std::optional<chess::Evaluation>> practicalEvals_;
+    // what each good move threatens: Stockfish's line in threatPosition after it, empty where there is nothing to
+    // search, unknown until searched and for the other moves
+    std::vector<std::optional<chess::Evaluation>> threatEvals_;
+    std::vector<bool> threatAsked_;
 
     BoardView *view_;
     QLabel *status_;
@@ -294,6 +305,7 @@ private:
     QLabel *comment_;            // the comment's lines over the best line
     QFrame *bestBox_;
     MoveLine *bestLine_;
+    MoveLine *replyLine_;        // the opponent's best reply, after a bad move
     QLabel *commentNotes_;       // and under it
     QComboBox *color_;
     QComboBox *time_;

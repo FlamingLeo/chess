@@ -73,6 +73,50 @@ struct Sacrifice {
 };
 Sacrifice sacrificedMaterial(Board board, Move move);
 
+// Why a move was good or bad, as far as the board and Stockfish's lines show it for sure; one reason at most, none
+// for a book move. Mates come first, from Stockfish's scores. Then, for a move labelled Inaccuracy or worse, the
+// material it loses or misses, by each line's material after its first reasonPlies half-moves from the position
+// before the move and on while it captures, the captures after those played out (a line whose captures run into a
+// mate says nothing), with the pieces each side takes along it, less those that trade evenly (of the same value, on
+// the same square first). The move counts if it leaves at least a pawn less than the best line. Its reason is what
+// the opponent's reply wins, if the best line loses a pawn at most and the reply's line wins at least as much as the
+// best line from the position before the move, a single pawn only where the reply is a capture or a check; otherwise
+// what the best line wins, if at least as much, where its first move is a capture or a check and the played line
+// takes none of its pieces (none of the same type, no pawn on the same square). For a good move (Good or better) that
+// takes nothing, what it threatens: a mate, or at least threatGain in material, that the mover would win with another
+// move, by a line that takes something and does not start with a capture the mover could make before the move.
+inline constexpr int reasonPlies = 4;
+inline constexpr int threatGain = 2;
+struct Reason {
+    enum class Kind {
+        None,
+        AllowsMate,      // the opponent mates in `mate` moves, starting with `move`, and could not before
+        MissesMate,      // `move` would have mated in `mate`, which the move played does not
+        ForcesMate,      // the move mates in `mate` moves
+        ThreatensMate,   // with another move, the mover would mate in `mate`, starting with `move`
+        Hangs,           // the opponent's reply `move` takes won[0] for nothing
+        Allows,          // the opponent's reply `move` starts a line that wins material
+        MissedWin,       // `move` would have won material
+        MissedRecapture, // `move` would have taken back won[0], the piece that took the mover's on the last move
+        Threatens,       // with another move, the mover would win material, starting with `move`
+    };
+    Kind kind = Kind::None;
+    int mate = 0;
+    std::string move = {}; // in SAN
+    // what the line takes and the squares it is taken on, -1 where it is taken back there, and what it gives for that
+    // of other types; not exact where the material won is not just these pieces, e.g. with a promotion
+    std::vector<std::pair<PieceType, int>> won = {};
+    std::vector<PieceType> given = {};
+    bool exact = true;
+    bool operator==(const Reason &) const = default;
+};
+// `board` is the position before `move`; `before` and `after` are Stockfish's lines there and after the move, and
+// `threat` its lines in threatPosition(board, move), where it searched that.
+Reason explainMove(const Board &board, Move move, Label label, const Evaluation &before, const Evaluation &after, const Evaluation *threat = nullptr);
+// The position after `move` with the mover to move again, to search what it threatens; empty if the opponent is in
+// check there or the game has ended.
+std::optional<Board> threatPosition(Board board, Move move);
+
 // The ratings at which Maia-3 scores a game's moves, and a side's scores there for the estimated rating: the sum of
 // the log probabilities of its moves, with both players at that rating
 inline constexpr std::array<int, 13> ratingGrid{400, 600, 800, 1000, 1200, 1400, 1600, 1800, 2000, 2200, 2400, 2600, 2800};

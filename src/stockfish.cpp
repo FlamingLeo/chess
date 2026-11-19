@@ -89,6 +89,12 @@ void Stockfish::evaluateMoves(int id, const QString &fen, const QStringList &mov
     next();
 }
 
+void Stockfish::evaluateLine(int id, const QString &fen, const QStringList &moves)
+{
+    queue_.push_back({id, fen, moves, {}, 0, true});
+    next();
+}
+
 void Stockfish::analyse(int id, const QString &fen, const QStringList &moves, int lineCount)
 {
     queue_.push_back({id, fen, moves, {}, std::clamp(lineCount, 1, multiPv)});
@@ -120,7 +126,10 @@ void Stockfish::next()
         engine->analysis = request.analysisLines > 0;
         engine->dropped = false;
         engine->lines.clear();
-        const int lineCount = engine->analysis ? request.analysisLines : request.searchMoves.isEmpty() ? multiPv : int(request.searchMoves.size());
+        const int lineCount = engine->analysis         ? request.analysisLines
+                              : request.single         ? 1
+                              : request.searchMoves.isEmpty() ? multiPv
+                                                       : int(request.searchMoves.size());
         if (engine->lineCount != lineCount) {
             engine->lineCount = lineCount;
             send(*engine, QString("setoption name MultiPV value %1").arg(lineCount));
@@ -130,6 +139,8 @@ void Stockfish::next()
         send(*engine, "position fen " + request.fen + (request.moves.isEmpty() ? QString() : " moves " + request.moves.join(' ')));
         if (engine->analysis)
             send(*engine, QString("go depth %1").arg(analysisDepth));
+        else if (request.single)
+            send(*engine, QString("go nodes %1").arg(movesNodes));
         else if (request.searchMoves.isEmpty())
             send(*engine, QString("go nodes %1").arg(nodes));
         else
