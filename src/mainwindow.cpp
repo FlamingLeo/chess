@@ -51,6 +51,7 @@
 #include "clock.h"
 #include "evalgraph.h"
 #include "maia.h"
+#include "moveline.h"
 #include "openings.h"
 #include "pgn.h"
 #include "pieces.h"
@@ -61,9 +62,11 @@ using namespace chess;
 
 namespace {
 
-// the width of the line around the review's comment, and the gap between its badge and title
+// the width of the line around the review's comment, the gap between its badge and title, and the width of the
+// line around its best line
 constexpr int commentBorder = 2;
 constexpr int commentGap = 6;
+constexpr int bestBorder = 1;
 
 // Stockfish's ids for the practical chances' lines start here, the review's positions at 0
 constexpr int practicalIds = 1 << 20;
@@ -169,31 +172,8 @@ private:
         if (group == QPalette::Normal && !(opt.state & QStyle::State_Active))
             group = QPalette::Inactive;
         painter->save();
-        painter->setFont(opt.font);
-        const QColor text = opt.palette.color(group, QPalette::Text);
-        painter->setPen(text);
-        const QFontMetricsF metrics(opt.font);
-        const qreal icon = std::round(metrics.height() * 1.25);
-        const Color color = text.lightness() > 128 ? White : Black;
-        qreal x = area.left();
-        QString run;
-        auto drawRun = [&] {
-            painter->drawText(QRectF(x, area.top(), area.right() + 1 - x, area.height()), Qt::AlignLeft | Qt::AlignVCenter, run);
-            x += metrics.horizontalAdvance(run);
-            run.clear();
-        };
-        for (QChar c : san) {
-            const int i = letters.indexOf(c);
-            if (i < 0) {
-                run += c;
-                continue;
-            }
-            drawRun();
-            const QRectF square(std::round(x), std::round(area.center().y() + 0.5 - icon / 2), icon, icon);
-            drawPiece(*painter, square, makePiece(color, PieceType(Knight + i)));
-            x += icon * 0.9; // the images have a margin
-        }
-        drawRun();
+        painter->setPen(opt.palette.color(group, QPalette::Text));
+        drawPieceText(painter, opt.font, san, area.left(), QRectF(area), area.center().y() + 0.5, std::round(QFontMetricsF(opt.font).height() * 1.25));
         painter->restore();
     }
 };
@@ -662,7 +642,7 @@ MainWindow::MainWindow()
 
     pieceIcons_ = new QCheckBox(tr("Piece icons in moves"));
     pieceIcons_->setObjectName("pieceIcons");
-    pieceIcons_->setToolTip(tr("Show the pieces in the move list as images instead of letters, e.g. a knight for N"));
+    pieceIcons_->setToolTip(tr("Show the pieces in the move list and the review's best line as images instead of letters, e.g. a knight for N"));
 
     takeBack_ = new QPushButton(tr("Take back"));
     takeBack_->setObjectName("takeBack");
@@ -770,7 +750,7 @@ MainWindow::MainWindow()
     rating_->setVisible(maiaReviewInstalled_);
 
     // what the review says about the shown move, in a box of one height coloured by the move's label: the badge
-    // and the verdict, then the evaluation, the best line and the time, each on a line
+    // and the verdict, then the evaluation, the best line in a box of its own, and the other lines
     commentBox_ = new QFrame;
     commentBox_->setObjectName("commentBox");
     commentBadge_ = new QLabel;
@@ -783,7 +763,9 @@ MainWindow::MainWindow()
     commentTitle_->setFont(bold);
     comment_ = new QLabel;
     comment_->setObjectName("comment");
-    for (QLabel *text : {commentTitle_, comment_}) {
+    commentNotes_ = new QLabel;
+    commentNotes_->setObjectName("commentNotes");
+    for (QLabel *text : {commentTitle_, comment_, commentNotes_}) {
         text->setTextFormat(Qt::PlainText);
         text->setWordWrap(true);
         text->setAlignment(Qt::AlignLeft | Qt::AlignTop);
@@ -798,16 +780,27 @@ MainWindow::MainWindow()
     auto *commentLayout = new QVBoxLayout(commentBox_);
     commentLayout->setContentsMargins(8, 6, 8, 6);
     commentLayout->setSpacing(2);
+    bestBox_ = new QFrame;
+    bestBox_->setObjectName("bestBox");
+    bestLine_ = new MoveLine;
+    bestLine_->setObjectName("bestLine");
+    auto *bestLayout = new QVBoxLayout(bestBox_);
+    bestLayout->setContentsMargins(6, 3, 6, 3);
+    bestLayout->addWidget(bestLine_);
     commentLayout->addLayout(commentHead);
-    commentLayout->addWidget(comment_, 1);
-    // room for the title and four lines (six with Maia-3's two) inside the border, as their text takes them: the
-    // arrow and the minus can come from a taller font
+    commentLayout->addWidget(comment_);
+    commentLayout->addWidget(bestBox_);
+    commentLayout->addWidget(commentNotes_);
+    commentLayout->addStretch(1);
+    // room inside the border for the title, the evaluation, two rows of the best line in its box, and the time (with
+    // Maia-3's two lines before it), as their text takes them: the arrow and the minus can come from a taller font
     const auto textHeight = [](const QFont &font, const QString &text) {
         return QFontMetrics(font).boundingRect(QRect(0, 0, 100000, 100000), 0, text).height();
     };
     commentBox_->setFixedHeight(2 * commentBorder + 12 + std::max(badgeSize_, textHeight(bold, QStringLiteral("Ag\u2026!"))) + 2 +
-                                textHeight(comment_->font(), QStringLiteral("Evaluation: \u22120.0 \u2192 +0.0\nAg\nAg\nAg") +
-                                                                 (maiaReviewInstalled_ ? QStringLiteral("\nAg\nAg") : QString())));
+                                textHeight(comment_->font(), QStringLiteral("Evaluation: \u22120.0 \u2192 +0.0")) + 2 + 2 * bestBorder + 6 +
+                                2 * bestLine_->rowHeight() + 2 +
+                                textHeight(comment_->font(), maiaReviewInstalled_ ? QStringLiteral("Ag\nAg\nAg") : QStringLiteral("Ag")));
 
     reviewBox_ = new QWidget;
     reviewBox_->setObjectName("reviewBox");
@@ -1150,6 +1143,9 @@ MainWindow::MainWindow()
     connect(pieceIcons_, &QCheckBox::toggled, this, [this, moveDelegate](bool on) {
         moveDelegate->pieceIcons = on;
         moves_->viewport()->update();
+        bestLine_->setPieceIcons(on);
+        if (reviewing_)
+            refresh();
     });
     connect(takeBack_, &QPushButton::clicked, this, &MainWindow::takeBack);
     connect(resign_, &QPushButton::clicked, this, &MainWindow::resign);
@@ -3071,28 +3067,20 @@ MainWindow::Comment MainWindow::moveComment(int ply) const
         if (gameRatings_[sideAt(i)] <= 0 && !ratings_[sideAt(i)])
             comment.toolTip += ' ' + tr("The player's rating is not known, so 1500 is assumed.");
     }
-    const QStringList lines = comment.lines;
-    const auto finish = [&](QStringList &out) {
-        if (!maia.isEmpty())
-            out << maia;
-        if (!practical.isEmpty())
-            out << practical;
-        if (!time.isEmpty())
-            out << time;
-    };
+    for (const QString &line : {maia, practical, time})
+        if (!line.isEmpty())
+            comment.notes << line;
     for (int count = 8; bestShown && count > 0; --count) {
-        comment.lines = lines;
-        comment.lines << tr("Best: %1").arg(lineText(positionAt(i), best.moves, count));
-        finish(comment.lines);
+        comment.best = lineText(positionAt(i), best.moves, count);
         if (commentFits(comment))
             return comment;
     }
-    comment.lines = lines;
-    finish(comment.lines);
+    comment.best.clear();
     return comment;
 }
 
-// whether the comment's title, beside its badge, and its lines fit in its box
+// whether the comment's title, beside its badge, its lines, the best line in its box and the lines under it fit in
+// the comment's box
 bool MainWindow::commentFits(const Comment &comment) const
 {
     const QRect room = commentBox_->contentsRect().marginsRemoved(commentBox_->layout()->contentsMargins());
@@ -3101,10 +3089,19 @@ bool MainWindow::commentFits(const Comment &comment) const
     const auto height = [](const QLabel *label, int width, const QString &text) {
         return label->fontMetrics().boundingRect(QRect(0, 0, width, 100000), Qt::TextWordWrap, text).height();
     };
+    const int spacing = commentBox_->layout()->spacing();
     const int badge = comment.label ? badgeSize_ + commentGap : 0;
-    const int title = std::max(comment.label ? badgeSize_ : 0, height(commentTitle_, room.width() - badge, keepMoveNumbers(comment.title)));
-    const int lines = comment.lines.isEmpty() ? 0 : height(comment_, room.width(), keepMoveNumbers(comment.lines.join('\n')));
-    return title + commentBox_->layout()->spacing() + lines <= room.height();
+    int used = std::max(comment.label ? badgeSize_ : 0, height(commentTitle_, room.width() - badge, keepMoveNumbers(comment.title)));
+    if (!comment.lines.isEmpty())
+        used += spacing + height(comment_, room.width(), keepMoveNumbers(comment.lines.join('\n')));
+    if (!comment.best.isEmpty()) {
+        const QMargins margins = bestBox_->layout()->contentsMargins();
+        used += spacing + 2 * bestBorder + margins.top() + margins.bottom() +
+                bestLine_->heightFor(tr("Best:"), comment.best, room.width() - 2 * bestBorder - margins.left() - margins.right());
+    }
+    if (!comment.notes.isEmpty())
+        used += spacing + height(commentNotes_, room.width(), comment.notes.join('\n'));
+    return used <= room.height();
 }
 
 // The comment in its box: the label's badge, and the box in the label's colour around a tint of it
@@ -3115,15 +3112,23 @@ void MainWindow::showComment(const Comment &comment)
     commentBadge_->setVisible(comment.label.has_value());
     commentTitle_->setText(keepMoveNumbers(comment.title));
     comment_->setText(keepMoveNumbers(comment.lines.join('\n')));
-    comment_->setToolTip(comment.toolTip);
+    bestLine_->setLine(tr("Best:"), comment.best);
+    bestBox_->setVisible(!comment.best.isEmpty());
+    commentNotes_->setText(comment.notes.join('\n'));
+    commentNotes_->setVisible(!comment.notes.isEmpty());
+    commentNotes_->setToolTip(comment.toolTip);
     const QColor base = palette().color(QPalette::Base);
     const QColor edge = comment.label ? labelColor(*comment.label) : palette().color(QPalette::Mid);
     const QColor fill = comment.label ? QColor::fromRgbF(base.redF() * 0.85 + edge.redF() * 0.15, base.greenF() * 0.85 + edge.greenF() * 0.15,
                                                          base.blueF() * 0.85 + edge.blueF() * 0.15)
                                       : base;
-    const QString sheet = QStringLiteral("#commentBox { border: %1px solid %2; border-radius: 6px; background-color: %3; }")
+    // the best line on the base colour, in a line of the label's colour
+    const QString sheet = QStringLiteral("#commentBox { border: %1px solid %2; border-radius: 6px; background-color: %3; } "
+                                         "#bestBox { border: %4px solid %2; border-radius: 4px; background-color: %5; }")
                               .arg(commentBorder)
-                              .arg(edge.name(), fill.name());
+                              .arg(edge.name(), fill.name())
+                              .arg(bestBorder)
+                              .arg(base.name());
     if (commentBox_->styleSheet() != sheet)
         commentBox_->setStyleSheet(sheet);
 }

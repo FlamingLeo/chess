@@ -28,6 +28,7 @@ add_executable(chess
     src/pieces.cpp src/pieces.h
     src/boardview.cpp src/boardview.h
     src/mainwindow.cpp src/mainwindow.h
+    src/moveline.cpp src/moveline.h
     src/sounds.cpp src/sounds.h
 )
 target_link_libraries(chess PRIVATE Qt6::Multimedia Qt6::Widgets)

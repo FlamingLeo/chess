@@ -16,6 +16,7 @@
 class BoardView;
 class EvalGraph;
 class Maia;
+class MoveLine;
 class Stockfish;
 class QButtonGroup;
 class QCheckBox;
@@ -166,12 +167,14 @@ private:
     std::optional<double> whiteWin(int ply) const;
     void askPractical(int ply);
     std::optional<double> practicalWin(int ply) const;
-    // what the review says about a move: its label if it has one, a title, then lines of detail, and what the
-    // lines mean
+    // what the review says about a move: its label if it has one, a title, lines of detail, the best line's moves
+    // where it is shown, the lines under it, and what those mean
     struct Comment {
         std::optional<chess::Label> label;
         QString title;
         QStringList lines;
+        QString best = {};
+        QStringList notes = {};
         QString toolTip = {};
     };
     Comment moveComment(int ply) const;
@@ -288,7 +291,10 @@ private:
     QFrame *commentBox_;
     QLabel *commentBadge_;
     QLabel *commentTitle_;
-    QLabel *comment_;            // the comment's lines
+    QLabel *comment_;            // the comment's lines over the best line
+    QFrame *bestBox_;
+    MoveLine *bestLine_;
+    QLabel *commentNotes_;       // and under it
     QComboBox *color_;
     QComboBox *time_;
     QComboBox *openingChoice_;                   // shows the opening chosen in its dialog
