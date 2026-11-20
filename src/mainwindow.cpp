@@ -2658,6 +2658,7 @@ void MainWindow::refresh()
         view_->setPieces(editSquares_);
     else
         view_->setPosition(shown);
+    view_->setLighter(branchShown_ > 0);
     showClocks();
     const Result result = board_.result();
     const bool over = gameOver();

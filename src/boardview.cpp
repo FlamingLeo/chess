@@ -20,6 +20,9 @@ namespace {
 
 const QColor lightSquare(240, 217, 181);
 const QColor darkSquare(181, 136, 99);
+// a fifth of the way to white
+const QColor lighterLightSquare(243, 225, 196);
+const QColor lighterDarkSquare(196, 160, 130);
 const QColor lastMoveColor(155, 199, 0, 105);
 const QColor selectedColor(20, 85, 30, 128);
 const QColor targetColor(20, 85, 30, 80);
@@ -93,6 +96,14 @@ void BoardView::setPieces(const std::array<int, 64> &squares)
     captures_.clear();
     lastMove_ = {};
     checkSquare_ = -1;
+    update();
+}
+
+void BoardView::setLighter(bool lighter)
+{
+    if (lighter == lighter_)
+        return;
+    lighter_ = lighter;
     update();
 }
 
@@ -339,10 +350,10 @@ void BoardView::paintEvent(QPaintEvent *)
     const qreal s = board.width() / 8;
 
     // squares and highlights
+    const QColor light = lighter_ ? lighterLightSquare : lightSquare, dark = lighter_ ? lighterDarkSquare : darkSquare;
     for (int sq = 0; sq < 64; ++sq) {
         const QRectF r = squareRect(sq);
-        const bool dark = (fileOf(sq) + rankOf(sq)) % 2 == 0;
-        p.fillRect(r, dark ? darkSquare : lightSquare);
+        p.fillRect(r, (fileOf(sq) + rankOf(sq)) % 2 == 0 ? dark : light);
         if (!lastMove_.isNull() && (sq == lastMove_.from || sq == lastMove_.to))
             p.fillRect(r, lastMoveColor);
         if (sq == premove_.first || sq == premove_.second)
@@ -370,11 +381,11 @@ void BoardView::paintEvent(QPaintEvent *)
     for (int i = 0; i < 8; ++i) {
         const int fileSquare = flipped_ ? makeSquare(i, 7) : makeSquare(i, 0);
         const QRectF fr = squareRect(fileSquare).adjusted(pad, pad, -pad, -pad / 2);
-        p.setPen((fileOf(fileSquare) + rankOf(fileSquare)) % 2 == 0 ? lightSquare : darkSquare);
+        p.setPen((fileOf(fileSquare) + rankOf(fileSquare)) % 2 == 0 ? light : dark);
         p.drawText(fr, Qt::AlignRight | Qt::AlignBottom, QString(QChar('a' + i)));
         const int rankSquare = flipped_ ? makeSquare(7, i) : makeSquare(0, i);
         const QRectF rr = squareRect(rankSquare).adjusted(pad / 2, pad / 2, -pad, -pad);
-        p.setPen((fileOf(rankSquare) + rankOf(rankSquare)) % 2 == 0 ? lightSquare : darkSquare);
+        p.setPen((fileOf(rankSquare) + rankOf(rankSquare)) % 2 == 0 ? light : dark);
         p.drawText(rr, Qt::AlignLeft | Qt::AlignTop, QString(QChar('1' + i)));
     }
 

@@ -35,6 +35,8 @@ public:
     int pieceAt(int sq) const { return squares_[sq]; }
     // While editing, a click on a square sends squareClicked, and nothing is picked up or marked.
     void setEditing(bool editing);
+    // lighter squares, for a position off the game's moves
+    void setLighter(bool lighter);
     // a piece on a light square, or on a selected one, as the board draws them
     static QPixmap squarePixmap(int piece, int size, qreal devicePixelRatio, bool selected);
     // Moves the user may make now; an empty list locks the board. While unlocked, the side to move
@@ -135,6 +137,7 @@ private:
     std::pair<int, int> premove_{-1, -1};
     bool flipped_ = false;
     bool editing_ = false;
+    bool lighter_ = false;
     int selected_ = -1;
     bool wasSelected_ = false; // the pressed piece was already selected before the press
     bool pressed_ = false;     // the pressed piece follows the mouse
