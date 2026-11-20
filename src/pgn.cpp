@@ -2,9 +2,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
 #include <string_view>
 
 namespace chess {
@@ -44,13 +44,15 @@ double clockIn(const std::string &comment)
         return -1;
     const size_t end = comment.find(']', at);
     const std::string time = comment.substr(at + 5, end == std::string::npos ? std::string::npos : end - at - 5);
-    // hours, minutes and seconds, each part a number
+    // hours, minutes and seconds, each part a number with a decimal point whatever the locale
     double seconds = 0;
-    const char *p = time.c_str();
+    const char *p = time.c_str(), *last = p + time.size();
     for (int parts = 0;; ++parts) {
-        char *after;
-        const double part = std::strtod(p, &after);
-        if (after == p || parts == 3)
+        while (std::isspace(static_cast<unsigned char>(*p)))
+            ++p;
+        double part;
+        const auto [after, error] = std::from_chars(p, last, part);
+        if (error != std::errc() || parts == 3)
             return -1;
         seconds = seconds * 60 + part;
         p = after;
