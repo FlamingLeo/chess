@@ -3539,8 +3539,10 @@ void MainWindow::reviewClicked()
     board.setFen(fen);
     bookMoves_ = openingBook().bookMoves(board, moves);
 
-    // every position in order; where the game has ended there is nothing to ask
+    // every position in order; where the game has ended there is nothing to ask. A failure to start Stockfish is told
+    // at once, so the labels are sized first.
     evals_.assign(moves.size() + 1, std::nullopt);
+    labels_.assign(moves.size(), std::nullopt);
     threatEvals_.assign(moves.size(), std::nullopt);
     threatAsked_.assign(moves.size(), false);
     QStringList uci;
