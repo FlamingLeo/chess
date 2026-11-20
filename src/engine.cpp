@@ -454,6 +454,9 @@ SearchResult Engine::search(const Board &board, const Limits &limits, const std:
 int Engine::negamax(int depth, int alpha, int beta, int ply, bool allowNull)
 {
     const bool inCheck = board_.inCheck();
+    // the fifty-move rule draws, unless the move that reached it mated
+    if (board_.halfmoveClock() >= 100)
+        return inCheck && board_.legalMoves().empty() ? -MateScore + ply : 0;
     if (inCheck)
         ++depth;
     if (depth <= 0)
@@ -463,7 +466,7 @@ int Engine::negamax(int depth, int alpha, int beta, int ply, bool allowNull)
         checkTime();
     if (stopped_)
         return 0;
-    if (board_.halfmoveClock() >= 100 || board_.repetitions() > 0)
+    if (board_.repetitions() > 0)
         return 0;
     if (ply >= MaxPly - 1)
         return evaluateNoisy();
