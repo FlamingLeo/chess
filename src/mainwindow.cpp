@@ -3391,6 +3391,7 @@ void MainWindow::keepGame()
     KeptGame game;
     game.played = QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm").toStdString();
     game.pgn = writePgn(gameRecord());
+    game.startPly = drillTree_ ? 0 : openingPlies_;
     if (keptPath_.isEmpty())
         keptPath_ = newKeptPath(historyFolder(), QDateTime::currentDateTime());
     historyError_ = writeKept(keptPath_, game);

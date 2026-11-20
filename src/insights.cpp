@@ -19,7 +19,7 @@ Color firstMover(const KeptGame &game)
 // whether the user made move `index`
 bool usersMove(const KeptGame &game, Color first, size_t index)
 {
-    return (index % 2 == 0 ? first : opposite(first)) == game.user;
+    return index >= size_t(game.startPly) && (index % 2 == 0 ? first : opposite(first)) == game.user;
 }
 
 void count(Results &results, double score)
@@ -79,8 +79,7 @@ std::vector<GamePoint> trend(const std::vector<KeptGame> &games)
     for (const KeptGame &game : games) {
         GamePoint point;
         if (game.reviewed()) {
-            if (const auto accuracy = gameAccuracy(game.whiteWins, firstMover(game)))
-                point.accuracy = (*accuracy)[game.user];
+            point.accuracy = accuracyBetween(game.whiteWins, firstMover(game), game.startPly, int(game.moves.size()))[game.user];
             point.rating = game.ratings[game.user];
         }
         points.push_back(point);
@@ -100,7 +99,7 @@ std::array<PhaseMistakes, 3> mistakesByPhase(const std::vector<KeptGame> &games)
         board.setFen(game.startFen);
         const auto ranges = phaseMoves(gamePhases(board, game.moves), int(game.moves.size()));
         for (size_t k = 0; k < ranges.size(); ++k) {
-            const auto [from, to] = ranges[k];
+            const int from = std::max(ranges[k].first, game.startPly), to = ranges[k].second;
             for (int i = from; i < to; ++i) {
                 if (!usersMove(game, first, size_t(i)))
                     continue;

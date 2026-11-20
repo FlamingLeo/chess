@@ -67,6 +67,8 @@ QByteArray keptJson(const KeptGame &game)
         object["labels"] = labels;
         object["ratings"] = ratings;
     }
+    if (game.startPly > 0)
+        object["startPly"] = game.startPly;
     return QJsonDocument(object).toJson();
 }
 
@@ -104,6 +106,8 @@ std::optional<KeptGame> readKept(const QByteArray &json)
     const std::string control = game.tag("TimeControl");
     kept.base = std::atof(control.c_str());
     kept.increment = control.find('+') == std::string::npos ? 0 : std::atof(control.c_str() + control.find('+') + 1);
+    if (const QJsonValue start = object["startPly"]; start.isDouble() && start.toInt(-1) >= 0 && start.toInt() <= int(kept.moves.size()))
+        kept.startPly = start.toInt();
     if (!readReview(object, kept.moves.size(), kept)) {
         kept.whiteWins.clear();
         kept.labels.clear();

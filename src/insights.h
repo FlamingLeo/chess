@@ -27,6 +27,9 @@ struct KeptGame {
     std::vector<double> clocks;
     double base = 0;
     double increment = 0;
+    // how many of the moves were there when the user's play began: an opening's moves, or those of a game played on
+    // from; the user's moves are the user's side's after them
+    int startPly = 0;
     // the review: White's chances in percent at each position from the first, each move's label and each side's
     // estimated rating; whiteWins empty where the game was not reviewed
     std::vector<double> whiteWins;
@@ -62,8 +65,8 @@ struct OpeningResults {
 };
 std::vector<OpeningResults> resultsByOpening(const std::vector<KeptGame> &games, const OpeningBook &book);
 
-// The user's accuracy in each game, by gameAccuracy, and Maia-3's estimate of the user's rating; empty where the
-// game was not reviewed or has no estimate.
+// The user's accuracy in each game, over the user's moves by accuracyBetween, and Maia-3's estimate of the user's
+// rating; empty where the game was not reviewed or has no estimate.
 struct GamePoint {
     std::optional<double> accuracy;
     std::optional<int> rating;
