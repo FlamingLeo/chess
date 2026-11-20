@@ -37,9 +37,10 @@ QPixmap scaled(int piece, int pixels)
 void drawPiece(QPainter &painter, const QRectF &square, int piece)
 {
     // pieces appear at a few sizes at once (board, taken pieces, move list), so keep scaled pixmaps for the
-    // sizes used last
+    // sizes and screen scales used last
     struct Set {
         int pixels;
+        qreal ratio;
         std::array<QPixmap, 16> pixmaps;
     };
     static std::vector<Set> cache; // most recently used first
@@ -47,11 +48,11 @@ void drawPiece(QPainter &painter, const QRectF &square, int piece)
     const int pixels = qRound(square.width() * ratio);
     if (pixels <= 0)
         return;
-    auto it = std::find_if(cache.begin(), cache.end(), [pixels](const Set &s) { return s.pixels == pixels; });
+    auto it = std::find_if(cache.begin(), cache.end(), [pixels, ratio](const Set &s) { return s.pixels == pixels && s.ratio == ratio; });
     if (it == cache.end()) {
         if (cache.size() == 4)
             cache.pop_back();
-        cache.insert(cache.begin(), {pixels, {}});
+        cache.insert(cache.begin(), {pixels, ratio, {}});
     } else {
         std::rotate(cache.begin(), it, it + 1);
     }
