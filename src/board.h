@@ -116,7 +116,7 @@ private:
     struct Undo {
         Move move;
         int8_t captured, castling, ep;
-        int16_t halfmove;
+        int halfmove;
         uint64_t key;
     };
 

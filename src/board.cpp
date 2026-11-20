@@ -556,7 +556,7 @@ bool Board::makeMove(Move m)
     const int piece = squares_[from];
     const int capturedSquare = (m.flags & EnPassant) ? (us == White ? to - 8 : to + 8) : to;
     const int captured = squares_[capturedSquare];
-    history_.push_back({m, int8_t(captured), int8_t(castling_), int8_t(ep_), int16_t(halfmove_), key_});
+    history_.push_back({m, int8_t(captured), int8_t(castling_), int8_t(ep_), halfmove_, key_});
 
     if (ep_ >= 0) {
         key_ ^= tables.ep[fileOf(ep_)];
@@ -640,7 +640,7 @@ void Board::unmakeMove()
 
 void Board::makeNullMove()
 {
-    history_.push_back({Move{}, 0, int8_t(castling_), int8_t(ep_), int16_t(halfmove_), key_});
+    history_.push_back({Move{}, 0, int8_t(castling_), int8_t(ep_), halfmove_, key_});
     if (ep_ >= 0) {
         key_ ^= tables.ep[fileOf(ep_)];
         ep_ = -1;
