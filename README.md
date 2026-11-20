@@ -47,7 +47,7 @@ If that folder exists (`$XDG_DATA_HOME/syzygy` if that is set), the game gives i
 
 - Move a piece by clicking it and then its target square, or by dragging it. Dots show where it can go, rings show captures. Any of your pieces can be picked up, also one that cannot move.
 - When a pawn reaches the last rank, pick the new piece from the column that opens.
-- Right-click a square to circle it, or drag with the right button to draw an arrow. Doing the same again removes it; a left click on the board clears them all.
+- Right-click a square to tint it red, or drag with the right button to draw an arrow. Doing the same again removes it; a left click on the board clears them all.
 - Above and below the board are the pieces each side has taken, and how far it is ahead in material (pawn 1, knight and bishop 3, rook 5, queen 9), e.g. "+3".
 - Under the status is the name of the opening, found by position, so other move orders that reach a named position are recognized too. Its ECO code shows when you hover over it. Once the game leaves the known positions, the last name stays.
 - While the bot or Maia-3 is thinking, you can premove: pick up one of your pieces and put it where it should go, as for a move. Its two squares turn grey-blue, and once the opponent's piece has landed it is played if it is legal then, and dropped if not. Only one premove is kept, the last one made; clicking a square without one of your pieces cancels it, as do Take back, looking back and a new game. A premoved pawn promotes to a queen.

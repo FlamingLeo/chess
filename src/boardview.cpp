@@ -26,6 +26,7 @@ const QColor targetColor(20, 85, 30, 80);
 const QColor premoveColor(20, 30, 85, 128);
 const QColor premoveTargetColor(20, 30, 85, 80);
 const QColor markColor(21, 120, 27, 170);
+const QColor markedSquareColor(235, 97, 80, 204);
 const QColor hintColor(40, 110, 200, 170);
 const QColor threatColor(200, 40, 40, 170);
 const QColor barWhite(235, 235, 235);
@@ -348,6 +349,8 @@ void BoardView::paintEvent(QPaintEvent *)
             p.fillRect(r, premoveColor);
         if (sq == selected_)
             p.fillRect(r, selectedColor);
+        if (std::find(markedSquares_.begin(), markedSquares_.end(), sq) != markedSquares_.end())
+            p.fillRect(r, markedSquareColor);
     }
     if (checkSquare_ >= 0) {
         const QRectF r = squareRect(checkSquare_);
@@ -433,8 +436,6 @@ void BoardView::paintEvent(QPaintEvent *)
         drawMark(p, hint_.first, hint_.second, hintColor);
     if (threat_.first >= 0 && threat_.second >= 0)
         drawMark(p, threat_.first, threat_.second, threatColor);
-    for (int sq : circles_)
-        drawMark(p, sq, sq, markColor);
     for (auto [from, to] : arrows_)
         drawMark(p, from, to, markColor);
     if (const int to = squareAt(mousePos_); markFrom_ >= 0 && to >= 0 && to != markFrom_)
@@ -592,7 +593,7 @@ void BoardView::choose(int from, int to)
 
 void BoardView::clearMarks()
 {
-    circles_.clear();
+    markedSquares_.clear();
     arrows_.clear();
     update();
 }
@@ -600,11 +601,11 @@ void BoardView::clearMarks()
 void BoardView::toggleMark(int from, int to)
 {
     if (from == to) {
-        auto it = std::find(circles_.begin(), circles_.end(), from);
-        if (it == circles_.end())
-            circles_.push_back(from);
+        auto it = std::find(markedSquares_.begin(), markedSquares_.end(), from);
+        if (it == markedSquares_.end())
+            markedSquares_.push_back(from);
         else
-            circles_.erase(it);
+            markedSquares_.erase(it);
         return;
     }
     auto it = std::find(arrows_.begin(), arrows_.end(), std::pair(from, to));

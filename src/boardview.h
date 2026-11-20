@@ -13,7 +13,7 @@ class QTimer;
 
 // Draws the board and lets the user pick a move by clicking or dragging.
 // While the opponent is to move, the user can pick up their own pieces and make a premove, shown on its two squares.
-// The right mouse button marks a square (click) or draws an arrow (drag); a left click clears them.
+// The right mouse button marks a square with a red tint (click) or draws an arrow (drag); a left click clears them.
 // Changes of position slide the pieces that moved and fade out the ones that left the board.
 // A row above and below the board shows what the side there has taken and its lead in material. For a review it
 // can show an engine's move as an arrow, a move's label as a badge, and an evaluation bar beside the board, and for
@@ -61,7 +61,7 @@ public:
     int selected() const { return selected_; }
     QRectF squareRect(int sq) const;
     void clearMarks();
-    const std::vector<int> &circles() const { return circles_; }
+    const std::vector<int> &markedSquares() const { return markedSquares_; }
     const std::vector<std::pair<int, int>> &arrows() const { return arrows_; }
 
     // a move, as an arrow in a colour of its own, or a square, as a ring in that colour when `to` is `from`; -1 for none
@@ -141,7 +141,7 @@ private:
     bool dragging_ = false;    // the mouse moved far enough to make this a drag, not a click
     QPointF pressPos_;
     QPointF mousePos_;
-    std::vector<int> circles_;
+    std::vector<int> markedSquares_;
     std::vector<std::pair<int, int>> arrows_;
     int markFrom_ = -1; // square where a right-button drag started
     std::pair<int, int> hint_{-1, -1};
