@@ -2070,6 +2070,10 @@ void MainWindow::moveChosen(int from, int to)
         return;
     Move move = matching.front();
     if (matching.size() > 1) {
+        // the user's move replaces a premove waiting for the opponent's piece to land, which could land while the
+        // menu is open
+        premoveDelay_->stop();
+        premove_ = {};
         const int promotion = askPromotion(to, position.sideToMove());
         if (!promotion) {
             refresh();
