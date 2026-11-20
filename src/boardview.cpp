@@ -409,20 +409,21 @@ void BoardView::paintEvent(QPaintEvent *)
         }
     }
 
-    // pieces at rest, leaving pieces fading out, pieces in flight, then marks, then the held piece under the mouse
+    // leaving pieces fading out under pieces at rest (one dropped on a piece it takes), pieces in flight, then marks,
+    // then the held piece under the mouse
     // how far the slides are, read from the clock when painting, eased in and out
     static const QEasingCurve easing(QEasingCurve::InOutCubic);
     const qreal t = animating() ? easing.valueForProgress(std::min(1.0, animationClock_.nsecsElapsed() / 1e6 / animationDuration_)) : 1;
     auto inFlight = [this](int sq) {
         return std::any_of(slides_.begin(), slides_.end(), [sq](const Slide &s) { return s.to == sq; });
     };
-    for (int sq = 0; sq < 64; ++sq)
-        if (squares_[sq] && !(pressed_ && sq == selected_) && !inFlight(sq))
-            drawPiece(p, squareRect(sq), squares_[sq]);
     p.setOpacity(1 - t);
     for (auto [sq, piece] : fading_)
         drawPiece(p, squareRect(sq), piece);
     p.setOpacity(1);
+    for (int sq = 0; sq < 64; ++sq)
+        if (squares_[sq] && !(pressed_ && sq == selected_) && !inFlight(sq))
+            drawPiece(p, squareRect(sq), squares_[sq]);
     for (const Slide &slide : slides_) {
         const QRectF a = squareRect(slide.from), b = squareRect(slide.to);
         drawPiece(p, a.translated((b.topLeft() - a.topLeft()) * t), slide.piece);
