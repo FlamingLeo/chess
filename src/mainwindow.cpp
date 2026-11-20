@@ -2129,7 +2129,8 @@ void MainWindow::userMove(Move m)
 
 int MainWindow::askPromotion(int to, Color side)
 {
-    // a column of square-sized buttons starting on the promotion square
+    // a column of square-sized buttons starting on the promotion square, the queen there, going toward the middle of
+    // the board: up from the bottom row
     QMenu menu(this);
     menu.setObjectName("promotion");
     const QRectF square = view_->squareRect(to);
@@ -2142,7 +2143,9 @@ int MainWindow::askPromotion(int to, Color side)
         PieceType type;
         QString name;
     } choices[] = {{Queen, tr("Queen")}, {Rook, tr("Rook")}, {Bishop, tr("Bishop")}, {Knight, tr("Knight")}};
-    for (const auto &c : choices) {
+    const bool up = (rankOf(to) == 0) != view_->flipped();
+    for (int k = 0; k < 4; ++k) {
+        const auto &c = choices[up ? 3 - k : k];
         auto *button = new QToolButton;
         button->setAutoRaise(true);
         button->setToolTip(c.name);
@@ -2157,7 +2160,7 @@ int MainWindow::askPromotion(int to, Color side)
     auto *action = new QWidgetAction(&menu);
     action->setDefaultWidget(column);
     menu.addAction(action);
-    menu.exec(view_->mapToGlobal(square.topLeft().toPoint()));
+    menu.exec(view_->mapToGlobal(square.topLeft().toPoint()) - QPoint(0, up ? menu.sizeHint().height() - int(square.height()) : 0));
     return chosen;
 }
 
