@@ -229,10 +229,7 @@ bool Board::setFen(const std::string &fen)
     ep_ = -1;
     if (ep >= 0) {
         const int pushed = side == White ? ep - 8 : ep + 8;
-        const int capturer = makePiece(side, Pawn);
-        const bool beside = (fileOf(pushed) > 0 && squares_[pushed - 1] == capturer)
-            || (fileOf(pushed) < 7 && squares_[pushed + 1] == capturer);
-        if (!squares_[ep] && squares_[pushed] == makePiece(opposite(side), Pawn) && beside)
+        if (!squares_[ep] && squares_[pushed] == makePiece(opposite(side), Pawn) && canTakeEnPassant(ep, side))
             ep_ = ep;
     }
 
@@ -518,6 +515,26 @@ bool Board::attacked(int sq, Color by) const
     return false;
 }
 
+bool Board::canTakeEnPassant(int ep, Color by)
+{
+    // each pawn beside the pushed one, taking it for a moment
+    const int pushed = by == White ? ep - 8 : ep + 8;
+    const int8_t pawn = int8_t(makePiece(by, Pawn)), taken = squares_[pushed];
+    for (int from : {pushed - 1, pushed + 1}) {
+        if (fileOf(from) != fileOf(pushed) + (from - pushed) || squares_[from] != pawn)
+            continue;
+        squares_[from] = squares_[pushed] = 0;
+        squares_[ep] = pawn;
+        const bool safe = !attacked(kings_[by], opposite(by));
+        squares_[ep] = 0;
+        squares_[from] = pawn;
+        squares_[pushed] = taken;
+        if (safe)
+            return true;
+    }
+    return false;
+}
+
 std::vector<Move> Board::legalMoves()
 {
     MoveList list;
@@ -570,12 +587,9 @@ bool Board::makeMove(Move m)
     castling_ &= tables.castlingMask[from] & tables.castlingMask[to];
     key_ ^= tables.castling[castling_];
 
-    if (m.flags & DoublePush) {
-        const int enemyPawn = makePiece(them, Pawn);
-        if ((fileOf(to) > 0 && squares_[to - 1] == enemyPawn) || (fileOf(to) < 7 && squares_[to + 1] == enemyPawn)) {
-            ep_ = (from + to) / 2;
-            key_ ^= tables.ep[fileOf(ep_)];
-        }
+    if ((m.flags & DoublePush) && canTakeEnPassant((from + to) / 2, them)) {
+        ep_ = (from + to) / 2;
+        key_ ^= tables.ep[fileOf(ep_)];
     }
 
     halfmove_ = (typeOf(piece) == Pawn || captured) ? 0 : halfmove_ + 1;

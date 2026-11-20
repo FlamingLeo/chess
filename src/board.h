@@ -70,7 +70,7 @@ public:
     int at(int sq) const { return squares_[sq]; }
     Color sideToMove() const { return side_; }
     int castling() const { return castling_; }
-    // Square a pawn can capture onto en passant, or -1. Only set when an enemy pawn stands beside the pushed pawn.
+    // Square a pawn can capture onto en passant, or -1. Only set when such a capture is legal.
     int enPassant() const { return ep_; }
     int halfmoveClock() const { return halfmove_; }
     int fullmoveNumber() const { return fullmove_; }
@@ -124,6 +124,8 @@ private:
     void stepMoves(MoveList &list, int from, const int8_t *targets, bool tacticalOnly) const;
     void slideMoves(MoveList &list, int from, int firstDir, int endDir, bool tacticalOnly) const;
     void castlingMoves(MoveList &list) const;
+    // whether a pawn of `by` beside the pawn just pushed over `ep` can take it there without leaving its king in check
+    bool canTakeEnPassant(int ep, Color by);
     uint64_t computeKey() const;
 
     std::array<int8_t, 64> squares_{};
