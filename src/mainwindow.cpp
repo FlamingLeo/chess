@@ -3280,9 +3280,11 @@ QString MainWindow::openGame(const QString &path)
     return openText(file.readAll().toStdString(), QDir::toNativeSeparators(path), tr("Saved game"));
 }
 
-QString MainWindow::openText(const std::string &text, const QString &source, const QString &kind)
+QString MainWindow::openText(const std::string &marked, const QString &source, const QString &kind)
 {
-    // a position alone as FEN, or a game of a PGN text, chosen if there are several
+    // a position alone as FEN, or a game of a PGN text, chosen if there are several; a byte order mark before it
+    // skipped
+    const std::string text = marked.starts_with("\xEF\xBB\xBF") ? marked.substr(3) : marked;
     Game game;
     const size_t first = text.find_first_not_of(" \t\r\n"), last = text.find_last_not_of(" \t\r\n");
     const std::string trimmed = first == std::string::npos ? std::string() : text.substr(first, last - first + 1);
