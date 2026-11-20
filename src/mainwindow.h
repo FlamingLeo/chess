@@ -73,6 +73,13 @@ public:
     bool practicalScoring() const;
     // Stockfish is searching what good moves threaten
     bool threatsSearching() const;
+    // A branch of the review: moves played from the game's position after branchPly moves in place of the game's next
+    // move, -1 without one; the branch's moves shown, 0 while the game's position is; where the list shows a move of
+    // it, in the list's viewport
+    int branchPly() const { return branchPly_; }
+    std::vector<chess::Move> branchMoves() const;
+    int branchShown() const { return branchShown_; }
+    QRect branchMoveRect(int index) const;
     // the puzzles built into the game, read on first use
     static const chess::PuzzleSet &puzzleSet();
     // Shows a puzzle by its index in puzzleSet(), in the puzzles; -1 for none.
@@ -227,6 +234,31 @@ private:
     void nextKeyMove();
     void retryClicked();
     void tryMove(chess::Move m);
+    // A move in the review's shown position: the game's next move or the branch's goes forward to it; another starts
+    // a branch there in place of the one before, or cuts the branch there and goes on with it. branchMove plays it,
+    // lineClicked the moves of the best line or reply up to the one clicked, stepBranch only goes on.
+    void branchMove(chess::Move m);
+    void stepBranch(chess::Move m);
+    void lineClicked(bool reply, int index);
+    void showBranch(int shown);
+    // the position after the branch's first `count` moves
+    chess::Board branchPosition(int count) const;
+    void askBranch(size_t index);
+    void updateBranch();
+    Comment branchComment() const;
+    // the comment on a move Stockfish has judged, named as in "2. Nf3", made in `before`
+    Comment judgedComment(const QString &name, const chess::Board &before, chess::Move move, chess::Label label, const chess::Evaluation &evalBefore,
+                          const chess::Evaluation &evalAfter, const chess::Evaluation *threat, const QStringList &notes = {},
+                          const QString &toolTip = {}) const;
+    // the row of the branch in the move list, -1 without one; the row and column of the game's move `index`, below
+    // the branch's row if it is under it
+    int branchRow() const;
+    std::pair<int, int> moveCell(int index) const;
+    // the shown move in the move list, or its end while the latest position is shown
+    void scrollToShown();
+    void fitBranchRow();
+    // the shown position sounds as its move did when played, without the game's end; back a move as a plain move
+    void showSound(chess::Board shown, bool back);
     QString moveName(int index) const;
     int userMoves() const;
     void refresh();
@@ -316,6 +348,22 @@ private:
     // search, unknown until searched and for the other moves
     std::vector<std::optional<chess::Evaluation>> threatEvals_;
     std::vector<bool> threatAsked_;
+    // the branch: each move with Stockfish's evaluation of the position after it, its label and what it threatens as
+    // for the game's moves, and the ids of Stockfish's requests for them, so that answers for moves since cut from
+    // the branch are dropped
+    struct BranchMove {
+        chess::Move move;
+        std::optional<chess::Evaluation> eval = {};
+        std::optional<chess::Label> label = {};
+        std::optional<chess::Evaluation> threat = {};
+        bool threatAsked = false;
+        int evalId = 0;
+        int threatId = 0;
+    };
+    int branchPly_ = -1;
+    std::vector<BranchMove> branch_;
+    int branchShown_ = 0;
+    int branchRequests_ = 0;
 
     BoardView *view_;
     QLabel *status_;

@@ -1,5 +1,6 @@
 #include "moveline.h"
 
+#include <QMouseEvent>
 #include <QPainter>
 #include <cmath>
 
@@ -79,12 +80,12 @@ std::vector<MoveLine::Placed> MoveLine::layOut(const QString &caption, const QSt
     // the caption, then each move number joined to its move
     std::vector<Placed> placed;
     if (!caption.isEmpty())
-        placed.push_back({caption, true, 0, 0});
+        placed.push_back({caption, true, 0, 0, 0});
     for (const QString &word : moves.split(' ', Qt::SkipEmptyParts)) {
         if (!placed.empty() && !placed.back().caption && placed.back().text.endsWith('.'))
             placed.back().text += ' ' + word;
         else
-            placed.push_back({word, false, 0, 0});
+            placed.push_back({word, false, 0, 0, 0});
     }
 
     // as many on a row as fit, at least one
@@ -105,9 +106,50 @@ std::vector<MoveLine::Placed> MoveLine::layOut(const QString &caption, const QSt
         }
         p.x = x;
         p.row = row;
+        p.width = w;
         x += w;
     }
     return placed;
+}
+
+void MoveLine::setClickable(bool on)
+{
+    clickable_ = on;
+    setMouseTracking(on);
+}
+
+QRectF MoveLine::moveRect(int index) const
+{
+    int k = 0;
+    for (const Placed &p : layOut(caption_, moves_, width()))
+        if (!p.caption && k++ == index)
+            return QRectF(p.x, p.row * rowHeight(), p.width, rowHeight());
+    return {};
+}
+
+int MoveLine::moveAt(QPointF pos) const
+{
+    for (int k = 0;; ++k) {
+        const QRectF r = moveRect(k);
+        if (r.isEmpty())
+            return -1;
+        if (r.contains(pos))
+            return k;
+    }
+}
+
+void MoveLine::mouseMoveEvent(QMouseEvent *event)
+{
+    if (clickable_)
+        setCursor(moveAt(event->position()) >= 0 ? Qt::PointingHandCursor : Qt::ArrowCursor);
+    QWidget::mouseMoveEvent(event);
+}
+
+void MoveLine::mouseReleaseEvent(QMouseEvent *event)
+{
+    if (const int index = moveAt(event->position()); clickable_ && event->button() == Qt::LeftButton && index >= 0)
+        emit moveClicked(index);
+    QWidget::mouseReleaseEvent(event);
 }
 
 QStringList MoveLine::rows(const QString &caption, const QString &moves, int width) const

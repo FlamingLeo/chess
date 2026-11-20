@@ -22,12 +22,14 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QMouseEvent>
 #include <QMessageBox>
 #include <QPainter>
 #include <QPushButton>
 #include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QScrollBar>
 #include <QSettings>
 #include <QShortcut>
 #include <QSignalBlocker>
@@ -73,10 +75,11 @@ constexpr int commentBorder = 2;
 constexpr int commentGap = 6;
 constexpr int bestBorder = 1;
 
-// Stockfish's ids for the practical chances' lines start here, and for the threats' after them; the review's
-// positions start at 0
+// Stockfish's ids for the practical chances' lines start here, for the threats' after them and for the branch's
+// after those; the review's positions start at 0
 constexpr int practicalIds = 1 << 20;
 constexpr int threatIds = 1 << 21;
+constexpr int branchIds = 1 << 22;
 
 // the text with each move number joined to its move by a no-break space, so a wrapped line keeps them together
 QString keepMoveNumbers(const QString &text)
@@ -139,6 +142,56 @@ std::vector<Move> movesFromStart(Board board, std::string &startFen)
 
 // the review's label of a move in the move list, a chess::Label
 constexpr int labelRole = Qt::UserRole + 1;
+// the branch's row in the move list: its moves with their numbers where they have one, their labels as ints (-1
+// before one is known) and the index of the one shown (-1 for none)
+constexpr int branchRole = Qt::UserRole + 2;
+constexpr int branchLabelsRole = Qt::UserRole + 3;
+constexpr int branchShownRole = Qt::UserRole + 4;
+// the branch's indent, the room around each move and between its text and badge
+constexpr int branchIndent = 12;
+constexpr qreal branchPad = 3;
+constexpr qreal branchGap = 2;
+
+// the height of a piece image standing in for a letter, and of a line of the branch's moves
+qreal pieceIconSize(const QFont &font)
+{
+    return std::round(QFontMetricsF(font).height() * 1.25);
+}
+
+qreal branchLine(const QFont &font)
+{
+    return pieceIconSize(font) + 4;
+}
+
+qreal branchBadge(const QFont &font)
+{
+    return std::round(branchLine(font) * 0.8);
+}
+
+// Where each of the branch's moves goes in its cell: indented, each move's badge after it, in lines that break
+// between moves, the lines in the middle of the cell
+std::vector<QRectF> branchPlaces(const QStringList &moves, const QVariantList &labels, const QFont &font, bool pieceIcons, const QRectF &cell)
+{
+    const QFontMetricsF metrics(font);
+    const qreal line = branchLine(font), space = metrics.horizontalAdvance(' '), width = cell.width() - branchIndent - branchPad;
+    std::vector<QRectF> places;
+    qreal x = 0;
+    int row = 0;
+    for (int k = 0; k < int(moves.size()); ++k) {
+        qreal w = pieceIcons ? drawPieceText(nullptr, font, moves[k], 0, {}, 0, pieceIconSize(font)) : metrics.horizontalAdvance(moves[k]);
+        w += 2 * branchPad + (labels.value(k, -1).toInt() >= 0 ? branchGap + branchBadge(font) : 0);
+        if (k > 0 && x + w > width) {
+            ++row;
+            x = 0;
+        }
+        places.emplace_back(x, row * line, w, line);
+        x += w + space;
+    }
+    const qreal top = cell.top() + std::max(0.0, (cell.height() - (row + 1) * line) / 2);
+    for (QRectF &place : places)
+        place.translate(cell.left() + branchIndent, top);
+    return places;
+}
 
 // Draws a move with piece images in place of its piece letters (a knight for N) while pieceIcons is on, and the
 // badge of its label at the right end once the review has one.
@@ -149,6 +202,10 @@ public:
 
     void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
     {
+        if (index.data(branchRole).isValid()) {
+            paintBranch(painter, option, index);
+            return;
+        }
         paintMove(painter, option, index);
         if (const QVariant label = index.data(labelRole); label.isValid()) {
             const qreal d = std::round(option.rect.height() * 0.7);
@@ -180,9 +237,62 @@ private:
             group = QPalette::Inactive;
         painter->save();
         painter->setPen(opt.palette.color(group, QPalette::Text));
-        drawPieceText(painter, opt.font, san, area.left(), QRectF(area), area.center().y() + 0.5, std::round(QFontMetricsF(opt.font).height() * 1.25));
+        drawPieceText(painter, opt.font, san, area.left(), QRectF(area), area.center().y() + 0.5, pieceIconSize(opt.font));
         painter->restore();
     }
+
+    // the branch's moves lighter than the game's, the shown one highlighted
+    void paintBranch(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const
+    {
+        QStyleOptionViewItem opt = option;
+        initStyleOption(&opt, index);
+        opt.text.clear();
+        const QStyle *style = opt.widget ? opt.widget->style() : QApplication::style();
+        style->drawControl(QStyle::CE_ItemViewItem, &opt, painter, opt.widget);
+        const QStringList moves = index.data(branchRole).toStringList();
+        const QVariantList labels = index.data(branchLabelsRole).toList();
+        const int shown = index.data(branchShownRole).toInt();
+        QPalette::ColorGroup group = opt.state & QStyle::State_Enabled ? QPalette::Normal : QPalette::Disabled;
+        if (group == QPalette::Normal && !(opt.state & QStyle::State_Active))
+            group = QPalette::Inactive;
+        const qreal badge = branchBadge(opt.font);
+        const std::vector<QRectF> places = branchPlaces(moves, labels, opt.font, pieceIcons, QRectF(opt.rect));
+        painter->save();
+        painter->setFont(opt.font);
+        for (int k = 0; k < int(places.size()); ++k) {
+            const QRectF &place = places[size_t(k)];
+            if (k == shown)
+                painter->fillRect(place, opt.palette.color(group, QPalette::Highlight));
+            painter->setPen(opt.palette.color(group, k == shown ? QPalette::HighlightedText : QPalette::Text));
+            painter->setOpacity(k == shown ? 1 : 0.6);
+            const qreal middle = place.center().y() + 0.5;
+            if (pieceIcons)
+                drawPieceText(painter, opt.font, moves[k], place.left() + branchPad, place, middle, pieceIconSize(opt.font));
+            else
+                painter->drawText(place.adjusted(branchPad, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, moves[k]);
+            painter->setOpacity(1);
+            if (const int label = labels.value(k, -1).toInt(); label >= 0)
+                drawBadge(*painter, QRectF(place.right() - branchPad - badge, middle - badge / 2, badge, badge), Label(label));
+        }
+        painter->restore();
+    }
+};
+
+// calls `released` with where the left mouse button is let go on the watched widget
+class ReleaseFilter : public QObject {
+public:
+    ReleaseFilter(QObject *parent, std::function<void(QPoint)> released) : QObject(parent), released_(std::move(released)) {}
+
+protected:
+    bool eventFilter(QObject *, QEvent *event) override
+    {
+        if (event->type() == QEvent::MouseButtonRelease && static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton)
+            released_(static_cast<QMouseEvent *>(event)->position().toPoint());
+        return false;
+    }
+
+private:
+    std::function<void(QPoint)> released_;
 };
 
 QString translated(const char *text)
@@ -234,6 +344,24 @@ QString barText(Score score, Color side)
         return score.value == 0 ? scoreText(score, side) : QStringLiteral("M%1").arg(std::abs(score.value));
     const double pawns = std::abs(score.value) / 100.0;
     return QString::number(pawns, 'f', pawns >= 9.95 ? 0 : 1);
+}
+
+// White's chances on the evaluation bar by a position's evaluation, `side` to move: all or nothing with a mate or
+// where the tablebases decide
+std::optional<double> barWin(const std::optional<Evaluation> &eval, Color side)
+{
+    if (!eval || eval->empty())
+        return std::nullopt;
+    const Score score = eval->front().score;
+    const double win = side == White ? winPercent(score) : 100 - winPercent(score);
+    return score.mate || tablebaseScore(score) ? std::optional(win > 50 ? 100.0 : 0.0) : win;
+}
+
+// whether the review shows Stockfish's best move, as an arrow and in its line: where it was not the move played and
+// that is not best or a book move
+bool bestShown(Label label, const EngineLine &best, Move played)
+{
+    return label != Label::Best && label != Label::Book && !best.moves.empty() && best.moves.front() != played;
 }
 
 // moves from `board` numbered as in "14. Nf3 Nc6 15. O-O" or "14... Nc6 15. O-O", at most `count`
@@ -841,8 +969,10 @@ MainWindow::MainWindow()
     bestBox_->setObjectName("bestBox");
     bestLine_ = new MoveLine;
     bestLine_->setObjectName("bestLine");
+    bestLine_->setClickable(true);
     replyLine_ = new MoveLine;
     replyLine_->setObjectName("replyLine");
+    replyLine_->setClickable(true);
     auto *bestLayout = new QVBoxLayout(bestBox_);
     bestLayout->setContentsMargins(6, 3, 6, 3);
     bestLayout->setSpacing(0);
@@ -1247,15 +1377,41 @@ MainWindow::MainWindow()
     connect(flip_, &QPushButton::clicked, this, [this] { view_->setFlipped(!view_->flipped()); });
     connect(start_, &QPushButton::clicked, this, [this] { startClicked(); });
     connect(drill_, &QPushButton::clicked, this, [this] { startClicked(true); });
-    connect(back_, &QToolButton::clicked, this, [this] { showPly(shownPly() - 1); });
-    connect(forward_, &QToolButton::clicked, this, [this] { showPly(shownPly() + 1); });
+    connect(back_, &QToolButton::clicked, this, [this] {
+        if (branchShown_ > 0)
+            showBranch(branchShown_ - 1);
+        else
+            showPly(shownPly() - 1);
+    });
+    connect(forward_, &QToolButton::clicked, this, [this] {
+        if (branchShown_ > 0)
+            showBranch(branchShown_ + 1);
+        else
+            showPly(shownPly() + 1);
+    });
     for (auto [key, button] : {std::pair{Qt::Key_Left, back_}, std::pair{Qt::Key_Right, forward_}})
         connect(new QShortcut(QKeySequence(key), this), &QShortcut::activated, button, &QToolButton::click);
     connect(moves_, &QTableWidget::cellClicked, this, [this](int row, int column) {
+        // the branch's row takes clicks by where they are
+        const int branch = branchRow();
+        if (row == branch)
+            return;
+        if (branch >= 0 && row > branch)
+            --row;
         const int index = row * 2 + column - (firstSide_ == Black ? 1 : 0);
         if (index >= 0 && index < int(sans_.size()))
             showPly(index + 1);
     });
+    moves_->viewport()->installEventFilter(new ReleaseFilter(this, [this](QPoint pos) {
+        for (int k = 0; k < int(branch_.size()); ++k)
+            if (branchMoveRect(k).contains(pos)) {
+                showBranch(k + 1);
+                return;
+            }
+    }));
+    connect(moves_->horizontalHeader(), &QHeaderView::sectionResized, this, &MainWindow::fitBranchRow);
+    connect(bestLine_, &MoveLine::moveClicked, this, [this](int index) { lineClicked(false, index); });
+    connect(replyLine_, &MoveLine::moveClicked, this, [this](int index) { lineClicked(true, index); });
     connect(save_, &QPushButton::clicked, this, &MainWindow::saveClicked);
     connect(open_, &QPushButton::clicked, this, &MainWindow::openClicked);
     connect(paste_, &QPushButton::clicked, this, &MainWindow::pasteClicked);
@@ -1277,11 +1433,25 @@ MainWindow::MainWindow()
     });
     connect(graph_, &EvalGraph::positionClicked, this, &MainWindow::showPly);
     connect(timeGraph_, &TimeGraph::positionClicked, this, &MainWindow::showPly);
-    // a review position's lines, what a move threatens, its lines for the practical chances, or those of the
-    // position after a move tried again
+    // a review position's lines, a branch position's or what a branch move threatens, what a move threatens, its
+    // lines for the practical chances, or those of the position after a move tried again
     connect(stockfish_, &Stockfish::evaluated, this, [this](int id, const std::vector<Stockfish::Line> &lines) {
         if (id >= 0 && reviewing_ && id < int(evals_.size())) {
             evaluated(id, toEvaluation(positionAt(id), lines));
+        } else if (id >= branchIds) {
+            // none for moves since cut from the branch
+            for (size_t k = 0; k < branch_.size(); ++k) {
+                BranchMove &b = branch_[k];
+                if (b.evalId == id)
+                    b.eval = toEvaluation(branchPosition(int(k) + 1), lines);
+                else if (b.threatId == id)
+                    b.threat = toEvaluation(*threatPosition(branchPosition(int(k)), b.move), lines);
+                else
+                    continue;
+                updateBranch();
+                refresh();
+                break;
+            }
         } else if (id >= threatIds && reviewing_ && id - threatIds < int(threatEvals_.size())) {
             const int ply = id - threatIds;
             threatEvals_[ply] = toEvaluation(*threatPosition(positionAt(ply), positionAt(ply + 1).lastMove()), lines);
@@ -1406,6 +1576,8 @@ MainWindow::MainWindow()
 MainWindow::~MainWindow()
 {
     stopBot();
+    // the move list's header resizes its sections while the window's widgets are deleted
+    disconnect(moves_->horizontalHeader(), nullptr, this, nullptr);
 }
 
 void MainWindow::newGame(Color user, const std::string &fen, const std::vector<Move> &moves, const std::string &drill)
@@ -1881,14 +2053,15 @@ bool MainWindow::botThinking() const
 
 void MainWindow::moveChosen(int from, int to)
 {
-    // a move of the game, or one tried again in an earlier position of the review
+    // a move of the game, one tried again in an earlier position of the review, or one in the review's shown position
     const bool retrying = retryPly_ >= 0;
     if (puzzles_    ? !puzzleTurn()
         : analysis_ ? editing_
         : retrying  ? !retryMove_.isNull()
+        : reviewing_ ? false
                     : botThinking() || resigned_ || drawAgreed_ || !wrongMove_.isNull() || board_.sideToMove() != user_)
         return;
-    Board position = retrying ? positionAt(retryPly_) : analysis_ ? shownBoard() : board_;
+    Board position = retrying ? positionAt(retryPly_) : analysis_ || reviewing_ ? shownBoard() : board_;
     std::vector<Move> matching;
     for (Move m : position.legalMoves())
         if (m.from == from && m.to == to)
@@ -1916,6 +2089,10 @@ void MainWindow::moveChosen(int from, int to)
     }
     if (analysis_) {
         analysisMove(move);
+        return;
+    }
+    if (reviewing_) {
+        branchMove(move);
         return;
     }
     // the time may have run out while the promotion menu was open
@@ -2464,7 +2641,7 @@ void MainWindow::refresh()
 {
     // the board at the shown move, the later moves taken back, or the position of a move tried again, or a wrong move
     // in a puzzle or drill, or the position being edited; it only takes moves at the latest position, the move to try,
-    // or on the analysis board at the shown position
+    // or on the analysis board or in a review at the shown position
     Board shown = shownBoard();
     if (!wrongMove_.isNull() && viewPly_ < 0)
         shown.makeMove(wrongMove_);
@@ -2478,9 +2655,10 @@ void MainWindow::refresh()
     const bool userTurn = !over && viewPly_ < 0 && board_.sideToMove() == user_ && !botThinking() && wrongMove_.isNull();
     const bool retryTurn = retryPly_ >= 0 && retryMove_.isNull();
     const bool analysisTurn = analysis_ && !editing_;
+    const bool branchTurn = reviewing_ && retryPly_ < 0;
     // premoves while the bot or Maia-3 is thinking
     const bool premoveTurn = !over && viewPly_ < 0 && board_.sideToMove() != user_ && botThinking();
-    view_->setMovable(retryTurn || analysisTurn ? shown.legalMoves() : userTurn || puzzleTurn() ? board_.legalMoves() : std::vector<Move>{},
+    view_->setMovable(retryTurn || analysisTurn || branchTurn ? shown.legalMoves() : userTurn || puzzleTurn() ? board_.legalMoves() : std::vector<Move>{},
                       premoveTurn ? board_.premoves(user_) : std::vector<Move>{});
     if (!premoveTurn)
         view_->setPremove(-1, -1);
@@ -2546,23 +2724,31 @@ void MainWindow::refresh()
     review_->setToolTip(reviewing_             ? tr("Leave the review, back to the game and the settings")
                         : stockfishInstalled_ ? tr("Let Stockfish judge each move of this game and each side's accuracy")
                                               : tr("Stockfish is not installed: stockfish was not found on the PATH. The README says how to install it."));
-    back_->setEnabled(!editing_ && shownPly() > 0);
-    forward_->setEnabled(!editing_ && viewPly_ >= 0);
+    back_->setEnabled(!editing_ && (shownPly() > 0 || branchShown_ > 0));
+    forward_->setEnabled(!editing_ && (branchShown_ > 0 ? branchShown_ < int(branch_.size()) : viewPly_ >= 0));
     moves_->setEnabled(!editing_);
     analysisButton_->setText(analysis_ ? tr("Close analysis") : tr("Analysis board"));
 
-    // move list, one row per move number
+    // move list, one row per move number, and the branch's row without a number under the row of the move it starts
+    // after
     const int offset = firstSide_ == Black ? 1 : 0;
-    const int rows = (int(sans_.size()) + offset + 1) / 2;
+    const int gameRows = (int(sans_.size()) + offset + 1) / 2;
+    const int branchAt = branchRow();
     moves_->clearContents();
-    moves_->setRowCount(rows);
+    moves_->clearSpans();
+    moves_->setRowCount(gameRows + (branchAt >= 0 ? 1 : 0));
     QStringList numbers;
-    for (int row = 0; row < rows; ++row)
+    for (int row = 0; row < gameRows; ++row)
         numbers << QString::number(firstMoveNumber_ + row);
+    if (branchAt >= 0)
+        numbers.insert(branchAt, QString());
     moves_->setVerticalHeaderLabels(numbers);
-    if (offset && rows)
-        moves_->setItem(0, 0, new QTableWidgetItem(QStringLiteral("…")));
-    QTableWidgetItem *shownItem = nullptr;
+    for (int row = 0; row < moves_->rowCount(); ++row)
+        if (row != branchAt && moves_->rowHeight(row) != moves_->verticalHeader()->defaultSectionSize())
+            moves_->setRowHeight(row, moves_->verticalHeader()->defaultSectionSize());
+    // the cell before Black's first move
+    if (offset && gameRows)
+        moves_->setItem(moveCell(-1).first, 0, new QTableWidgetItem(QStringLiteral("…")));
     for (int i = 0; i < int(sans_.size()); ++i) {
         auto *item = new QTableWidgetItem(sans_[i]);
         if (reviewing_ && i < int(labels_.size()) && labels_[i]) {
@@ -2577,23 +2763,38 @@ void MainWindow::refresh()
             item->setFont(bold);
         }
         // the move shown while looking back
-        if (i + 1 == viewPly_) {
+        if (i + 1 == viewPly_ && branchShown_ == 0) {
             item->setBackground(palette().highlight());
             item->setForeground(palette().highlightedText());
-            shownItem = item;
         }
-        moves_->setItem((i + offset) / 2, (i + offset) % 2, item);
+        moves_->setItem(moveCell(i).first, moveCell(i).second, item);
     }
-    if (shownItem) {
-        moves_->scrollToItem(shownItem);
-    } else if (viewPly_ < 0) {
-        moves_->scrollToBottom();
-        // again once a change in the status' height has laid out the list
-        QTimer::singleShot(0, moves_, [this] {
-            if (viewPly_ < 0)
-                moves_->scrollToBottom();
-        });
+    if (branchAt >= 0) {
+        // the branch's moves numbered as in a line, with their badges once judged
+        Board board = positionAt(branchPly_);
+        QStringList texts;
+        QVariantList labels;
+        for (size_t k = 0; k < branch_.size(); ++k) {
+            const QString san = QString::fromStdString(board.san(branch_[k].move));
+            texts << (board.sideToMove() == White ? QStringLiteral("%1. %2").arg(board.fullmoveNumber()).arg(san)
+                      : k == 0                    ? QStringLiteral("%1... %2").arg(board.fullmoveNumber()).arg(san)
+                                                  : san);
+            labels << (branch_[k].label ? int(*branch_[k].label) : -1);
+            board.makeMove(branch_[k].move);
+        }
+        auto *item = new QTableWidgetItem(texts.join(' '));
+        item->setData(branchRole, texts);
+        item->setData(branchLabelsRole, labels);
+        item->setData(branchShownRole, branchShown_ - 1);
+        moves_->setSpan(branchAt, 0, 1, 2);
+        moves_->setItem(branchAt, 0, item);
+        fitBranchRow();
     }
+    // by pixels while it has a branch's row, which can be taller than the list
+    moves_->setVerticalScrollMode(branchAt >= 0 ? QAbstractItemView::ScrollPerPixel : QAbstractItemView::ScrollPerItem);
+    // again once a change in the status' height has laid out the list
+    scrollToShown();
+    QTimer::singleShot(0, moves_, [this] { scrollToShown(); });
     refreshReview(shown);
     refreshPuzzle();
     if (analysis_ && !editing_)
@@ -2617,27 +2818,33 @@ void MainWindow::showPly(int ply)
 {
     ply = std::clamp(ply, 0, board_.plies());
     const int from = shownPly();
+    const bool fromBranch = branchShown_ > 0;
     viewPly_ = ply == board_.plies() ? -1 : ply;
+    branchShown_ = 0;
     retryPly_ = -1;
     retryMove_ = {};
     retryLabel_.reset();
-    // the shown move sounds as it did when played, without the game's end; back one move or to the start is a
-    // plain move. The side at the bottom sounds as the user's.
-    if (ply != from) {
-        const Color bottom = view_->flipped() ? Black : White;
-        if (ply == from - 1 || ply == 0) {
-            sounds_->play(sideAt(ply) == bottom ? Sound::MoveSelf : Sound::MoveOpponent);
-        } else {
-            Board shown = positionAt(ply);
-            sounds_->play(soundsAfterMove(shown, sideAt(ply - 1) == bottom).front());
-        }
-    }
+    // back one move, out of the branch or to the start is a plain move
+    if (ply != from || fromBranch)
+        showSound(positionAt(ply), ply == from - 1 || ply == from || ply == 0);
     refresh();
+}
+
+void MainWindow::showSound(Board shown, bool back)
+{
+    // the side at the bottom sounds as the user's
+    const Color bottom = view_->flipped() ? Black : White;
+    if (back)
+        sounds_->play(shown.sideToMove() == bottom ? Sound::MoveSelf : Sound::MoveOpponent);
+    else
+        sounds_->play(soundsAfterMove(shown, shown.sideToMove() != bottom).front());
 }
 
 // the game's position after `ply` moves
 Board MainWindow::shownBoard() const
 {
+    if (branchShown_ > 0)
+        return branchPosition(branchShown_);
     Board shown = positionAt(retryPly_ >= 0 ? retryPly_ : shownPly());
     if (retryPly_ >= 0 && !retryMove_.isNull())
         shown.makeMove(retryMove_);
@@ -2669,7 +2876,18 @@ void MainWindow::analysisClicked()
 void MainWindow::startAnalysis()
 {
     // the moves on the board from its first position, at the shown one, without the game's opponent, clocks and
-    // review; Stockfish started the first time
+    // review; a branch shown in the review in place of the game's moves after it. Stockfish started the first time.
+    if (branchShown_ > 0) {
+        const int shown = branchPly_ + branchShown_;
+        while (board_.plies() > branchPly_)
+            board_.unmakeMove();
+        sans_.resize(size_t(branchPly_));
+        for (const BranchMove &b : branch_) {
+            sans_.push_back(QString::fromStdString(board_.san(b.move)));
+            board_.makeMove(b.move);
+        }
+        viewPly_ = shown == board_.plies() ? -1 : shown;
+    }
     stopPuzzles();
     stopBot();
     stopReview();
@@ -3369,6 +3587,9 @@ void MainWindow::stopReview()
     retryMove_ = {};
     retryLabel_.reset();
     --retryId_;
+    branchPly_ = -1;
+    branch_.clear();
+    branchShown_ = 0;
 }
 
 void MainWindow::evaluated(int id, const std::vector<EngineLine> &lines)
@@ -3405,6 +3626,7 @@ void MainWindow::updateReview()
     const auto ranges = phaseMoves(phases_, int(moves.size()));
     for (size_t k = 0; k < ranges.size(); ++k)
         phaseAccuracy_[k] = accuracy_ ? accuracyBetween(wins, firstSide_, ranges[k].first, ranges[k].second) : std::array<std::optional<double>, 2>{};
+    updateBranch();
     keepReview();
 }
 
@@ -3606,9 +3828,8 @@ MainWindow::Comment MainWindow::moveComment(int ply) const
     if (i >= int(labels_.size()) || !labels_[i])
         return {std::nullopt, moveName(i), {tr("Stockfish has not got to this move yet.")}};
     const Label label = *labels_[i];
+    const Move played = positionAt(ply).lastMove();
     const EngineLine &best = evals_[i]->front();
-    Comment comment{label, tr(verdicts[int(label)]).arg(moveName(i)),
-                    {tr("Evaluation: %1 \u2192 %2").arg(scoreText(best.score, sideAt(i)), scoreText(evals_[ply]->front().score, sideAt(ply)))}};
     // the clock after the move, and the time it took from the mover's clock after their move before
     QString time;
     if (i < int(clocks_.size()) && clocks_[i] >= 0) {
@@ -3617,8 +3838,7 @@ MainWindow::Comment MainWindow::moveComment(int ply) const
         time = took ? tr("Time: %1, %2 left").arg(durationText(*took), left) : tr("Time: %1 left").arg(left);
     }
     // how often players of the mover's rating play the move, and Stockfish's best one, by Maia-3
-    const bool bestShown = label != Label::Best && label != Label::Book && !best.moves.empty() && best.moves.front() != positionAt(ply).lastMove();
-    QString maia, practical;
+    QString maia, practical, toolTip;
     if (maiaScores_ && i < int(maiaScores_->chances.size())) {
         const MoveChances &chances = maiaScores_->chances[size_t(i)];
         const int rating = chanceRating(sideAt(i));
@@ -3626,31 +3846,64 @@ MainWindow::Comment MainWindow::moveComment(int ply) const
             const double chance = moveChance(chances, rating, uciName(m));
             return chance < 0.01 ? tr("<1%") : tr("%1%").arg(std::lround(chance * 100));
         };
-        maia = tr("Maia-3 at %1: played %2").arg(rating).arg(percent(positionAt(ply).lastMove()));
-        if (bestShown)
+        maia = tr("Maia-3 at %1: played %2").arg(rating).arg(percent(played));
+        if (bestShown(label, best, played))
             maia += tr(", best %1").arg(percent(best.moves.front()));
-        comment.toolTip = tr("How often players of this rating play the move played and Stockfish's best move, by Maia-3, a model of human play.");
+        toolTip = tr("How often players of this rating play the move played and Stockfish's best move, by Maia-3, a model of human play.");
         if (const std::optional<double> win = practicalWin(i)) {
             practical = tr("In practice at %1: %2").arg(rating).arg(scoreText(scoreOfWinPercent(*win), sideAt(i)));
-            comment.toolTip += ' ' + tr("In practice: what players of this rating get from the position before the move on average, Stockfish's "
+            toolTip += ' ' + tr("In practice: what players of this rating get from the position before the move on average, Stockfish's "
                                         "evaluation after each move they might play, weighted by how often they play it.");
         }
         if (gameRatings_[sideAt(i)] <= 0 && !ratings_[sideAt(i)])
-            comment.toolTip += ' ' + tr("The player's rating is not known, so 1500 is assumed.");
+            toolTip += ' ' + tr("The player's rating is not known, so 1500 is assumed.");
     }
+    QStringList notes;
     for (const QString &line : {maia, practical, time})
         if (!line.isEmpty())
-            comment.notes << line;
-    // why, and after a bad move the opponent's best reply
+            notes << line;
     const Evaluation *threat = i < int(threatEvals_.size()) && threatEvals_[i] ? &*threatEvals_[i] : nullptr;
-    const QString reason = reasonText(explainMove(positionAt(i), positionAt(ply).lastMove(), label, *evals_[i], *evals_[ply], threat), sideAt(i));
+    return judgedComment(moveName(i), positionAt(i), played, label, *evals_[i], *evals_[ply], threat, notes, toolTip);
+}
+
+// What the review says about the branch's shown move, as about a move of the game, without notes on its time and
+// how likely it is
+MainWindow::Comment MainWindow::branchComment() const
+{
+    const size_t k = size_t(branchShown_ - 1);
+    const BranchMove &b = branch_[k];
+    const Board before = branchPosition(int(k));
+    const QString name = lineText(before, {b.move}, 1);
+    if (!b.label)
+        return {std::nullopt, name, {tr("Stockfish has not got to this move yet.")}};
+    const Evaluation &evalBefore = k == 0 ? *evals_[size_t(branchPly_)] : *branch_[k - 1].eval;
+    return judgedComment(name, before, b.move, *b.label, evalBefore, *b.eval, b.threat ? &*b.threat : nullptr);
+}
+
+// The verdict, the evaluation before and after the move, why, and after a bad move the opponent's best reply, with
+// as many moves of the best line and reply as the comment's box has room for over the notes
+MainWindow::Comment MainWindow::judgedComment(const QString &name, const Board &before, Move move, Label label, const Evaluation &evalBefore,
+                                              const Evaluation &evalAfter, const Evaluation *threat, const QStringList &notes,
+                                              const QString &toolTip) const
+{
+    Board after = before;
+    after.makeMove(move);
+    const EngineLine &best = evalBefore.front(), &reply = evalAfter.front();
+    Comment comment{label,
+                    tr(verdicts[int(label)]).arg(name),
+                    {tr("Evaluation: %1 \u2192 %2").arg(scoreText(best.score, before.sideToMove()), scoreText(reply.score, after.sideToMove()))},
+                    {},
+                    {},
+                    notes,
+                    toolTip};
+    const QString reason = reasonText(explainMove(before, move, label, evalBefore, evalAfter, threat), before.sideToMove());
     if (!reason.isEmpty())
         comment.lines << reason;
-    const EngineLine &reply = evals_[ply]->front();
+    const bool lineShown = bestShown(label, best, move);
     const bool replyShown = label >= Label::Inaccuracy && !reply.moves.empty();
-    for (int count = 8; (bestShown || replyShown) && count > 0; --count) {
-        comment.best = bestShown ? lineText(positionAt(i), best.moves, count) : QString();
-        comment.reply = replyShown ? lineText(positionAt(ply), reply.moves, count) : QString();
+    for (int count = 8; (lineShown || replyShown) && count > 0; --count) {
+        comment.best = lineShown ? lineText(before, best.moves, count) : QString();
+        comment.reply = replyShown ? lineText(after, reply.moves, count) : QString();
         if (commentFits(comment))
             return comment;
     }
@@ -3792,12 +4045,8 @@ void MainWindow::refreshReview(const Board &shown)
         return;
     }
 
-    // White's chances as shown, all or nothing with a mate or where the tablebases decide
-    const auto shownWin = [this](int i) -> std::optional<double> {
-        const std::optional<double> win = whiteWin(i);
-        const Score score = win ? evals_[i]->front().score : Score{};
-        return win && (score.mate || tablebaseScore(score)) ? std::optional(*win > 50 ? 100.0 : 0.0) : win;
-    };
+    // White's chances as shown
+    const auto shownWin = [this](int i) { return i < int(evals_.size()) ? barWin(evals_[size_t(i)], sideAt(i)) : std::nullopt; };
     const int ply = retryPly_ >= 0 ? retryPly_ : shownPly();
     std::vector<std::optional<double>> wins, practical;
     std::vector<std::pair<int, QColor>> dots;
@@ -3835,7 +4084,12 @@ void MainWindow::refreshReview(const Board &shown)
     if (longest < 0)
         graphTabs_->setCurrentIndex(0);
     graphTabs_->setVisible(longest >= 0);
-    view_->setEvaluation(shownWin(ply), whiteWin(ply) ? barText(evals_[ply]->front().score, sideAt(ply)) : QString());
+    if (branchShown_ > 0) {
+        const std::optional<Evaluation> &eval = branch_[size_t(branchShown_ - 1)].eval;
+        view_->setEvaluation(barWin(eval, shown.sideToMove()), eval && !eval->empty() ? barText(eval->front().score, shown.sideToMove()) : QString());
+    } else {
+        view_->setEvaluation(shownWin(ply), whiteWin(ply) ? barText(evals_[ply]->front().score, sideAt(ply)) : QString());
+    }
 
     int counts[2][labelCount] = {};
     for (int i = 0; i < int(labels_.size()); ++i)
@@ -3868,13 +4122,25 @@ void MainWindow::refreshReview(const Board &shown)
         }
         retry_->setText(tr("Try again"));
         retry_->setEnabled(retryLabel_ && *retryLabel_ >= Label::Inaccuracy);
+    } else if (branchShown_ > 0) {
+        // a move of the branch as one of the game; Retry is for the game's moves
+        const BranchMove &b = branch_[size_t(branchShown_ - 1)];
+        if (b.label) {
+            view_->setBadge(b.move.to, *b.label);
+            const EngineLine &best = (branchShown_ == 1 ? *evals_[size_t(branchPly_)] : *branch_[size_t(branchShown_ - 2)].eval).front();
+            if (bestShown(*b.label, best, b.move))
+                view_->setHint(best.moves[0].from, best.moves[0].to);
+        }
+        showComment(branchComment());
+        retry_->setText(tr("Retry"));
+        retry_->setEnabled(false);
     } else {
         // the shown move's badge, and the best move as an arrow if it was not played
         if (ply > 0 && labels_[ply - 1]) {
             const Label label = *labels_[ply - 1];
             view_->setBadge(shown.lastMove().to, label);
             const EngineLine &best = evals_[ply - 1]->front();
-            if (label != Label::Best && label != Label::Book && !best.moves.empty() && best.moves[0] != shown.lastMove())
+            if (bestShown(label, best, shown.lastMove()))
                 view_->setHint(best.moves[0].from, best.moves[0].to);
         }
         showComment(moveComment(ply));
@@ -3943,4 +4209,204 @@ void MainWindow::tryMove(Move m)
         }
     }
     refresh();
+}
+
+std::vector<Move> MainWindow::branchMoves() const
+{
+    std::vector<Move> moves;
+    for (const BranchMove &b : branch_)
+        moves.push_back(b.move);
+    return moves;
+}
+
+QRect MainWindow::branchMoveRect(int index) const
+{
+    const int row = branchRow();
+    const QTableWidgetItem *item = row >= 0 ? moves_->item(row, 0) : nullptr;
+    if (!item)
+        return {};
+    const std::vector<QRectF> places = branchPlaces(item->data(branchRole).toStringList(), item->data(branchLabelsRole).toList(), moves_->font(),
+                                                    pieceIcons_->isChecked(), QRectF(moves_->visualItemRect(item)));
+    return index >= 0 && index < int(places.size()) ? places[size_t(index)].toAlignedRect() : QRect();
+}
+
+std::pair<int, int> MainWindow::moveCell(int index) const
+{
+    const int half = index + (firstSide_ == Black ? 1 : 0);
+    const int row = half / 2, branch = branchRow();
+    return {branch >= 0 && row >= branch ? row + 1 : row, half % 2};
+}
+
+void MainWindow::scrollToShown()
+{
+    if (branchShown_ > 0) {
+        const QRect move = branchMoveRect(branchShown_ - 1);
+        QScrollBar *bar = moves_->verticalScrollBar();
+        if (move.bottom() >= moves_->viewport()->height())
+            bar->setValue(bar->value() + move.bottom() - moves_->viewport()->height() + 1);
+        if (move.top() < 0)
+            bar->setValue(bar->value() + move.top());
+    } else if (viewPly_ > 0) {
+        if (QTableWidgetItem *item = moves_->item(moveCell(viewPly_ - 1).first, moveCell(viewPly_ - 1).second))
+            moves_->scrollToItem(item);
+    } else if (viewPly_ < 0) {
+        moves_->scrollToBottom();
+    }
+}
+
+int MainWindow::branchRow() const
+{
+    if (branchPly_ < 0)
+        return -1;
+    return branchPly_ == 0 ? 0 : (branchPly_ - 1 + (firstSide_ == Black ? 1 : 0)) / 2 + 1;
+}
+
+// the branch's row as high as its moves need, at least as high as the others
+void MainWindow::fitBranchRow()
+{
+    const int row = branchRow();
+    const QTableWidgetItem *item = row >= 0 ? moves_->item(row, 0) : nullptr;
+    if (!item)
+        return;
+    const std::vector<QRectF> places = branchPlaces(item->data(branchRole).toStringList(), item->data(branchLabelsRole).toList(), moves_->font(),
+                                                    pieceIcons_->isChecked(), QRectF(0, 0, moves_->columnWidth(0) + moves_->columnWidth(1), 0));
+    const int height = std::max(moves_->verticalHeader()->defaultSectionSize(), int(std::ceil(places.back().bottom())) + 4);
+    if (moves_->rowHeight(row) != height)
+        moves_->setRowHeight(row, height);
+}
+
+Board MainWindow::branchPosition(int count) const
+{
+    Board board = positionAt(branchPly_);
+    for (int k = 0; k < count; ++k)
+        board.makeMove(branch_[size_t(k)].move);
+    return board;
+}
+
+void MainWindow::branchMove(Move m)
+{
+    stepBranch(m);
+    updateBranch();
+    Board shown = shownBoard();
+    for (Sound s : soundsAfterMove(shown, shown.sideToMove() != (view_->flipped() ? Black : White)))
+        sounds_->play(s);
+    refresh();
+}
+
+void MainWindow::stepBranch(Move m)
+{
+    const int ply = shownPly();
+    if (branchShown_ == 0 && ply < board_.plies() && positionAt(ply + 1).lastMove() == m) {
+        viewPly_ = ply + 1 == board_.plies() ? -1 : ply + 1;
+        return;
+    }
+    if (branchShown_ > 0 || ply == branchPly_) {
+        if (branchShown_ < int(branch_.size()) && branch_[size_t(branchShown_)].move == m) {
+            ++branchShown_;
+            return;
+        }
+        branch_.resize(size_t(branchShown_));
+    } else {
+        branchPly_ = ply;
+        branch_.clear();
+    }
+    branch_.push_back({m});
+    branchShown_ = int(branch_.size());
+    askBranch(branch_.size() - 1);
+}
+
+// The best line starts from the position before the shown move, the best reply from the one after it.
+void MainWindow::lineClicked(bool reply, int index)
+{
+    const int ply = shownPly();
+    const int k = branchShown_ - 1; // the branch's move shown, -1 for the game's
+    const std::optional<Evaluation> after = k >= 0 ? branch_[size_t(k)].eval : evals_[size_t(ply)];
+    const std::optional<Evaluation> before = k > 0 ? branch_[size_t(k - 1)].eval : k == 0 ? evals_[size_t(ply)] : ply > 0 ? evals_[size_t(ply - 1)] : std::nullopt;
+    const std::optional<Evaluation> &line = reply ? after : before;
+    if (retryPly_ >= 0 || !line || line->empty())
+        return;
+    if (!reply && k >= 0)
+        --branchShown_;
+    else if (!reply)
+        viewPly_ = ply - 1;
+    for (int n = 0; n <= index && n < int(line->front().moves.size()); ++n)
+        stepBranch(line->front().moves[size_t(n)]);
+    updateBranch();
+    showSound(shownBoard(), false);
+    refresh();
+}
+
+// Shows the branch after its first `shown` moves, 0 for the game's position it starts from.
+void MainWindow::showBranch(int shown)
+{
+    shown = std::clamp(shown, 0, int(branch_.size()));
+    const bool back = shownPly() == branchPly_ && shown == branchShown_ - 1;
+    const bool moved = shownPly() != branchPly_ || shown != branchShown_;
+    viewPly_ = branchPly_ == board_.plies() ? -1 : branchPly_;
+    branchShown_ = shown;
+    retryPly_ = -1;
+    retryMove_ = {};
+    retryLabel_.reset();
+    if (moved)
+        showSound(shownBoard(), back);
+    refresh();
+}
+
+// Asks Stockfish for the position after the branch's move `index`, before the review's other positions; where the
+// game would have ended there is nothing to ask.
+void MainWindow::askBranch(size_t index)
+{
+    Board board = branchPosition(int(index) + 1);
+    BranchMove &b = branch_[index];
+    const Result result = board.result();
+    if (result == Result::Checkmate) {
+        b.eval = Evaluation{EngineLine{Score{true, 0}, {}}};
+    } else if (result == Result::Stalemate) {
+        b.eval = Evaluation{EngineLine{}};
+    } else {
+        std::string fen;
+        QStringList uci;
+        for (Move m : movesFromStart(board, fen))
+            uci << QString::fromStdString(uciName(m));
+        b.evalId = branchIds + branchRequests_++;
+        stockfish_->evaluate(b.evalId, QString::fromStdString(fen), uci, true);
+    }
+}
+
+// The branch's labels, from the game's moves before it and its own as one game, and what its good moves threaten
+// asked for as for the game's
+void MainWindow::updateBranch()
+{
+    if (branchPly_ < 0)
+        return;
+    std::string fen;
+    Board board = positionAt(branchPly_);
+    std::vector<Move> moves = movesFromStart(board, fen);
+    Board start;
+    start.setFen(fen);
+    std::vector<std::optional<Evaluation>> evals(evals_.begin(), evals_.begin() + branchPly_ + 1);
+    for (const BranchMove &b : branch_) {
+        moves.push_back(b.move);
+        evals.push_back(b.eval);
+    }
+    std::vector<MoveChances> chances;
+    if (maiaScores_)
+        chances.assign(maiaScores_->chances.begin(), maiaScores_->chances.begin() + std::min<ptrdiff_t>(ptrdiff_t(maiaScores_->chances.size()), branchPly_ + 1));
+    const std::vector<std::optional<Label>> labels = labelMoves(evals, start, moves, openingBook().bookMoves(start, moves), chances,
+                                                                {chanceRating(White), chanceRating(Black)});
+    for (size_t k = 0; k < branch_.size(); ++k) {
+        BranchMove &b = branch_[k];
+        b.label = labels[size_t(branchPly_) + k];
+        if (b.label && *b.label != Label::Book && *b.label <= Label::Good && !b.threatAsked) {
+            b.threatAsked = true;
+            const std::optional<Board> flipped = b.move.isCapture() ? std::nullopt : threatPosition(board, b.move);
+            if (flipped) {
+                b.threatId = branchIds + branchRequests_++;
+                stockfish_->evaluateLine(b.threatId, QString::fromStdString(flipped->fen()), {});
+            } else {
+                b.threat = Evaluation{};
+            }
+        }
+        board.makeMove(b.move);
+    }
 }
