@@ -3909,8 +3909,9 @@ MainWindow::Comment MainWindow::branchComment() const
     return judgedComment(name, before, b.move, *b.label, evalBefore, *b.eval, b.threat ? &*b.threat : nullptr);
 }
 
-// The verdict, the evaluation before and after the move, why, and after a bad move the opponent's best reply, with
-// as many moves of the best line and reply as the comment's box has room for over the notes
+// The verdict, the evaluation before and after the move, why, and after a bad move or one the opponent mates after
+// the opponent's best reply, with as many moves of the best line and reply as the comment's box has room for over the
+// notes
 MainWindow::Comment MainWindow::judgedComment(const QString &name, const Board &before, Move move, Label label, const Evaluation &evalBefore,
                                               const Evaluation &evalAfter, const Evaluation *threat, const QStringList &notes,
                                               const QString &toolTip) const
@@ -3929,7 +3930,7 @@ MainWindow::Comment MainWindow::judgedComment(const QString &name, const Board &
     if (!reason.isEmpty())
         comment.lines << reason;
     const bool lineShown = bestShown(label, best, move);
-    const bool replyShown = label >= Label::Inaccuracy && !reply.moves.empty();
+    const bool replyShown = (label >= Label::Inaccuracy || (reply.score.mate && reply.score.value > 0)) && !reply.moves.empty();
     for (int count = 8; (lineShown || replyShown) && count > 0; --count) {
         comment.best = lineShown ? lineText(before, best.moves, count) : QString();
         comment.reply = replyShown ? lineText(after, reply.moves, count) : QString();
