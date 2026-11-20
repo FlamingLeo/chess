@@ -565,7 +565,7 @@ void BoardView::mouseReleaseEvent(QMouseEvent *event)
         if (wasSelected_ && !dragged)
             selected_ = -1;
     } else if (canMove(selected_, sq)) {
-        if (dragged)
+        if (dragged && !premoving())
             droppedAt_ = sq;
         choose(selected_, sq);
         return;
