@@ -1026,10 +1026,12 @@ MainWindow::MainWindow()
                           "plays one of its side's at random, toward positions you got wrong before while it can. A wrong move is "
                           "taken back. Where the opening's lines end, the game goes on."));
 
-    // the puzzles: the rating, the theme, length, phase and opening to pick puzzles by, what the puzzle was once it is
-    // over, and buttons for the solution and the next puzzle
+    // the puzzles: the rating, the difficulty, theme, length, phase and opening to pick puzzles by, what the puzzle was
+    // once it is over, and buttons for the solution and the next puzzle
     puzzleRatingLabel_ = new QLabel;
     puzzleRatingLabel_->setObjectName("puzzleRating");
+    puzzleDifficulty_ = new QComboBox;
+    puzzleDifficulty_->setObjectName("puzzleDifficulty");
     puzzleTheme_ = new QComboBox;
     puzzleTheme_->setObjectName("puzzleTheme");
     // a list of 20 rows that scrolls, not a menu as tall as the screen
@@ -1051,7 +1053,7 @@ MainWindow::MainWindow()
     };
     puzzleOpening_ = puzzleOpening;
     puzzleOpening_->setObjectName("puzzleOpening");
-    for (QComboBox *list : {puzzleTheme_, puzzleLength_, puzzlePhase_, puzzleOpening_}) {
+    for (QComboBox *list : {puzzleDifficulty_, puzzleTheme_, puzzleLength_, puzzlePhase_, puzzleOpening_}) {
         list->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         list->setMinimumContentsLength(8);
     }
@@ -1145,6 +1147,7 @@ MainWindow::MainWindow()
     puzzleBox_->setObjectName("puzzleBox");
     auto *puzzleForm = new QFormLayout(puzzleBox);
     puzzleForm->addRow(tr("Your rating:"), puzzleRatingLabel_);
+    puzzleForm->addRow(tr("Difficulty:"), puzzleDifficulty_);
     puzzleForm->addRow(tr("Theme:"), puzzleTheme_);
     puzzleForm->addRow(tr("Length:"), puzzleLength_);
     puzzleForm->addRow(tr("Phase:"), puzzlePhase_);
@@ -1691,9 +1694,9 @@ void MainWindow::puzzlesClicked()
     nextPuzzle();
 }
 
-// The theme, length, phase and opening lists, once: the themes by name, other than lengths and phases, which have
-// lists of their own, and the openings the puzzles come from by name, each with how many puzzles it has; chosen as in
-// the last run.
+// The difficulty, theme, length, phase and opening lists, once: lichess's difficulties, the themes by name, other than
+// lengths and phases, which have lists of their own, and the openings the puzzles come from by name, each with how
+// many puzzles it has; chosen as in the last run.
 void MainWindow::fillPuzzleFilters()
 {
     if (puzzleTheme_->count() > 0)
@@ -1738,6 +1741,24 @@ void MainWindow::fillPuzzleFilters()
     puzzleTheme_->setCurrentIndex(std::max(0, puzzleTheme_->findData(saved.value("puzzleTheme").toString())));
     connect(puzzleTheme_, &QComboBox::currentIndexChanged, this, [this] {
         QSettings().setValue("puzzleTheme", puzzleTheme_->currentData());
+        nextPuzzle();
+    });
+
+    // lichess's difficulties, by how far from the solver's rating the puzzles are
+    const std::pair<const char *, int> difficulties[] = {
+        {QT_TR_NOOP("Easiest"), -600}, {QT_TR_NOOP("Easier"), -300}, {QT_TR_NOOP("Normal"), 0}, {QT_TR_NOOP("Harder"), 300}, {QT_TR_NOOP("Hardest"), 600}};
+    for (auto [name, offset] : difficulties) {
+        puzzleDifficulty_->addItem(tr(name), offset);
+        puzzleDifficulty_->setItemData(puzzleDifficulty_->count() - 1,
+                                       offset == 0  ? tr("Puzzles rated about your rating")
+                                       : offset < 0 ? tr("Puzzles rated about %1 below your rating").arg(-offset)
+                                                    : tr("Puzzles rated about %1 above your rating").arg(offset),
+                                       Qt::ToolTipRole);
+    }
+    const int savedDifficulty = puzzleDifficulty_->findData(saved.value("puzzleDifficulty", 0).toInt());
+    puzzleDifficulty_->setCurrentIndex(savedDifficulty >= 0 ? savedDifficulty : puzzleDifficulty_->findData(0));
+    connect(puzzleDifficulty_, &QComboBox::currentIndexChanged, this, [this] {
+        QSettings().setValue("puzzleDifficulty", puzzleDifficulty_->currentData());
         nextPuzzle();
     });
 
@@ -1816,8 +1837,8 @@ void MainWindow::setPuzzleOpening(int index)
         nextPuzzle();
 }
 
-// with the theme, length, phase and opening chosen: a missed puzzle due to come back, else one near the rating, one
-// not played if there is one
+// with the theme, length, phase and opening chosen: a missed puzzle due to come back, else one near the rating moved by
+// the difficulty, one not played if there is one
 void MainWindow::nextPuzzle()
 {
     const PuzzleSet &set = puzzleSet();
@@ -1835,7 +1856,7 @@ void MainWindow::nextPuzzle()
     std::unordered_set<std::string> skipped = puzzlesPlayed_;
     if (puzzleIndex_ >= 0)
         skipped.insert(set[size_t(puzzleIndex_)].id);
-    showPuzzle(set.pick(puzzleRating_.value, filter, skipped, QRandomGenerator::global()->generate64()));
+    showPuzzle(set.pick(puzzleRating_.value + puzzleDifficulty_->currentData().toInt(), filter, skipped, QRandomGenerator::global()->generate64()));
 }
 
 void MainWindow::showPuzzle(int index)

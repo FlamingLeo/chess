@@ -506,6 +506,7 @@ private:
     QString historyError_; // why it could not be kept
     QWidget *puzzleBox_;
     QLabel *puzzleRatingLabel_;
+    QComboBox *puzzleDifficulty_;
     QComboBox *puzzleTheme_;
     QComboBox *puzzleLength_;
     QComboBox *puzzlePhase_;
