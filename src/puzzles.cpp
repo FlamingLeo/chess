@@ -31,7 +31,8 @@ bool fits(const Puzzle &puzzle, const PuzzleFilter &filter)
 {
     return (filter.theme < 0 || puzzle.themes[size_t(filter.theme)]) && (filter.phase < 0 || puzzle.themes[size_t(filter.phase)]) &&
            (filter.length == 0 || std::min(puzzle.length, longestLength) == filter.length) &&
-           (filter.opening < 0 || puzzle.family == filter.opening || puzzle.variation == filter.opening);
+           (filter.opening < 0 || puzzle.family == filter.opening || puzzle.variation == filter.opening) &&
+           puzzle.rating >= filter.minRating && puzzle.rating <= filter.maxRating;
 }
 
 } // namespace

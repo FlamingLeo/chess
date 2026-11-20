@@ -573,6 +573,8 @@ std::optional<int> pickChoice(QWidget *parent, const QString &objectName, const 
 
 // how long the opponent's moves in a puzzle wait, and a wrong move stays before it is taken back
 constexpr int puzzleDelayMs = 500;
+// at a difficulty other than Normal, a missed puzzle comes back when rated this close to the rating it aims at
+constexpr int difficultyReach = 300;
 
 // lichess's puzzle themes by their names in its puzzle database, with the names shown
 const std::pair<const char *, const char *> themeNames[] = {
@@ -1837,8 +1839,8 @@ void MainWindow::setPuzzleOpening(int index)
         nextPuzzle();
 }
 
-// with the theme, length, phase and opening chosen: a missed puzzle due to come back, else one near the rating moved by
-// the difficulty, one not played if there is one
+// with the theme, length, phase and opening chosen: a missed puzzle due to come back, at a difficulty other than Normal
+// one near the rating it aims at, else one near that rating, one not played if there is one
 void MainWindow::nextPuzzle()
 {
     const PuzzleSet &set = puzzleSet();
@@ -1849,14 +1851,21 @@ void MainWindow::nextPuzzle()
     };
     const PuzzleFilter filter{themeIndex(puzzleTheme_), themeIndex(puzzlePhase_), puzzleLength_->currentData().toInt(),
                               puzzleOpeningIndex_ >= 0 ? puzzleOpenings_[size_t(puzzleOpeningIndex_)].tag : -1};
-    if (const int review = set.dueReview(puzzleReviews_, today(), filter, puzzleIndex_); review >= 0) {
+    const int offset = puzzleDifficulty_->currentData().toInt();
+    const int target = int(std::lround(puzzleRating_.value)) + offset;
+    PuzzleFilter due = filter;
+    if (offset != 0) {
+        due.minRating = target - difficultyReach;
+        due.maxRating = target + difficultyReach;
+    }
+    if (const int review = set.dueReview(puzzleReviews_, today(), due, puzzleIndex_); review >= 0) {
         showPuzzle(review);
         return;
     }
     std::unordered_set<std::string> skipped = puzzlesPlayed_;
     if (puzzleIndex_ >= 0)
         skipped.insert(set[size_t(puzzleIndex_)].id);
-    showPuzzle(set.pick(puzzleRating_.value + puzzleDifficulty_->currentData().toInt(), filter, skipped, QRandomGenerator::global()->generate64()));
+    showPuzzle(set.pick(puzzleRating_.value + offset, filter, skipped, QRandomGenerator::global()->generate64()));
 }
 
 void MainWindow::showPuzzle(int index)
@@ -2052,7 +2061,8 @@ QString MainWindow::puzzleStatus() const
             return tr("That's not the move. Try something else.");
         if (board_.plies() >= 2)
             return tr("Best move! Keep going…");
-        return tr("Find the best move for %1.").arg(user_ == White ? tr("White") : tr("Black"));
+        const QString find = tr("Find the best move for %1.").arg(user_ == White ? tr("White") : tr("Black"));
+        return puzzleReview_ ? tr("A puzzle you missed is back.") + ' ' + find : find;
     }
     const QString text = showingSolution_ ? tr("The solution.")
                          : puzzleHinted_  ? tr("Solved, with a hint.")

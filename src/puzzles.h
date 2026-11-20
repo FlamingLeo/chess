@@ -3,6 +3,7 @@
 #include <array>
 #include <bitset>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <optional>
 #include <string>
@@ -61,13 +62,15 @@ struct Review {
 std::optional<Review> reviewed(const std::optional<Review> &review, bool right, long long today);
 
 // Which puzzles to pick from: those with the theme and the phase (by index in PuzzleSet::themes(), -1 for any), with
-// `length` moves of the solver's (5 for 5 or more, 0 for any), and from the opening's family or variation (by index
-// in PuzzleSet::openings(), -1 for any).
+// `length` moves of the solver's (5 for 5 or more, 0 for any), from the opening's family or variation (by index in
+// PuzzleSet::openings(), -1 for any), and rated from minRating to maxRating.
 struct PuzzleFilter {
     int theme = -1;
     int phase = -1;
     int length = 0;
     int opening = -1;
+    int minRating = std::numeric_limits<int>::min();
+    int maxRating = std::numeric_limits<int>::max();
 };
 constexpr int longestLength = 5; // puzzles this long or longer count as one length
 
