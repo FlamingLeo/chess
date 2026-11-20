@@ -179,8 +179,9 @@ void Stockfish::readOutput(Engine &engine)
             continue;
         }
 
-        // "info depth 12 ... multipv 2 score cp 31 ... pv e2e4 e7e5": the latest line for each multipv number,
-        // without the ones whose score is only a bound
+        // "info depth 12 ... multipv 2 score cp 31 ... pv e2e4 e7e5": the latest line for each multipv number. A search
+        // stopped while it checks a new best move reports that move first with a score that is only a bound; that
+        // line is kept, as the lines of the reports before rank the moves of an older depth.
         if (words[0] != "info")
             continue;
         int number = 1, depth = 0;
@@ -196,8 +197,6 @@ void Stockfish::readOutput(Engine &engine)
                 score = {words[i + 1] == "mate", words[i + 2].toInt()};
                 scored = words[i + 1] == "mate" || words[i + 1] == "cp";
                 i += 2;
-                if (i + 1 < words.size() && words[i + 1].endsWith("bound"))
-                    scored = false;
             } else if (words[i] == "pv") {
                 moves = words.mid(i + 1);
                 break;
