@@ -63,6 +63,7 @@ If that folder exists (`$XDG_DATA_HOME/syzygy` if that is set), the game gives i
 - **Review game** lets Stockfish judge every move of a game that has ended or was opened or pasted, see Reviewing.
 - **Puzzles** shows chess puzzles to solve, see Puzzles.
 - **Analysis board** lets you move both sides from the shown position, or set up a position, with Stockfish's best lines, see Analysis board.
+- **Insights** shows your results, accuracy and mistakes over the games you keep, see Insights. No games are kept unless you turn that on there.
 - **New game**: choose your color (White, Black or Random) and press **Start** (Ctrl+N).
 - **Time** in New game gives both sides a clock: None (the default), 3 min + 2 s, 5 min + 3 s, 10 min + 5 s or 15 min + 10 s, where the seconds are added after each move. The clocks are at the right end of the rows above and below the board, the running one highlighted; under 10 s they turn red and show tenths, and a sound warns when your time drops under 10 s (again only after it was above 15 s). As on lichess, each side's first move takes no time; after a chosen opening or a drill, that is its first move after the opening's moves. A side whose time runs out loses, or the game is drawn if the other side cannot checkmate with the pieces it has left. The clocks keep running while you look back, and Take back puts them back to their times after the moves before. The bot delay and the bot's thinking are cut to fit the opponent's time: to a 30th of its time left plus three quarters of the increment, and at most half its time left.
 - **Opening** in New game, to practise one: click it and type words of the opening's name in any order, or its ECO code, e.g. "sicilian najdorf", "grunfeld" or "B90"; accents and case do not matter. Up and Down move through the names found, Enter takes one, and the moves of the selected opening show under the list. New games then start after its moves, against the bot or Maia-3, and Take back stops there. **None** starts from the usual position. The names are lichess's, see below; where several lines have the same name, the shortest one is used, so 3,177 names are listed.
@@ -87,7 +88,7 @@ If that folder exists (`$XDG_DATA_HOME/syzygy` if that is set), the game gives i
 - **Sound** turns the sounds on or off: your moves, the bot's moves, captures, castling, promotion, check, the start and end of a game, dropping a piece where it cannot go, making a premove, stepping through moves, and your time dropping under 10 s.
 - **Piece icons in moves** shows the move list and the review's lines with piece images instead of letters, e.g. a knight instead of N.
 
-The settings (opponent, bot level, Maia rating, human-like thinking time, bot delay, draw offers and resigning, animation, sound, piece icons, the color to play, the time and the opening) are kept in `~/.config/chess/chess.conf` and restored at the next start; the first game uses the saved color. The puzzle rating, the puzzles played, the puzzle filters, your rating against Maia-3, and the puzzles and drill positions you got wrong with the days they come back are kept there too.
+The settings (opponent, bot level, Maia rating, human-like thinking time, bot delay, draw offers and resigning, animation, sound, piece icons, the color to play, the time, the opening and whether finished games are kept) are kept in `~/.config/chess/chess.conf` and restored at the next start; the first game uses the saved color. The puzzle rating, the puzzles played, the puzzle filters, your rating against Maia-3, and the puzzles and drill positions you got wrong with the days they come back are kept there too.
 
 All rules are supported, including castling, en passant and promotion. Checkmate, stalemate, threefold repetition, the 50-move rule and positions where neither side can mate end the game automatically.
 
@@ -164,6 +165,18 @@ python3 puzzles/select.py lichess_db_puzzle.csv.zst puzzles/puzzles.qz
 - **Edit position** sets up a position: pick a piece in the box, then left-click squares to place it, over any piece there; right-click empties a square. **Start position** and **Empty board** reset the board. Set the side to move and castling; a castling box can only be ticked while that king and rook are on their first squares. **Done** analyses the position, with no moves yet. It needs one king for each side, no pawn on the first or last rank, and the side not to move not in check; otherwise the status says what is wrong. **Cancel** goes back to the analysis as it was.
 - **Play on** starts a game from the shown position against the chosen opponent, with the side at the bottom of the board yours.
 
+## Insights
+
+**Insights** opens a window about the games you keep. Games are only kept while **Keep finished games**, at the top of the window, is on; it is off at first.
+
+- While it is on, each game you finish against the bot or Maia-3 is kept: ended by checkmate, stalemate, a draw by the rules, time, either side resigning or a draw by agreement, with at least one move of yours after any book moves of a drill. Games left unfinished, opened or pasted games, puzzles and the analysis board are not kept. A game ended again after Take back keeps its file, with the new ending.
+- Each game is a file in `~/.local/share/chess/history/`, as JSON: when it ended, the game as PGN with its clock times and, once you review it, each move's label, White's win chances at each position and Maia-3's estimated ratings. Reviewing a kept game, when it ends or after opening it from Games, adds its review once Stockfish and Maia-3 are done, while keeping is on.
+- **Delete kept games…** deletes the files, after asking. Turning keeping off leaves them there.
+- **Progress**: your accuracy in each reviewed game, oldest first, and Maia-3's estimate of your rating where there is one (it needs Maia-3 and at least 15 of your moves in the game).
+- **Results**: games, wins, draws, losses and score, a draw counting half, with each colour, and with each opening and colour. The opening is the last named position of the game without its variation, e.g. "Sicilian Defense" for "Sicilian Defense: Najdorf Variation".
+- **Mistakes**: in the reviewed games, for the opening, the middlegame and the endgame (split as in the review), your moves, your average accuracy, and how many were inaccuracies, mistakes, misses and blunders. Below that, in the reviewed games with a clock, your moves and blunders in time trouble and with more time. Time trouble is less than 10% of your time left after the move, counting the starting time and 40 increments, as lichess's insights count time pressure: 42 s in a 5 min + 3 s game.
+- **Games**: the kept games, newest first, with the opening's full name. Double-click one to open it, as Open game does, and review it.
+
 ## Source
 
 - `src/board.*`: rules, move generation, FEN and move notation
@@ -176,11 +189,14 @@ python3 puzzles/select.py lichess_db_puzzle.csv.zst puzzles/puzzles.qz
 - `maia/review.py`: scoring a game's moves with Maia-3 at each rating, for the estimated ratings and how often each move is played
 - `src/stockfish.*`: running Stockfish, with the tablebases if they are there, and asking it for evaluations, of a game's positions or deeper and deeper of one
 - `src/drawresign.*`: when the opponent offers or accepts a draw or resigns
+- `src/insights.*`: results, accuracy trend, mistakes by phase and time trouble over the kept games
+- `src/history.*`: the kept games' files
+- `src/insightswindow.*`: the insights window and its charts
 - `src/review.*`: win chances, accuracy, game phases, move labels, why a move was good or bad, estimated ratings, move chances by rating and practical chances
 - `src/badges.*`, `src/evalgraph.*`: the label badges and the graphs of a review
 - `src/moveline.*`: drawing moves with piece images, for the move list and the review's lines
 - `src/boardview.*`, `src/pieces.*`: the board widget, its animations, the taken pieces, the clocks and piece drawing
 - `src/clock.*`: the clock's face, the bot's time for a move and the human-like thinking time
-- `src/mainwindow.*`: the window, game flow, opening drills, looking back, reviewing, puzzles, the analysis board and its position editor, saving, opening and settings, and the bot's thread
+- `src/mainwindow.*`: the window, game flow, opening drills, looking back, reviewing, puzzles, the analysis board and its position editor, saving, opening, keeping games and settings, and the bot's thread
 - `src/sounds.*`: which sounds a move gets, mixing them, and the audio output
 - `install.sh`: building and installing the game with a menu entry, and removing it

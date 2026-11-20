@@ -24,10 +24,13 @@ add_executable(chess
     src/stockfish.cpp src/stockfish.h
     src/review.cpp src/review.h
     src/drawresign.cpp src/drawresign.h
+    src/insights.cpp src/insights.h
     src/badges.cpp src/badges.h
     src/evalgraph.cpp src/evalgraph.h
     src/pieces.cpp src/pieces.h
     src/boardview.cpp src/boardview.h
+    src/history.cpp src/history.h
+    src/insightswindow.cpp src/insightswindow.h
     src/mainwindow.cpp src/mainwindow.h
     src/moveline.cpp src/moveline.h
     src/sounds.cpp src/sounds.h

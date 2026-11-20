@@ -53,6 +53,8 @@
 #include "boardview.h"
 #include "clock.h"
 #include "evalgraph.h"
+#include "history.h"
+#include "insightswindow.h"
 #include "maia.h"
 #include "moveline.h"
 #include "openings.h"
@@ -730,6 +732,9 @@ MainWindow::MainWindow()
     puzzlesButton_->setObjectName("puzzles");
     analysisButton_ = new QPushButton(tr("Analysis board"));
     analysisButton_->setObjectName("analysis");
+    insightsButton_ = new QPushButton(tr("Insights"));
+    insightsButton_->setObjectName("insights");
+    insightsButton_->setToolTip(tr("Your results, accuracy and mistakes over the games you keep, and the setting that keeps them"));
 
     nextKey_ = new QPushButton(tr("Next key move"));
     nextKey_->setObjectName("nextKey");
@@ -966,6 +971,7 @@ MainWindow::MainWindow()
     files->addWidget(review_, 1, 1);
     files->addWidget(puzzlesButton_, 2, 0);
     files->addWidget(analysisButton_, 2, 1);
+    files->addWidget(insightsButton_, 3, 0, 1, 2);
     auto *newGameBox = new QGroupBox(tr("New game"));
     newGameBox_ = newGameBox;
     newGameBox_->setObjectName("newGame");
@@ -1159,7 +1165,7 @@ MainWindow::MainWindow()
     auto *layout = new QHBoxLayout(this);
     layout->addWidget(view_, 1);
     layout->addWidget(panel);
-    resize(1000, 780);
+    resize(1040, 812);
 
     sounds_ = new Sounds(this);
     botDelay_ = new QTimer(this);
@@ -1258,6 +1264,7 @@ MainWindow::MainWindow()
     connect(retry_, &QPushButton::clicked, this, &MainWindow::retryClicked);
     connect(puzzlesButton_, &QPushButton::clicked, this, &MainWindow::puzzlesClicked);
     connect(analysisButton_, &QPushButton::clicked, this, &MainWindow::analysisClicked);
+    connect(insightsButton_, &QPushButton::clicked, this, &MainWindow::insightsClicked);
     connect(editPosition_, &QPushButton::clicked, this, &MainWindow::editClicked);
     connect(view_, &BoardView::squareClicked, this, &MainWindow::editSquare);
     connect(hint_, &QPushButton::clicked, this, &MainWindow::hintClicked);
@@ -1306,6 +1313,7 @@ MainWindow::MainWindow()
         maiaScoring_ = false;
         maiaReviewError_ = message;
         showRating();
+        keepReview();
     });
     connect(stockfish_, &Stockfish::failed, this, [this](const QString &message) {
         if (!reviewing_)
@@ -1427,6 +1435,8 @@ void MainWindow::newGame(Color user, const std::string &fen, const std::vector<M
     resigned_.reset();
     drawAgreed_ = false;
     clearDrawOffers();
+    keptPath_.clear();
+    historyError_.clear();
     replay_ = false;
     viewPly_ = -1;
     firstSide_ = board_.sideToMove();
@@ -1639,6 +1649,8 @@ void MainWindow::showPuzzle(int index)
     resigned_.reset();
     drawAgreed_ = false;
     clearDrawOffers();
+    keptPath_.clear();
+    historyError_.clear();
     replay_ = false;
     viewPly_ = -1;
     openingPlies_ = 0;
@@ -1995,8 +2007,10 @@ void MainWindow::play(Move m)
     if (!byUser && askedElo_ >= 0)
         ratedElo_ = ratedElo_ < 0 || ratedElo_ == askedElo_ ? askedElo_ : 0;
     startClock();
-    if (board_.result() != Result::Ongoing)
+    if (board_.result() != Result::Ongoing) {
         rateGame();
+        keepGame();
+    }
     for (Sound s : soundsAfterMove(board_, byUser))
         sounds_->play(s);
     refresh();
@@ -2178,6 +2192,7 @@ void MainWindow::resign()
     stopClock();
     resigned_ = user_;
     rateGame();
+    keepGame();
     sounds_->play(Sound::GameEnd);
     refresh();
 }
@@ -2247,6 +2262,7 @@ void MainWindow::endByDecision()
     stopClock();
     clearDrawOffers();
     rateGame();
+    keepGame();
     sounds_->play(Sound::GameEnd);
     refresh();
 }
@@ -2386,6 +2402,7 @@ void MainWindow::flag(Color side)
     timeLeft_[side] = 0;
     flagged_ = side;
     rateGame();
+    keepGame();
     sounds_->play(Sound::GameEnd);
     refresh();
 }
@@ -2483,6 +2500,8 @@ void MainWindow::refresh()
         else if (userOffered_)
             text += '\n' + tr("%1 declines the draw.").arg(opponent);
     }
+    if (!historyError_.isEmpty())
+        text += '\n' + historyError_;
     if (maiaRatingChange_ && !reviewing_ && !analysis_)
         text += '\n' + tr("Your level: %1 (%2).").arg(ratingText(maiaRating_), signedChange(*maiaRatingChange_));
     if (!reviewing_ && !analysis_ && viewPly_ == 0)
@@ -2660,6 +2679,8 @@ void MainWindow::startAnalysis()
     replay_ = rated_ = drawAgreed_ = false;
     resigned_.reset();
     clearDrawOffers();
+    keptPath_.clear();
+    historyError_.clear();
     flagged_.reset();
     thinkingMs_.reset();
     baseMs_ = incrementMs_ = 0;
@@ -2985,7 +3006,7 @@ QString MainWindow::moveName(int index) const
     return QStringLiteral("%1%2 %3").arg(firstMoveNumber_ + half / 2).arg(half % 2 ? "..." : ".").arg(sans_[index]);
 }
 
-QString MainWindow::saveGame(const QString &path)
+Game MainWindow::gameRecord()
 {
     std::string result = "*";
     if (resigned_ || drawAgreed_ || flagged_ || board_.result() != Result::Ongoing) {
@@ -3019,9 +3040,13 @@ QString MainWindow::saveGame(const QString &path)
             comment += (comment.empty() ? "" : " ") + clockComment(clocks_[i]);
         game.comments.push_back(comment);
     }
+    return game;
+}
 
+QString MainWindow::saveGame(const QString &path)
+{
     QSaveFile file(path);
-    const QByteArray text = QByteArray::fromStdString(writePgn(game));
+    const QByteArray text = QByteArray::fromStdString(writePgn(gameRecord()));
     if (!file.open(QIODevice::WriteOnly) || file.write(text) != text.size() || !file.commit())
         return tr("Could not save %1: %2").arg(QDir::toNativeSeparators(path), file.errorString());
     return {};
@@ -3081,6 +3106,8 @@ QString MainWindow::openText(const std::string &text, const QString &source, con
     resigned_.reset();
     drawAgreed_ = false;
     clearDrawOffers();
+    keptPath_.clear();
+    historyError_.clear();
     replay_ = true;
     viewPly_ = game.moves.empty() ? -1 : 0;
     clocks_ = game.clocks;
@@ -3116,6 +3143,77 @@ void MainWindow::saveClicked()
         return;
     if (const QString error = saveGame(dialog.selectedFiles().first()); !error.isEmpty())
         QMessageBox::warning(this, tr("Save game"), error);
+}
+
+void MainWindow::keepGame()
+{
+    if (!QSettings().value("keepGames", false).toBool() || puzzles_ || analysis_ || userMoves() == 0)
+        return;
+    KeptGame game;
+    game.played = QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm").toStdString();
+    game.pgn = writePgn(gameRecord());
+    if (keptPath_.isEmpty())
+        keptPath_ = newKeptPath(historyFolder(), QDateTime::currentDateTime());
+    historyError_ = writeKept(keptPath_, game);
+    if (insights_)
+        insights_->reload();
+}
+
+void MainWindow::keepReview()
+{
+    if (keptPath_.isEmpty() || !QSettings().value("keepGames", false).toBool() || maiaScoring_)
+        return;
+    std::vector<double> wins;
+    for (int i = 0; i < int(evals_.size()); ++i) {
+        const std::optional<double> win = whiteWin(i);
+        if (!win)
+            return;
+        wins.push_back(*win);
+    }
+    QFile file(keptPath_);
+    if (!file.open(QIODevice::ReadOnly))
+        return;
+    std::optional<KeptGame> game = readKept(file.readAll());
+    file.close();
+    std::string fen;
+    if (!game || game->moves != movesFromStart(board_, fen) ||
+        (game->whiteWins == wins && game->labels == labels_ && game->ratings == ratings_))
+        return;
+    game->whiteWins = wins;
+    game->labels = labels_;
+    game->ratings = ratings_;
+    historyError_ = writeKept(keptPath_, *game);
+    if (insights_)
+        insights_->reload();
+}
+
+void MainWindow::insightsClicked()
+{
+    if (!insights_) {
+        insights_ = new InsightsWindow(openingBook(), this);
+        connect(insights_, &InsightsWindow::gameChosen, this, &MainWindow::openKept);
+    }
+    insights_->reload();
+    insights_->show();
+    insights_->raise();
+    insights_->activateWindow();
+}
+
+void MainWindow::openKept(const QString &path)
+{
+    QFile file(path);
+    std::optional<KeptGame> game;
+    if (file.open(QIODevice::ReadOnly))
+        game = readKept(file.readAll());
+    const QString error = game ? openText(game->pgn, QDir::toNativeSeparators(path), tr("Kept game"))
+                               : tr("Could not open %1: %2").arg(QDir::toNativeSeparators(path), file.error() ? file.errorString() : tr("not a kept game"));
+    if (!error.isEmpty()) {
+        QMessageBox::warning(insights_, tr("Open game"), error);
+        return;
+    }
+    keptPath_ = path;
+    activateWindow();
+    raise();
 }
 
 void MainWindow::pasteClicked()
@@ -3307,6 +3405,7 @@ void MainWindow::updateReview()
     const auto ranges = phaseMoves(phases_, int(moves.size()));
     for (size_t k = 0; k < ranges.size(); ++k)
         phaseAccuracy_[k] = accuracy_ ? accuracyBetween(wins, firstSide_, ranges[k].first, ranges[k].second) : std::array<std::optional<double>, 2>{};
+    keepReview();
 }
 
 // White's chances after `ply` moves, if Stockfish has evaluated the position

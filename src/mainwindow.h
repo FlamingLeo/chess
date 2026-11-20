@@ -12,11 +12,13 @@
 #include "engine.h"
 #include "maia.h"
 #include "openings.h"
+#include "pgn.h"
 #include "puzzles.h"
 #include "review.h"
 
 class BoardView;
 class EvalGraph;
+class InsightsWindow;
 class Maia;
 class MoveLine;
 class Stockfish;
@@ -175,9 +177,20 @@ private:
     chess::Board shownBoard() const;
     bool gameOver();
     void showPly(int ply);
+    // the game as PGN stores it: the players, the result once it is over, the moves with their clock times and,
+    // while reviewing, the evaluations and the labels' marks
+    chess::Game gameRecord();
     void saveClicked();
     void openClicked();
     void pasteClicked();
+    // The game history: the game that just ended kept in its file, if keeping is on, for a game against the bot or
+    // Maia-3 with a move of the user's after any book moves; a game ended again after Take back keeps its file. A
+    // review of a kept game is added to its file once Stockfish and Maia-3 are done with it.
+    void keepGame();
+    void keepReview();
+    void insightsClicked();
+    // opens a kept game to replay and review it
+    void openKept(const QString &path);
     // Opens a game of a PGN text, asking which one if there are several, or a position in FEN. `source` names the
     // text in errors, `kind` starts the status, as in "Saved game".
     QString openText(const std::string &text, const QString &source, const QString &kind);
@@ -439,6 +452,10 @@ private:
     std::vector<QString> puzzleTagNames_;
     int puzzleOpeningIndex_ = -1; // in puzzleOpenings_, -1 for any
     QPushButton *puzzlesButton_;
+    QPushButton *insightsButton_;
+    InsightsWindow *insights_ = nullptr;
+    QString keptPath_;     // the file of the game on the board if it is kept, "" if not
+    QString historyError_; // why it could not be kept
     QWidget *puzzleBox_;
     QLabel *puzzleRatingLabel_;
     QComboBox *puzzleTheme_;
