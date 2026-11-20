@@ -2880,7 +2880,8 @@ void MainWindow::analysisClicked()
 void MainWindow::startAnalysis()
 {
     // the moves on the board from its first position, at the shown one, without the game's opponent, clocks and
-    // review; a branch shown in the review in place of the game's moves after it. Stockfish started the first time.
+    // review; a branch shown in the review, or a retry and its move, in place of the game's moves after it.
+    // Stockfish started the first time.
     if (branchShown_ > 0) {
         const int shown = branchPly_ + branchShown_;
         while (board_.plies() > branchPly_)
@@ -2891,6 +2892,15 @@ void MainWindow::startAnalysis()
             board_.makeMove(b.move);
         }
         viewPly_ = shown == board_.plies() ? -1 : shown;
+    } else if (retryPly_ >= 0) {
+        while (board_.plies() > retryPly_)
+            board_.unmakeMove();
+        sans_.resize(size_t(retryPly_));
+        if (!retryMove_.isNull()) {
+            sans_.push_back(QString::fromStdString(board_.san(retryMove_)));
+            board_.makeMove(retryMove_);
+        }
+        viewPly_ = -1;
     }
     stopPuzzles();
     stopBot();
