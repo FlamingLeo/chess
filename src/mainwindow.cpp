@@ -2939,6 +2939,7 @@ void MainWindow::startAnalysis()
             const Board shown = shownBoard();
             analysisLines_ = toEvaluation(shown, lines);
             analysisDepth_ = lines.empty() ? 0 : lines.front().depth;
+            analysisError_.clear();
             refreshAnalysis(shown);
         });
         connect(analysisEngine_, &Stockfish::failed, this, [this](const QString &message) {
