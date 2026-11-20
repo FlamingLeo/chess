@@ -1828,6 +1828,7 @@ void MainWindow::showPuzzle(int index)
     openingPlies_ = 0;
     drillTree_.reset();
     rated_ = false;
+    maiaRatingChange_.reset();
     sans_.clear();
     board_ = Board();
     if (!puzzleMoves_.empty())
@@ -3329,6 +3330,7 @@ QString MainWindow::openText(const std::string &marked, const QString &source, c
     openingPlies_ = 0;
     drillTree_.reset();
     rated_ = false;
+    maiaRatingChange_.reset();
     firstSide_ = board_.sideToMove();
     firstMoveNumber_ = board_.fullmoveNumber();
     view_->clearMarks();
