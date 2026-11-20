@@ -1,5 +1,6 @@
 #include "board.h"
 
+#include <algorithm>
 #include <charconv>
 #include <cstring>
 #include <sstream>
@@ -86,6 +87,21 @@ std::string squareName(int sq)
     return {char('a' + fileOf(sq)), char('1' + rankOf(sq))};
 }
 
+bool possibleMaterial(const std::array<int, 64> &squares)
+{
+    int count[2][7] = {};
+    for (int p : squares)
+        if (p)
+            ++count[colorOf(p)][typeOf(p)];
+    for (const int *n : count) {
+        const int promoted = std::max(0, n[Queen] - 1) + std::max(0, n[Rook] - 2) + std::max(0, n[Bishop] - 2)
+            + std::max(0, n[Knight] - 2);
+        if (n[Pawn] + promoted > 8)
+            return false;
+    }
+    return true;
+}
+
 std::string uciName(Move m)
 {
     std::string s = squareName(m.from) + squareName(m.to);
@@ -144,6 +160,11 @@ bool Board::setFen(const std::string &fen)
             return false;
     }
     if (kingCount[White] != 1 || kingCount[Black] != 1)
+        return false;
+
+    std::array<int, 64> pieces;
+    std::copy(squares.begin(), squares.end(), pieces.begin());
+    if (!possibleMaterial(pieces))
         return false;
 
     Color side;

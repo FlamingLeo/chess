@@ -37,6 +37,10 @@ struct Move {
     bool operator==(const Move &) const = default;
 };
 
+// Whether the pieces on the squares (0 for none) are no more than promotions can give: at most 8 pawns a side, and a
+// pawn gone for each piece beyond the first set.
+bool possibleMaterial(const std::array<int, 64> &squares);
+
 // Coordinate notation as used by UCI, e.g. "e2e4" or "e7e8q".
 std::string uciName(Move m);
 

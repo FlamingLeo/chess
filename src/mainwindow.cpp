@@ -3191,6 +3191,8 @@ void MainWindow::editDone()
         editError_ = tr("Each side needs one king.");
     else if (pawnOnEdge)
         editError_ = tr("Pawns cannot stand on the first or last rank.");
+    else if (!possibleMaterial(editSquares_))
+        editError_ = tr("Too many pieces: each side has at most 8 pawns, and each piece beyond the starting set replaces a pawn.");
     else if (!board.setFen(fen))
         editError_ = tr("The side not to move cannot be in check.");
     else
