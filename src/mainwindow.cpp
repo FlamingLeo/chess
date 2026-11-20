@@ -1409,7 +1409,8 @@ MainWindow::MainWindow()
                 return;
             }
     }));
-    connect(moves_->horizontalHeader(), &QHeaderView::sectionResized, this, &MainWindow::fitBranchRow);
+    // queued, as the header has not set the new widths yet when it says so
+    connect(moves_->horizontalHeader(), &QHeaderView::sectionResized, this, &MainWindow::fitBranchRow, Qt::QueuedConnection);
     connect(bestLine_, &MoveLine::moveClicked, this, [this](int index) { lineClicked(false, index); });
     connect(replyLine_, &MoveLine::moveClicked, this, [this](int index) { lineClicked(true, index); });
     connect(save_, &QPushButton::clicked, this, &MainWindow::saveClicked);
@@ -4288,7 +4289,8 @@ int MainWindow::branchRow() const
     return branchPly_ == 0 ? 0 : (branchPly_ - 1 + (firstSide_ == Black ? 1 : 0)) / 2 + 1;
 }
 
-// the branch's row as high as its moves need, at least as high as the others
+// the branch's row as high as its moves need in its cell, which the grid makes narrower than the columns, at least as
+// high as the others
 void MainWindow::fitBranchRow()
 {
     const int row = branchRow();
@@ -4296,7 +4298,7 @@ void MainWindow::fitBranchRow()
     if (!item)
         return;
     const std::vector<QRectF> places = branchPlaces(item->data(branchRole).toStringList(), item->data(branchLabelsRole).toList(), moves_->font(),
-                                                    pieceIcons_->isChecked(), QRectF(0, 0, moves_->columnWidth(0) + moves_->columnWidth(1), 0));
+                                                    pieceIcons_->isChecked(), QRectF(0, 0, moves_->visualItemRect(item).width(), 0));
     const int height = std::max(moves_->verticalHeader()->defaultSectionSize(), int(std::ceil(places.back().bottom())) + 4);
     if (moves_->rowHeight(row) != height)
         moves_->setRowHeight(row, height);
