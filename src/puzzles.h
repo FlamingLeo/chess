@@ -20,6 +20,7 @@ struct Puzzle {
     std::string id;    // lichess's, e.g. "0000D"
     std::string fen;   // before the opponent's move
     std::string moves; // the opponent's move, then the solution, in UCI notation separated by spaces
+    int length = 0;    // the solver's moves in the solution
     int rating = 0;
     int deviation = 0;       // how far off the rating may be
     std::bitset<128> themes; // by index in PuzzleSet::themes()
@@ -59,6 +60,17 @@ struct Review {
 // right answer without one.
 std::optional<Review> reviewed(const std::optional<Review> &review, bool right, long long today);
 
+// Which puzzles to pick from: those with the theme and the phase (by index in PuzzleSet::themes(), -1 for any), with
+// `length` moves of the solver's (5 for 5 or more, 0 for any), and from the opening's family or variation (by index
+// in PuzzleSet::openings(), -1 for any).
+struct PuzzleFilter {
+    int theme = -1;
+    int phase = -1;
+    int length = 0;
+    int opening = -1;
+};
+constexpr int longestLength = 5; // puzzles this long or longer count as one length
+
 class PuzzleSet {
 public:
     // Adds the puzzles of a TSV text with the columns id, FEN, moves, rating, rating deviation, themes and opening
@@ -73,14 +85,13 @@ public:
     const std::vector<std::string> &openings() const { return openings_; }
     // by id, -1 if not there
     int find(const std::string &id) const;
-    // A puzzle for a solver of `rating`, of those with the theme and from the opening, family or variation (by
-    // index, -1 for any): one of the `choices` nearest in rating that are not in `played`, chosen by `random`; of
-    // all of them if each has been played. -1 if none has the theme and opening.
-    int pick(double rating, int theme, int opening, const std::unordered_set<std::string> &played, uint64_t random,
+    // A puzzle for a solver of `rating`, of those the filter lets through: one of the `choices` nearest in rating that
+    // are not in `played`, chosen by `random`; of all of them if each has been played. -1 if none fits.
+    int pick(double rating, const PuzzleFilter &filter, const std::unordered_set<std::string> &played, uint64_t random,
              int choices = 20) const;
-    // Of the puzzles of `reviews` (by id) due by `today`, with the theme and from the opening as for pick, the one due
-    // longest, other than the puzzle at `shown`; -1 if none.
-    int dueReview(const std::map<std::string, Review> &reviews, long long today, int theme, int opening, int shown) const;
+    // Of the puzzles of `reviews` (by id) due by `today` that the filter lets through, the one due longest, other than
+    // the puzzle at `shown`; -1 if none.
+    int dueReview(const std::map<std::string, Review> &reviews, long long today, const PuzzleFilter &filter, int shown) const;
 
 private:
     int index(std::vector<std::string> &names, std::unordered_map<std::string, int> &indexes, const std::string &name);

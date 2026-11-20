@@ -27,10 +27,11 @@ bool number(const std::string &text, int &value)
     return error == std::errc() && end == text.data() + text.size();
 }
 
-// whether a puzzle has the theme and comes from the opening's family or variation, by index, -1 for any
-bool fits(const Puzzle &puzzle, int theme, int opening)
+bool fits(const Puzzle &puzzle, const PuzzleFilter &filter)
 {
-    return (theme < 0 || puzzle.themes[size_t(theme)]) && (opening < 0 || puzzle.family == opening || puzzle.variation == opening);
+    return (filter.theme < 0 || puzzle.themes[size_t(filter.theme)]) && (filter.phase < 0 || puzzle.themes[size_t(filter.phase)]) &&
+           (filter.length == 0 || std::min(puzzle.length, longestLength) == filter.length) &&
+           (filter.opening < 0 || puzzle.family == filter.opening || puzzle.variation == filter.opening);
 }
 
 } // namespace
@@ -93,6 +94,10 @@ int PuzzleSet::load(const std::string &tsv)
         puzzle.id = parts[0];
         puzzle.fen = parts[1];
         puzzle.moves = parts[2];
+        std::istringstream moves(puzzle.moves);
+        for (std::string move; moves >> move;)
+            ++puzzle.length;
+        puzzle.length /= 2;
         std::istringstream themes(parts[5]);
         for (std::string name; themes >> name;) {
             const int i = index(themes_, themeIndexes_, name);
@@ -118,14 +123,14 @@ int PuzzleSet::find(const std::string &id) const
     return it == ids_.end() ? -1 : it->second;
 }
 
-int PuzzleSet::pick(double rating, int theme, int opening, const std::unordered_set<std::string> &played, uint64_t random,
+int PuzzleSet::pick(double rating, const PuzzleFilter &filter, const std::unordered_set<std::string> &played, uint64_t random,
                     int choices) const
 {
-    // those with the theme and opening, the ones not played if there are any, by distance in rating
+    // those that fit, the ones not played if there are any, by distance in rating
     std::vector<std::pair<double, int>> fresh, all;
     for (int i = 0; i < int(puzzles_.size()); ++i) {
         const Puzzle &p = puzzles_[i];
-        if (!fits(p, theme, opening))
+        if (!fits(p, filter))
             continue;
         all.emplace_back(std::abs(p.rating - rating), i);
         if (!played.contains(p.id))
@@ -139,13 +144,13 @@ int PuzzleSet::pick(double rating, int theme, int opening, const std::unordered_
     return candidates[random % nearest].second;
 }
 
-int PuzzleSet::dueReview(const std::map<std::string, Review> &reviews, long long today, int theme, int opening, int shown) const
+int PuzzleSet::dueReview(const std::map<std::string, Review> &reviews, long long today, const PuzzleFilter &filter, int shown) const
 {
     int best = -1;
     long long bestDue = 0;
     for (const auto &[id, review] : reviews) {
         const int i = find(id);
-        if (review.due > today || i < 0 || i == shown || !fits(puzzles_[size_t(i)], theme, opening))
+        if (review.due > today || i < 0 || i == shown || !fits(puzzles_[size_t(i)], filter))
             continue;
         if (best < 0 || review.due < bestDue) {
             best = i;

@@ -507,6 +507,8 @@ private:
     QWidget *puzzleBox_;
     QLabel *puzzleRatingLabel_;
     QComboBox *puzzleTheme_;
+    QComboBox *puzzleLength_;
+    QComboBox *puzzlePhase_;
     QComboBox *puzzleOpening_;
     QLabel *puzzleInfo_;
     QPushButton *hint_;

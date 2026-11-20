@@ -1026,8 +1026,8 @@ MainWindow::MainWindow()
                           "plays one of its side's at random, toward positions you got wrong before while it can. A wrong move is "
                           "taken back. Where the opening's lines end, the game goes on."));
 
-    // the puzzles: the rating, the theme and opening to pick puzzles by, what the puzzle was once it is over, and
-    // buttons for the solution and the next puzzle
+    // the puzzles: the rating, the theme, length, phase and opening to pick puzzles by, what the puzzle was once it is
+    // over, and buttons for the solution and the next puzzle
     puzzleRatingLabel_ = new QLabel;
     puzzleRatingLabel_->setObjectName("puzzleRating");
     puzzleTheme_ = new QComboBox;
@@ -1035,6 +1035,10 @@ MainWindow::MainWindow()
     // a list of 20 rows that scrolls, not a menu as tall as the screen
     puzzleTheme_->setMaxVisibleItems(20);
     puzzleTheme_->setStyleSheet(QStringLiteral("QComboBox { combobox-popup: 0; }"));
+    puzzleLength_ = new QComboBox;
+    puzzleLength_->setObjectName("puzzleLength");
+    puzzlePhase_ = new QComboBox;
+    puzzlePhase_->setObjectName("puzzlePhase");
     auto *puzzleOpening = new ChoiceBox;
     puzzleOpening->choose = [this] {
         std::vector<Choice> choices{{tr("Any"), QString()}};
@@ -1047,7 +1051,7 @@ MainWindow::MainWindow()
     };
     puzzleOpening_ = puzzleOpening;
     puzzleOpening_->setObjectName("puzzleOpening");
-    for (QComboBox *list : {puzzleTheme_, puzzleOpening_}) {
+    for (QComboBox *list : {puzzleTheme_, puzzleLength_, puzzlePhase_, puzzleOpening_}) {
         list->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         list->setMinimumContentsLength(8);
     }
@@ -1142,6 +1146,8 @@ MainWindow::MainWindow()
     auto *puzzleForm = new QFormLayout(puzzleBox);
     puzzleForm->addRow(tr("Your rating:"), puzzleRatingLabel_);
     puzzleForm->addRow(tr("Theme:"), puzzleTheme_);
+    puzzleForm->addRow(tr("Length:"), puzzleLength_);
+    puzzleForm->addRow(tr("Phase:"), puzzlePhase_);
     puzzleForm->addRow(tr("Opening:"), puzzleOpening_);
     puzzleForm->addRow(puzzleInfo_);
     auto *puzzleButtons = new QHBoxLayout;
@@ -1685,18 +1691,21 @@ void MainWindow::puzzlesClicked()
     nextPuzzle();
 }
 
-// The theme and opening lists, once: the themes by name, and the openings the puzzles come from by name, each with
-// how many puzzles it has; chosen as in the last run.
+// The theme, length, phase and opening lists, once: the themes by name, other than lengths and phases, which have
+// lists of their own, and the openings the puzzles come from by name, each with how many puzzles it has; chosen as in
+// the last run.
 void MainWindow::fillPuzzleFilters()
 {
     if (puzzleTheme_->count() > 0)
         return;
     const PuzzleSet &set = puzzleSet();
     std::vector<int> themeCounts(set.themes().size()), tagCounts(set.openings().size()), familyOf(set.openings().size(), -1);
+    std::array<int, longestLength + 1> lengthCounts{};
     for (size_t i = 0; i < set.size(); ++i) {
         const Puzzle &puzzle = set[i];
         for (size_t t = 0; t < themeCounts.size(); ++t)
             themeCounts[t] += puzzle.themes[t];
+        ++lengthCounts[size_t(std::min(puzzle.length, longestLength))];
         if (puzzle.family >= 0)
             ++tagCounts[size_t(puzzle.family)];
         if (puzzle.variation >= 0) {
@@ -1708,9 +1717,14 @@ void MainWindow::fillPuzzleFilters()
     byName.setCaseSensitivity(Qt::CaseInsensitive);
     const auto ordered = [&byName](const QString &a, const QString &b) { return byName.compare(a, b) < 0; };
 
+    static const std::array<const char *, 3> phases{"opening", "middlegame", "endgame"};
+    static const std::array<const char *, 4> lengths{"oneMove", "short", "long", "veryLong"};
     std::vector<std::pair<QString, int>> themes;
-    for (int t = 0; t < int(set.themes().size()); ++t)
-        themes.emplace_back(themeName(set.themes()[size_t(t)]), t);
+    for (int t = 0; t < int(set.themes().size()); ++t) {
+        const std::string &theme = set.themes()[size_t(t)];
+        if (std::find(phases.begin(), phases.end(), theme) == phases.end() && std::find(lengths.begin(), lengths.end(), theme) == lengths.end())
+            themes.emplace_back(themeName(theme), t);
+    }
     std::sort(themes.begin(), themes.end(), [&](const auto &a, const auto &b) { return ordered(a.first, b.first); });
     puzzleTheme_->addItem(tr("All themes"), QString());
     for (const auto &[name, t] : themes) {
@@ -1724,6 +1738,32 @@ void MainWindow::fillPuzzleFilters()
     puzzleTheme_->setCurrentIndex(std::max(0, puzzleTheme_->findData(saved.value("puzzleTheme").toString())));
     connect(puzzleTheme_, &QComboBox::currentIndexChanged, this, [this] {
         QSettings().setValue("puzzleTheme", puzzleTheme_->currentData());
+        nextPuzzle();
+    });
+
+    // lengths by the solver's moves, the last for that many or more, and the phases by lichess's names
+    puzzleLength_->addItem(tr("Any length"), 0);
+    for (int length = 1; length <= longestLength; ++length)
+        puzzleLength_->addItem(length == longestLength ? tr("%1 or more moves").arg(length) : length == 1 ? tr("1 move") : tr("%1 moves").arg(length), length);
+    puzzleLength_->setItemData(0, puzzleCount(int(set.size())), Qt::ToolTipRole);
+    for (int length = 1; length <= longestLength; ++length)
+        puzzleLength_->setItemData(length, puzzleCount(lengthCounts[size_t(length)]), Qt::ToolTipRole);
+    puzzlePhase_->addItem(tr("Any phase"), QString());
+    puzzlePhase_->setItemData(0, puzzleCount(int(set.size())), Qt::ToolTipRole);
+    const std::array<const char *, 3> phaseNames{QT_TR_NOOP("Opening"), QT_TR_NOOP("Middlegame"), QT_TR_NOOP("Endgame")};
+    for (size_t k = 0; k < phases.size(); ++k) {
+        const auto found = std::find(set.themes().begin(), set.themes().end(), phases[k]);
+        puzzlePhase_->addItem(tr(phaseNames[k]), QString(phases[k]));
+        puzzlePhase_->setItemData(int(k) + 1, puzzleCount(found == set.themes().end() ? 0 : themeCounts[size_t(found - set.themes().begin())]), Qt::ToolTipRole);
+    }
+    puzzleLength_->setCurrentIndex(std::max(0, puzzleLength_->findData(saved.value("puzzleLength").toInt())));
+    puzzlePhase_->setCurrentIndex(std::max(0, puzzlePhase_->findData(saved.value("puzzlePhase").toString())));
+    connect(puzzleLength_, &QComboBox::currentIndexChanged, this, [this] {
+        QSettings().setValue("puzzleLength", puzzleLength_->currentData());
+        nextPuzzle();
+    });
+    connect(puzzlePhase_, &QComboBox::currentIndexChanged, this, [this] {
+        QSettings().setValue("puzzlePhase", puzzlePhase_->currentData());
         nextPuzzle();
     });
 
@@ -1776,23 +1816,26 @@ void MainWindow::setPuzzleOpening(int index)
         nextPuzzle();
 }
 
-// with the theme and opening chosen: a missed puzzle due to come back, else one near the rating, one not played if
-// there is one
+// with the theme, length, phase and opening chosen: a missed puzzle due to come back, else one near the rating, one
+// not played if there is one
 void MainWindow::nextPuzzle()
 {
     const PuzzleSet &set = puzzleSet();
     const std::vector<std::string> &themes = set.themes();
-    const auto chosenTheme = std::find(themes.begin(), themes.end(), puzzleTheme_->currentData().toString().toStdString());
-    const int theme = chosenTheme == themes.end() ? -1 : int(chosenTheme - themes.begin());
-    const int opening = puzzleOpeningIndex_ >= 0 ? puzzleOpenings_[size_t(puzzleOpeningIndex_)].tag : -1;
-    if (const int review = set.dueReview(puzzleReviews_, today(), theme, opening, puzzleIndex_); review >= 0) {
+    const auto themeIndex = [&themes](const QComboBox *list) {
+        const auto chosen = std::find(themes.begin(), themes.end(), list->currentData().toString().toStdString());
+        return chosen == themes.end() ? -1 : int(chosen - themes.begin());
+    };
+    const PuzzleFilter filter{themeIndex(puzzleTheme_), themeIndex(puzzlePhase_), puzzleLength_->currentData().toInt(),
+                              puzzleOpeningIndex_ >= 0 ? puzzleOpenings_[size_t(puzzleOpeningIndex_)].tag : -1};
+    if (const int review = set.dueReview(puzzleReviews_, today(), filter, puzzleIndex_); review >= 0) {
         showPuzzle(review);
         return;
     }
     std::unordered_set<std::string> skipped = puzzlesPlayed_;
     if (puzzleIndex_ >= 0)
         skipped.insert(set[size_t(puzzleIndex_)].id);
-    showPuzzle(set.pick(puzzleRating_.value, theme, opening, skipped, QRandomGenerator::global()->generate64()));
+    showPuzzle(set.pick(puzzleRating_.value, filter, skipped, QRandomGenerator::global()->generate64()));
 }
 
 void MainWindow::showPuzzle(int index)
@@ -1980,7 +2023,7 @@ bool MainWindow::puzzleTurn() const
 QString MainWindow::puzzleStatus() const
 {
     if (puzzleMoves_.empty())
-        return tr("No puzzle has this theme and opening.");
+        return tr("No puzzle has this theme, length, phase and opening.");
     if (!puzzleDone_) {
         if (showingSolution_)
             return tr("The solution…");
