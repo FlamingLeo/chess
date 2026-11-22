@@ -3,7 +3,6 @@
 #include <array>
 #include <bitset>
 #include <cstdint>
-#include <limits>
 #include <map>
 #include <optional>
 #include <string>
@@ -61,16 +60,14 @@ struct Review {
 // right answer without one.
 std::optional<Review> reviewed(const std::optional<Review> &review, bool right, long long today);
 
-// Which puzzles to pick from: those with the theme and the phase (by index in PuzzleSet::themes(), -1 for any), with
-// `length` moves of the solver's (5 for 5 or more, 0 for any), from the opening's family or variation (by index in
-// PuzzleSet::openings(), -1 for any), and rated from minRating to maxRating.
+// Which puzzles to pick from: those with one of the themes and one of the phases (by index in PuzzleSet::themes()),
+// with one of the lengths in the solver's moves (5 for 5 or more), and from one of the openings' families or
+// variations (by index in PuzzleSet::openings()). An empty list lets any puzzle through.
 struct PuzzleFilter {
-    int theme = -1;
-    int phase = -1;
-    int length = 0;
-    int opening = -1;
-    int minRating = std::numeric_limits<int>::min();
-    int maxRating = std::numeric_limits<int>::max();
+    std::vector<int> themes{};
+    std::vector<int> phases{};
+    std::vector<int> lengths{};
+    std::vector<int> openings{};
 };
 constexpr int longestLength = 5; // puzzles this long or longer count as one length
 
@@ -92,9 +89,11 @@ public:
     // are not in `played`, chosen by `random`; of all of them if each has been played. -1 if none fits.
     int pick(double rating, const PuzzleFilter &filter, const std::unordered_set<std::string> &played, uint64_t random,
              int choices = 20) const;
-    // Of the puzzles of `reviews` (by id) due by `today` that the filter lets through, the one due longest, other than
-    // the puzzle at `shown`; -1 if none.
-    int dueReview(const std::map<std::string, Review> &reviews, long long today, const PuzzleFilter &filter, int shown) const;
+    // Of the puzzles of `reviews` (by id) due by `today`, the one due longest, other than the puzzle at `shown`; -1 if
+    // none.
+    int dueReview(const std::map<std::string, Review> &reviews, long long today, int shown) const;
+    // how many puzzles of `reviews` are due by `today`
+    int dueCount(const std::map<std::string, Review> &reviews, long long today) const;
 
 private:
     int index(std::vector<std::string> &names, std::unordered_map<std::string, int> &indexes, const std::string &name);

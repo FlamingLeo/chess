@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <functional>
 #include <numbers>
 #include <sstream>
 
@@ -27,12 +28,18 @@ bool number(const std::string &text, int &value)
     return error == std::errc() && end == text.data() + text.size();
 }
 
+// whether `values` is empty or `has` one of them
+bool anyOf(const std::vector<int> &values, const std::function<bool(int)> &has)
+{
+    return values.empty() || std::any_of(values.begin(), values.end(), has);
+}
+
 bool fits(const Puzzle &puzzle, const PuzzleFilter &filter)
 {
-    return (filter.theme < 0 || puzzle.themes[size_t(filter.theme)]) && (filter.phase < 0 || puzzle.themes[size_t(filter.phase)]) &&
-           (filter.length == 0 || std::min(puzzle.length, longestLength) == filter.length) &&
-           (filter.opening < 0 || puzzle.family == filter.opening || puzzle.variation == filter.opening) &&
-           puzzle.rating >= filter.minRating && puzzle.rating <= filter.maxRating;
+    const auto hasTheme = [&puzzle](int theme) { return puzzle.themes[size_t(theme)]; };
+    return anyOf(filter.themes, hasTheme) && anyOf(filter.phases, hasTheme) &&
+           anyOf(filter.lengths, [&puzzle](int length) { return std::min(puzzle.length, longestLength) == length; }) &&
+           anyOf(filter.openings, [&puzzle](int tag) { return puzzle.family == tag || puzzle.variation == tag; });
 }
 
 } // namespace
@@ -145,13 +152,13 @@ int PuzzleSet::pick(double rating, const PuzzleFilter &filter, const std::unorde
     return candidates[random % nearest].second;
 }
 
-int PuzzleSet::dueReview(const std::map<std::string, Review> &reviews, long long today, const PuzzleFilter &filter, int shown) const
+int PuzzleSet::dueReview(const std::map<std::string, Review> &reviews, long long today, int shown) const
 {
     int best = -1;
     long long bestDue = 0;
     for (const auto &[id, review] : reviews) {
         const int i = find(id);
-        if (review.due > today || i < 0 || i == shown || !fits(puzzles_[size_t(i)], filter))
+        if (review.due > today || i < 0 || i == shown)
             continue;
         if (best < 0 || review.due < bestDue) {
             best = i;
@@ -159,6 +166,11 @@ int PuzzleSet::dueReview(const std::map<std::string, Review> &reviews, long long
         }
     }
     return best;
+}
+
+int PuzzleSet::dueCount(const std::map<std::string, Review> &reviews, long long today) const
+{
+    return int(std::count_if(reviews.begin(), reviews.end(), [&](const auto &entry) { return entry.second.due <= today && find(entry.first) >= 0; }));
 }
 
 std::optional<Review> reviewed(const std::optional<Review> &review, bool right, long long today)

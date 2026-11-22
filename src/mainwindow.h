@@ -17,6 +17,7 @@
 #include "review.h"
 
 class BoardView;
+class CheckList;
 class EvalGraph;
 class InsightsWindow;
 class Maia;
@@ -30,6 +31,7 @@ class QFrame;
 class QGroupBox;
 class QLabel;
 class QPushButton;
+class QRadioButton;
 class QStackedWidget;
 class QTabBar;
 class QTableWidget;
@@ -101,7 +103,7 @@ private:
     void setOpening(int index);
     void puzzlesClicked();
     void fillPuzzleFilters();
-    void setPuzzleOpening(int index);
+    void setPuzzleOpenings(const std::vector<int> &indexes);
     void nextPuzzle();
     void puzzleMove(chess::Move m);
     void puzzleStep();
@@ -481,6 +483,7 @@ private:
     bool showingSolution_ = false;
     bool lastMoveWrong_ = false;  // the user's last try
     bool puzzleReview_ = false;   // the puzzle was missed before and is due to come back
+    bool noneMissed_ = false;     // shown in New, as no other missed puzzle was due in Missed
     std::optional<int> ratingChange_; // what this puzzle did to the rating, if it counted
     chess::Move wrongMove_{};     // in a puzzle or a drill, shown until it is taken back
     QTimer *puzzleTimer_;         // until the opponent's next move, or the solution's
@@ -498,7 +501,7 @@ private:
     };
     std::vector<PuzzleOpening> puzzleOpenings_;
     std::vector<QString> puzzleTagNames_;
-    int puzzleOpeningIndex_ = -1; // in puzzleOpenings_, -1 for any
+    std::vector<int> puzzleOpeningIndexes_; // in puzzleOpenings_, none for any
     QPushButton *puzzlesButton_;
     QPushButton *insightsButton_;
     InsightsWindow *insights_ = nullptr;
@@ -506,10 +509,12 @@ private:
     QString historyError_; // why it could not be kept
     QWidget *puzzleBox_;
     QLabel *puzzleRatingLabel_;
-    QComboBox *puzzleDifficulty_;
-    QComboBox *puzzleTheme_;
-    QComboBox *puzzleLength_;
-    QComboBox *puzzlePhase_;
+    QRadioButton *newPuzzles_;
+    QRadioButton *missedPuzzles_;
+    CheckList *puzzleDifficulty_;
+    CheckList *puzzleTheme_;
+    CheckList *puzzleLength_;
+    CheckList *puzzlePhase_;
     QComboBox *puzzleOpening_;
     QLabel *puzzleInfo_;
     QPushButton *hint_;

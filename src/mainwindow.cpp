@@ -26,6 +26,7 @@
 #include <QMessageBox>
 #include <QPainter>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QSaveFile>
@@ -53,6 +54,7 @@
 
 #include "badges.h"
 #include "boardview.h"
+#include "checklist.h"
 #include "clock.h"
 #include "evalgraph.h"
 #include "history.h"
@@ -508,73 +510,164 @@ struct Choice {
     QString searched;
 };
 
-// Asks for one of `choices`, found by typing words of its name or of what else searching looks in, in any order: its
-// index, or empty if cancelled. Under the list shows `detail` of the selected one.
+// A dialog to find entries of `choices` in, by typing words of their names or of what else searching looks in, in any
+// order, with `detail` of the selected one under the list; `current` selected at first.
+class ChoiceDialog : public QDialog {
+public:
+    static constexpr int indexRole = Qt::UserRole, searchRole = Qt::UserRole + 1;
+
+    ChoiceDialog(QWidget *parent, const QString &objectName, const QString &title, const QString &intro, const QString &placeholder,
+                 const std::vector<Choice> &choices, const std::function<QString(int)> &detail, int current)
+        : QDialog(parent), search(new QLineEdit), list(new QListWidget), detail_(detail)
+    {
+        setObjectName(objectName);
+        setWindowTitle(title);
+        search->setObjectName("search");
+        search->setPlaceholderText(placeholder);
+        search->setClearButtonEnabled(true);
+        list->setObjectName("openings");
+        auto *line = new QLabel;
+        line->setObjectName("line");
+        line->setWordWrap(true);
+        line->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        // each entry with its index and what searching looks in
+        for (int i = 0; i < int(choices.size()); ++i) {
+            auto *item = new QListWidgetItem(choices[i].name, list);
+            item->setData(indexRole, i);
+            item->setData(searchRole, folded(choices[i].name + ' ' + choices[i].searched));
+        }
+        list->setCurrentRow(current);
+        // the entries with every word typed, the first of them current
+        QObject::connect(search, &QLineEdit::textChanged, list, [this](const QString &text) {
+            const QStringList words = folded(text).split(' ', Qt::SkipEmptyParts);
+            int first = -1;
+            for (int row = 0; row < list->count(); ++row) {
+                const QString searched = list->item(row)->data(searchRole).toString();
+                const bool shown = std::all_of(words.begin(), words.end(), [&](const QString &word) { return searched.contains(word); });
+                list->item(row)->setHidden(!shown);
+                if (shown && first < 0)
+                    first = row;
+            }
+            list->setCurrentRow(first);
+        });
+        QObject::connect(list, &QListWidget::currentItemChanged, line, [this, line](QListWidgetItem *item) {
+            line->setText(item ? detail_(item->data(indexRole).toInt()) : QString());
+        });
+        line->setText(current >= 0 && current < int(choices.size()) ? detail_(current) : QString());
+        search->installEventFilter(new ListKeys(list, this));
+        auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+        QObject::connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
+        QObject::connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+        auto *layout = new QVBoxLayout(this);
+        layout->addWidget(new QLabel(intro));
+        layout->addWidget(search);
+        layout->addWidget(list);
+        layout->addWidget(line);
+        layout->addWidget(buttons);
+        resize(560, 460);
+        search->setFocus();
+    }
+
+    QLineEdit *search;
+    QListWidget *list;
+
+private:
+    std::function<QString(int)> detail_;
+};
+
+// Asks for one of `choices` in a ChoiceDialog: its index, or empty if cancelled.
 std::optional<int> pickChoice(QWidget *parent, const QString &objectName, const QString &title, const QString &intro,
                               const QString &placeholder, const std::vector<Choice> &choices,
                               const std::function<QString(int)> &detail, int current)
 {
-    QDialog dialog(parent);
-    dialog.setObjectName(objectName);
-    dialog.setWindowTitle(title);
-    auto *search = new QLineEdit;
-    search->setObjectName("search");
-    search->setPlaceholderText(placeholder);
-    search->setClearButtonEnabled(true);
-    auto *list = new QListWidget;
-    list->setObjectName("openings");
-    auto *line = new QLabel;
-    line->setObjectName("line");
-    line->setWordWrap(true);
-    line->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    // each entry with its index and what searching looks in
-    constexpr int indexRole = Qt::UserRole, searchRole = Qt::UserRole + 1;
-    for (int i = 0; i < int(choices.size()); ++i) {
-        auto *item = new QListWidgetItem(choices[i].name, list);
-        item->setData(indexRole, i);
-        item->setData(searchRole, folded(choices[i].name + ' ' + choices[i].searched));
-    }
-    list->setCurrentRow(current);
-    // the entries with every word typed, the first of them current
-    QObject::connect(search, &QLineEdit::textChanged, list, [list](const QString &text) {
-        const QStringList words = folded(text).split(' ', Qt::SkipEmptyParts);
-        int first = -1;
-        for (int row = 0; row < list->count(); ++row) {
-            const QString searched = list->item(row)->data(searchRole).toString();
-            const bool shown = std::all_of(words.begin(), words.end(), [&](const QString &word) { return searched.contains(word); });
-            list->item(row)->setHidden(!shown);
-            if (shown && first < 0)
-                first = row;
-        }
-        list->setCurrentRow(first);
-    });
-    QObject::connect(list, &QListWidget::currentItemChanged, line, [&detail, line](QListWidgetItem *item) {
-        line->setText(item ? detail(item->data(indexRole).toInt()) : QString());
-    });
-    line->setText(current >= 0 && current < int(choices.size()) ? detail(current) : QString());
-    search->installEventFilter(new ListKeys(list, &dialog));
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    QObject::connect(list, &QListWidget::itemActivated, &dialog, &QDialog::accept);
-    auto *layout = new QVBoxLayout(&dialog);
-    layout->addWidget(new QLabel(intro));
-    layout->addWidget(search);
-    layout->addWidget(list);
-    layout->addWidget(line);
-    layout->addWidget(buttons);
-    dialog.resize(560, 460);
-    search->setFocus();
-    QListWidgetItem *chosen = dialog.exec() == QDialog::Accepted ? list->currentItem() : nullptr;
+    ChoiceDialog dialog(parent, objectName, title, intro, placeholder, choices, detail, current);
+    QObject::connect(dialog.list, &QListWidget::itemActivated, &dialog, &QDialog::accept);
+    QListWidgetItem *chosen = dialog.exec() == QDialog::Accepted ? dialog.list->currentItem() : nullptr;
     if (!chosen || chosen->isHidden())
         return std::nullopt;
-    return chosen->data(indexRole).toInt();
+    return chosen->data(ChoiceDialog::indexRole).toInt();
+}
+
+// runs a function on a watched object's events, which stop there where it returns true
+class EventHook : public QObject {
+public:
+    EventHook(QObject *watched, std::function<bool(QEvent *)> handle) : QObject(watched), handle_(std::move(handle))
+    {
+        watched->installEventFilter(this);
+    }
+
+protected:
+    bool eventFilter(QObject *, QEvent *event) override { return handle_(event); }
+
+private:
+    std::function<bool(QEvent *)> handle_;
+};
+
+// Asks for any of `choices` in a ChoiceDialog with a box to tick on each, the first standing for none: ticking it
+// clears the others, and it is ticked while none of them is. A click on an entry ticks or clears it; Enter after
+// typing, or a double click, ticks the selected one too, and closes the dialog. Gives the indexes ticked other than
+// the first, in order, or empty if cancelled. `ticked` are ticked at first.
+std::optional<std::vector<int>> tickChoices(QWidget *parent, const QString &objectName, const QString &title, const QString &intro,
+                                            const QString &placeholder, const std::vector<Choice> &choices,
+                                            const std::function<QString(int)> &detail, const std::vector<int> &ticked)
+{
+    ChoiceDialog dialog(parent, objectName, title, intro, placeholder, choices, detail, ticked.empty() ? 0 : ticked.front());
+    QListWidget *list = dialog.list;
+    list->setItemDelegate(new CheckDelegate(list));
+    for (int row = 0; row < list->count(); ++row)
+        list->item(row)->setCheckState(std::find(ticked.begin(), ticked.end(), row) != ticked.end() || (row == 0 && ticked.empty())
+                                           ? Qt::Checked
+                                           : Qt::Unchecked);
+    // the first entry against the others
+    QObject::connect(list, &QListWidget::itemChanged, list, [list](QListWidgetItem *item) {
+        const QSignalBlocker blocker(list);
+        const bool on = item->checkState() == Qt::Checked;
+        if (list->row(item) == 0 && on) {
+            for (int row = 1; row < list->count(); ++row)
+                list->item(row)->setCheckState(Qt::Unchecked);
+        } else {
+            bool others = false;
+            for (int row = 1; row < list->count(); ++row)
+                others = others || list->item(row)->checkState() == Qt::Checked;
+            list->item(0)->setCheckState(others ? Qt::Unchecked : Qt::Checked);
+        }
+    });
+    const auto flip = [](QListWidgetItem *item) { item->setCheckState(item->checkState() == Qt::Checked ? Qt::Unchecked : Qt::Checked); };
+    // a click anywhere on an entry ticks or clears it; a double click ticks it and closes the dialog
+    bool clicked = false;
+    new EventHook(list->viewport(), [&](QEvent *event) {
+        if (event->type() != QEvent::MouseButtonRelease && event->type() != QEvent::MouseButtonDblClick)
+            return false;
+        const auto *mouse = static_cast<QMouseEvent *>(event);
+        QListWidgetItem *item = list->itemAt(mouse->position().toPoint());
+        if (mouse->button() != Qt::LeftButton || !item)
+            return false;
+        clicked = true;
+        if (event->type() == QEvent::MouseButtonRelease) {
+            flip(item);
+        } else {
+            item->setCheckState(Qt::Checked);
+            dialog.accept();
+        }
+        return true;
+    });
+    // Enter after typing, without a click since, ticks the selected entry
+    QObject::connect(dialog.search, &QLineEdit::textChanged, &dialog, [&clicked] { clicked = false; });
+    QObject::connect(dialog.search, &QLineEdit::returnPressed, &dialog, [&] {
+        if (!clicked && list->currentItem() && !list->currentItem()->isHidden())
+            list->currentItem()->setCheckState(Qt::Checked);
+    });
+    if (dialog.exec() != QDialog::Accepted)
+        return std::nullopt;
+    std::vector<int> chosen;
+    for (int row = 1; row < list->count(); ++row)
+        if (list->item(row)->checkState() == Qt::Checked)
+            chosen.push_back(list->item(row)->data(ChoiceDialog::indexRole).toInt());
+    return chosen;
 }
 
 // how long the opponent's moves in a puzzle wait, and a wrong move stays before it is taken back
 constexpr int puzzleDelayMs = 500;
-// at a difficulty other than Normal, a missed puzzle comes back when rated this close to the rating it aims at
-constexpr int difficultyReach = 300;
 
 // lichess's puzzle themes by their names in its puzzle database, with the names shown
 const std::pair<const char *, const char *> themeNames[] = {
@@ -676,6 +769,12 @@ QString openingTag(const QString &name)
 QString puzzleCount(int count)
 {
     return count == 1 ? translated("1 puzzle") : translated("%1 puzzles").arg(count);
+}
+
+// a list kept in the settings, also as one value, as earlier versions kept a choice
+QStringList savedList(const QVariant &value)
+{
+    return value.typeId() == QMetaType::QStringList ? value.toStringList() : QStringList{value.toString()};
 }
 
 // a rating as shown, with a "?" while it is provisional
@@ -1028,20 +1127,26 @@ MainWindow::MainWindow()
                           "plays one of its side's at random, toward positions you got wrong before while it can. A wrong move is "
                           "taken back. Where the opening's lines end, the game goes on."));
 
-    // the puzzles: the rating, the difficulty, theme, length, phase and opening to pick puzzles by, what the puzzle was
-    // once it is over, and buttons for the solution and the next puzzle
+    // the puzzles: the rating, new or missed ones, the difficulties, themes, lengths, phases and openings to pick new
+    // ones by, what the puzzle was once it is over, and buttons for the solution and the next puzzle
     puzzleRatingLabel_ = new QLabel;
     puzzleRatingLabel_->setObjectName("puzzleRating");
-    puzzleDifficulty_ = new QComboBox;
+    newPuzzles_ = new QRadioButton(tr("New"));
+    newPuzzles_->setObjectName("newPuzzles");
+    newPuzzles_->setToolTip(tr("Puzzles you have not played, picked by the lists below"));
+    newPuzzles_->setChecked(true);
+    missedPuzzles_ = new QRadioButton;
+    missedPuzzles_->setObjectName("missedPuzzles");
+    missedPuzzles_->setToolTip(tr("Puzzles you did not solve, each from the day it is due to come back, the one due longest first; "
+                                  "the lists below do not apply"));
+    connect(missedPuzzles_, &QRadioButton::toggled, this, &MainWindow::nextPuzzle);
+    puzzleDifficulty_ = new CheckList(QString(), tr("%1 difficulties"));
     puzzleDifficulty_->setObjectName("puzzleDifficulty");
-    puzzleTheme_ = new QComboBox;
+    puzzleTheme_ = new CheckList(tr("All themes"), tr("%1 themes"));
     puzzleTheme_->setObjectName("puzzleTheme");
-    // a list of 20 rows that scrolls, not a menu as tall as the screen
-    puzzleTheme_->setMaxVisibleItems(20);
-    puzzleTheme_->setStyleSheet(QStringLiteral("QComboBox { combobox-popup: 0; }"));
-    puzzleLength_ = new QComboBox;
+    puzzleLength_ = new CheckList(tr("Any length"), tr("%1 lengths"));
     puzzleLength_->setObjectName("puzzleLength");
-    puzzlePhase_ = new QComboBox;
+    puzzlePhase_ = new CheckList(tr("Any phase"), tr("%1 phases"));
     puzzlePhase_->setObjectName("puzzlePhase");
     auto *puzzleOpening = new ChoiceBox;
     puzzleOpening->choose = [this] {
@@ -1049,13 +1154,20 @@ MainWindow::MainWindow()
         for (const PuzzleOpening &opening : puzzleOpenings_)
             choices.push_back({opening.name, QString()});
         const auto detail = [this](int i) { return puzzleCount(i == 0 ? int(puzzleSet().size()) : puzzleOpenings_[i - 1].count); };
-        if (const std::optional<int> chosen = pickChoice(this, "pickPuzzleOpening", tr("Opening"), tr("Puzzles from games that began with this opening."),
-                                                         tr("Words of the name, e.g. sicilian najdorf"), choices, detail, puzzleOpeningIndex_ + 1))
-            setPuzzleOpening(*chosen - 1);
+        std::vector<int> ticked;
+        for (int index : puzzleOpeningIndexes_)
+            ticked.push_back(index + 1);
+        if (const auto chosen = tickChoices(this, "pickPuzzleOpening", tr("Openings"), tr("Puzzles from games that began with any of the openings ticked."),
+                                            tr("Words of the name, e.g. sicilian najdorf"), choices, detail, ticked)) {
+            std::vector<int> indexes;
+            for (int choice : *chosen)
+                indexes.push_back(choice - 1);
+            setPuzzleOpenings(indexes);
+        }
     };
     puzzleOpening_ = puzzleOpening;
     puzzleOpening_->setObjectName("puzzleOpening");
-    for (QComboBox *list : {puzzleDifficulty_, puzzleTheme_, puzzleLength_, puzzlePhase_, puzzleOpening_}) {
+    for (QComboBox *list : std::initializer_list<QComboBox *>{puzzleDifficulty_, puzzleTheme_, puzzleLength_, puzzlePhase_, puzzleOpening_}) {
         list->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         list->setMinimumContentsLength(8);
     }
@@ -1073,7 +1185,6 @@ MainWindow::MainWindow()
     solution_->setToolTip(tr("Show the solution; the puzzle counts as not solved"));
     nextPuzzle_ = new QPushButton(tr("Next puzzle"));
     nextPuzzle_->setObjectName("nextPuzzle");
-    nextPuzzle_->setToolTip(tr("A puzzle you have not played, near your rating"));
 
     // side panel: status, the review's graph, summary and comment, moves, buttons to step through the moves,
     // settings, game buttons, files, new game; while reviewing, the settings, game buttons and new game give way
@@ -1149,6 +1260,11 @@ MainWindow::MainWindow()
     puzzleBox_->setObjectName("puzzleBox");
     auto *puzzleForm = new QFormLayout(puzzleBox);
     puzzleForm->addRow(tr("Your rating:"), puzzleRatingLabel_);
+    auto *puzzleKinds = new QHBoxLayout;
+    puzzleKinds->addWidget(newPuzzles_);
+    puzzleKinds->addWidget(missedPuzzles_);
+    puzzleKinds->addStretch();
+    puzzleForm->addRow(puzzleKinds);
     puzzleForm->addRow(tr("Difficulty:"), puzzleDifficulty_);
     puzzleForm->addRow(tr("Theme:"), puzzleTheme_);
     puzzleForm->addRow(tr("Length:"), puzzleLength_);
@@ -1698,10 +1814,10 @@ void MainWindow::puzzlesClicked()
 
 // The difficulty, theme, length, phase and opening lists, once: lichess's difficulties, the themes by name, other than
 // lengths and phases, which have lists of their own, and the openings the puzzles come from by name, each with how
-// many puzzles it has; chosen as in the last run.
+// many puzzles it has; ticked as in the last run.
 void MainWindow::fillPuzzleFilters()
 {
-    if (puzzleTheme_->count() > 0)
+    if (puzzleTheme_->count() > 1)
         return;
     const PuzzleSet &set = puzzleSet();
     std::vector<int> themeCounts(set.themes().size()), tagCounts(set.openings().size()), familyOf(set.openings().size(), -1);
@@ -1721,6 +1837,15 @@ void MainWindow::fillPuzzleFilters()
     QCollator byName;
     byName.setCaseSensitivity(Qt::CaseInsensitive);
     const auto ordered = [&byName](const QString &a, const QString &b) { return byName.compare(a, b) < 0; };
+    QSettings saved;
+    // each list's ticks kept for the next run, and new puzzles by them
+    const auto keep = [this](CheckList *list, const QString &key) {
+        list->tick(savedList(QSettings().value(key)));
+        connect(list, &CheckList::changed, this, [this, list, key] {
+            QSettings().setValue(key, list->ticked());
+            nextPuzzle();
+        });
+    };
 
     static const std::array<const char *, 3> phases{"opening", "middlegame", "endgame"};
     static const std::array<const char *, 4> lengths{"oneMove", "short", "long", "veryLong"};
@@ -1731,64 +1856,39 @@ void MainWindow::fillPuzzleFilters()
             themes.emplace_back(themeName(theme), t);
     }
     std::sort(themes.begin(), themes.end(), [&](const auto &a, const auto &b) { return ordered(a.first, b.first); });
-    puzzleTheme_->addItem(tr("All themes"), QString());
-    for (const auto &[name, t] : themes) {
-        puzzleTheme_->addItem(name, QString::fromStdString(set.themes()[size_t(t)]));
-        puzzleTheme_->setItemData(puzzleTheme_->count() - 1, puzzleCount(themeCounts[size_t(t)]), Qt::ToolTipRole);
-    }
+    puzzleTheme_->setItemData(0, puzzleCount(int(set.size())), Qt::ToolTipRole);
+    for (const auto &[name, t] : themes)
+        puzzleTheme_->addEntry(name, QString::fromStdString(set.themes()[size_t(t)]), puzzleCount(themeCounts[size_t(t)]));
     // the list as wide as its longest name beside its scroll bar
     QAbstractItemView *themeList = puzzleTheme_->view();
     themeList->setMinimumWidth(themeList->sizeHintForColumn(0) + style()->pixelMetric(QStyle::PM_ScrollBarExtent) + 2 * themeList->frameRect().x() + 8);
-    QSettings saved;
-    puzzleTheme_->setCurrentIndex(std::max(0, puzzleTheme_->findData(saved.value("puzzleTheme").toString())));
-    connect(puzzleTheme_, &QComboBox::currentIndexChanged, this, [this] {
-        QSettings().setValue("puzzleTheme", puzzleTheme_->currentData());
-        nextPuzzle();
-    });
+    keep(puzzleTheme_, "puzzleTheme");
 
-    // lichess's difficulties, by how far from the solver's rating the puzzles are
+    // lichess's difficulties, by how far from the solver's rating the puzzles are; Normal if none was kept
     const std::pair<const char *, int> difficulties[] = {
         {QT_TR_NOOP("Easiest"), -600}, {QT_TR_NOOP("Easier"), -300}, {QT_TR_NOOP("Normal"), 0}, {QT_TR_NOOP("Harder"), 300}, {QT_TR_NOOP("Hardest"), 600}};
-    for (auto [name, offset] : difficulties) {
-        puzzleDifficulty_->addItem(tr(name), offset);
-        puzzleDifficulty_->setItemData(puzzleDifficulty_->count() - 1,
-                                       offset == 0  ? tr("Puzzles rated about your rating")
-                                       : offset < 0 ? tr("Puzzles rated about %1 below your rating").arg(-offset)
-                                                    : tr("Puzzles rated about %1 above your rating").arg(offset),
-                                       Qt::ToolTipRole);
-    }
-    const int savedDifficulty = puzzleDifficulty_->findData(saved.value("puzzleDifficulty", 0).toInt());
-    puzzleDifficulty_->setCurrentIndex(savedDifficulty >= 0 ? savedDifficulty : puzzleDifficulty_->findData(0));
-    connect(puzzleDifficulty_, &QComboBox::currentIndexChanged, this, [this] {
-        QSettings().setValue("puzzleDifficulty", puzzleDifficulty_->currentData());
-        nextPuzzle();
-    });
+    for (auto [name, offset] : difficulties)
+        puzzleDifficulty_->addEntry(tr(name), QString::number(offset),
+                                    offset == 0  ? tr("Puzzles rated about your rating")
+                                    : offset < 0 ? tr("Puzzles rated about %1 below your rating").arg(-offset)
+                                                 : tr("Puzzles rated about %1 above your rating").arg(offset));
+    keep(puzzleDifficulty_, "puzzleDifficulty");
+    if (puzzleDifficulty_->ticked().isEmpty())
+        puzzleDifficulty_->tick({QStringLiteral("0")});
 
     // lengths by the solver's moves, the last for that many or more, and the phases by lichess's names
-    puzzleLength_->addItem(tr("Any length"), 0);
-    for (int length = 1; length <= longestLength; ++length)
-        puzzleLength_->addItem(length == longestLength ? tr("%1 or more moves").arg(length) : length == 1 ? tr("1 move") : tr("%1 moves").arg(length), length);
     puzzleLength_->setItemData(0, puzzleCount(int(set.size())), Qt::ToolTipRole);
     for (int length = 1; length <= longestLength; ++length)
-        puzzleLength_->setItemData(length, puzzleCount(lengthCounts[size_t(length)]), Qt::ToolTipRole);
-    puzzlePhase_->addItem(tr("Any phase"), QString());
+        puzzleLength_->addEntry(length == longestLength ? tr("%1 or more moves").arg(length) : length == 1 ? tr("1 move") : tr("%1 moves").arg(length),
+                                QString::number(length), puzzleCount(lengthCounts[size_t(length)]));
     puzzlePhase_->setItemData(0, puzzleCount(int(set.size())), Qt::ToolTipRole);
     const std::array<const char *, 3> phaseNames{QT_TR_NOOP("Opening"), QT_TR_NOOP("Middlegame"), QT_TR_NOOP("Endgame")};
     for (size_t k = 0; k < phases.size(); ++k) {
         const auto found = std::find(set.themes().begin(), set.themes().end(), phases[k]);
-        puzzlePhase_->addItem(tr(phaseNames[k]), QString(phases[k]));
-        puzzlePhase_->setItemData(int(k) + 1, puzzleCount(found == set.themes().end() ? 0 : themeCounts[size_t(found - set.themes().begin())]), Qt::ToolTipRole);
+        puzzlePhase_->addEntry(tr(phaseNames[k]), QString(phases[k]), puzzleCount(found == set.themes().end() ? 0 : themeCounts[size_t(found - set.themes().begin())]));
     }
-    puzzleLength_->setCurrentIndex(std::max(0, puzzleLength_->findData(saved.value("puzzleLength").toInt())));
-    puzzlePhase_->setCurrentIndex(std::max(0, puzzlePhase_->findData(saved.value("puzzlePhase").toString())));
-    connect(puzzleLength_, &QComboBox::currentIndexChanged, this, [this] {
-        QSettings().setValue("puzzleLength", puzzleLength_->currentData());
-        nextPuzzle();
-    });
-    connect(puzzlePhase_, &QComboBox::currentIndexChanged, this, [this] {
-        QSettings().setValue("puzzlePhase", puzzlePhase_->currentData());
-        nextPuzzle();
-    });
+    keep(puzzleLength_, "puzzleLength");
+    keep(puzzlePhase_, "puzzlePhase");
 
     // the tags' names as the opening names have them: a family's is the name before the colon, a variation's goes on
     // to the first comma; tags not among them (older names) with spaces for underscores, a variation's after its
@@ -1819,53 +1919,73 @@ void MainWindow::fillPuzzleFilters()
     for (int i = 0; i < int(tags.size()); ++i)
         puzzleOpenings_.push_back({i, puzzleTagNames_[size_t(i)], tagCounts[size_t(i)]});
     std::sort(puzzleOpenings_.begin(), puzzleOpenings_.end(), [&](const PuzzleOpening &a, const PuzzleOpening &b) { return ordered(a.name, b.name); });
-    const QString savedTag = saved.value("puzzleOpening").toString();
-    const auto savedOpening = std::find_if(puzzleOpenings_.begin(), puzzleOpenings_.end(), [&](const PuzzleOpening &opening) {
-        return QString::fromStdString(tags[size_t(opening.tag)]) == savedTag;
-    });
-    setPuzzleOpening(savedOpening == puzzleOpenings_.end() ? -1 : int(savedOpening - puzzleOpenings_.begin()));
+    const QStringList savedTags = savedList(saved.value("puzzleOpening"));
+    std::vector<int> savedOpenings;
+    for (int i = 0; i < int(puzzleOpenings_.size()); ++i)
+        if (savedTags.contains(QString::fromStdString(tags[size_t(puzzleOpenings_[size_t(i)].tag)])))
+            savedOpenings.push_back(i);
+    setPuzzleOpenings(savedOpenings);
 }
 
-// the opening puzzles are picked from, by its index in puzzleOpenings_, -1 for any; kept for the next run by tag
-void MainWindow::setPuzzleOpening(int index)
+// the openings puzzles are picked from, by their indexes in puzzleOpenings_ in order, none for any; kept for the next
+// run by tag
+void MainWindow::setPuzzleOpenings(const std::vector<int> &indexes)
 {
-    puzzleOpeningIndex_ = index;
+    puzzleOpeningIndexes_ = indexes;
+    QStringList names, tags;
+    for (int index : indexes) {
+        names << puzzleOpenings_[size_t(index)].name;
+        tags << QString::fromStdString(puzzleSet().openings()[size_t(puzzleOpenings_[size_t(index)].tag)]);
+    }
     puzzleOpening_->clear();
-    puzzleOpening_->addItem(index >= 0 ? puzzleOpenings_[size_t(index)].name : tr("Any"));
-    puzzleOpening_->setToolTip(index >= 0 ? puzzleOpenings_[size_t(index)].name + '\n' + puzzleCount(puzzleOpenings_[size_t(index)].count)
-                                          : tr("Puzzles from any game"));
-    QSettings().setValue("puzzleOpening", index >= 0 ? QString::fromStdString(puzzleSet().openings()[size_t(puzzleOpenings_[size_t(index)].tag)]) : QString());
+    puzzleOpening_->addItem(names.isEmpty() ? tr("Any") : names.size() == 1 ? names.front() : tr("%1 openings").arg(names.size()));
+    puzzleOpening_->setToolTip(names.isEmpty()      ? tr("Puzzles from any game")
+                               : names.size() == 1 ? names.front() + '\n' + puzzleCount(puzzleOpenings_[size_t(indexes.front())].count)
+                                                   : names.join('\n'));
+    QSettings().setValue("puzzleOpening", tags);
     if (puzzles_)
         nextPuzzle();
 }
 
-// with the theme, length, phase and opening chosen: a missed puzzle due to come back, at a difficulty other than Normal
-// one near the rating it aims at, else one near that rating, one not played if there is one
+// In Missed, the missed puzzle due longest other than the one shown; with none, New, saying so. In New, one near the
+// rating one of the difficulties ticked aims at, with one of the themes, lengths, phases and openings ticked in each
+// list, one not played if there is one.
 void MainWindow::nextPuzzle()
 {
     const PuzzleSet &set = puzzleSet();
+    bool noneMissed = false;
+    if (missedPuzzles_->isChecked()) {
+        if (const int review = set.dueReview(puzzleReviews_, today(), puzzleIndex_); review >= 0) {
+            showPuzzle(review);
+            return;
+        }
+        const QSignalBlocker blocker(missedPuzzles_);
+        newPuzzles_->setChecked(true);
+        noneMissed = true;
+    }
     const std::vector<std::string> &themes = set.themes();
-    const auto themeIndex = [&themes](const QComboBox *list) {
-        const auto chosen = std::find(themes.begin(), themes.end(), list->currentData().toString().toStdString());
-        return chosen == themes.end() ? -1 : int(chosen - themes.begin());
+    const auto themeIndexes = [&themes](const CheckList *list) {
+        std::vector<int> indexes;
+        for (const QString &name : list->ticked())
+            if (const auto found = std::find(themes.begin(), themes.end(), name.toStdString()); found != themes.end())
+                indexes.push_back(int(found - themes.begin()));
+        return indexes;
     };
-    const PuzzleFilter filter{themeIndex(puzzleTheme_), themeIndex(puzzlePhase_), puzzleLength_->currentData().toInt(),
-                              puzzleOpeningIndex_ >= 0 ? puzzleOpenings_[size_t(puzzleOpeningIndex_)].tag : -1};
-    const int offset = puzzleDifficulty_->currentData().toInt();
-    const int target = int(std::lround(puzzleRating_.value)) + offset;
-    PuzzleFilter due = filter;
-    if (offset != 0) {
-        due.minRating = target - difficultyReach;
-        due.maxRating = target + difficultyReach;
-    }
-    if (const int review = set.dueReview(puzzleReviews_, today(), due, puzzleIndex_); review >= 0) {
-        showPuzzle(review);
-        return;
-    }
+    PuzzleFilter filter{themeIndexes(puzzleTheme_), themeIndexes(puzzlePhase_), {}, {}};
+    for (const QString &length : puzzleLength_->ticked())
+        filter.lengths.push_back(length.toInt());
+    for (int index : puzzleOpeningIndexes_)
+        filter.openings.push_back(puzzleOpenings_[size_t(index)].tag);
+    const QStringList offsets = puzzleDifficulty_->ticked();
+    const int offset = offsets.isEmpty() ? 0 : offsets[int(QRandomGenerator::global()->bounded(qsizetype(offsets.size())))].toInt();
     std::unordered_set<std::string> skipped = puzzlesPlayed_;
     if (puzzleIndex_ >= 0)
         skipped.insert(set[size_t(puzzleIndex_)].id);
     showPuzzle(set.pick(puzzleRating_.value + offset, filter, skipped, QRandomGenerator::global()->generate64()));
+    if (noneMissed) {
+        noneMissed_ = true;
+        refresh();
+    }
 }
 
 void MainWindow::showPuzzle(int index)
@@ -1883,6 +2003,7 @@ void MainWindow::showPuzzle(int index)
     puzzleFailed_ = puzzleHinted_ = showingSolution_ = lastMoveWrong_ = false;
     const auto review = index >= 0 ? puzzleReviews_.find(puzzleSet()[size_t(index)].id) : puzzleReviews_.end();
     puzzleReview_ = review != puzzleReviews_.end() && review->second.due <= today();
+    noneMissed_ = false;
     puzzleHint_ = 0;
     puzzleDone_ = puzzleMoves_.empty();
     ratingChange_.reset();
@@ -2053,7 +2174,7 @@ bool MainWindow::puzzleTurn() const
 QString MainWindow::puzzleStatus() const
 {
     if (puzzleMoves_.empty())
-        return tr("No puzzle has this theme, length, phase and opening.");
+        return tr("No puzzle fits the themes, lengths, phases and openings ticked.");
     if (!puzzleDone_) {
         if (showingSolution_)
             return tr("The solution…");
@@ -2062,7 +2183,9 @@ QString MainWindow::puzzleStatus() const
         if (board_.plies() >= 2)
             return tr("Best move! Keep going…");
         const QString find = tr("Find the best move for %1.").arg(user_ == White ? tr("White") : tr("Black"));
-        return puzzleReview_ ? tr("A puzzle you missed is back.") + ' ' + find : find;
+        return noneMissed_     ? tr("No other missed puzzle is due.") + ' ' + find
+               : puzzleReview_ ? tr("A puzzle you missed is back.") + ' ' + find
+                               : find;
     }
     const QString text = showingSolution_ ? tr("The solution.")
                          : puzzleHinted_  ? tr("Solved, with a hint.")
@@ -2097,6 +2220,14 @@ void MainWindow::refreshPuzzle()
                                                                : QString()));
     hint_->setEnabled(puzzleTurn() && puzzleHint_ < 2);
     solution_->setEnabled(!puzzleDone_ && !showingSolution_);
+    // Missed with how many are due, and the lists for new puzzles only
+    const bool missed = missedPuzzles_->isChecked();
+    const int due = puzzleSet().dueCount(puzzleReviews_, today());
+    missedPuzzles_->setText(tr("Missed (%1 due)").arg(due));
+    missedPuzzles_->setEnabled(due > 0 || missed);
+    for (QWidget *list : std::initializer_list<QWidget *>{puzzleDifficulty_, puzzleTheme_, puzzleLength_, puzzlePhase_, puzzleOpening_})
+        list->setEnabled(!missed);
+    nextPuzzle_->setToolTip(missed ? tr("The next missed puzzle that is due") : tr("A puzzle you have not played, picked by the lists"));
     // what the puzzle was once it is over, as its themes could give it away before
     QString info = puzzleReview_ ? tr("You missed this puzzle before, so it does not change your rating. Its rating and themes show when it is over.")
                                  : tr("Its rating and themes show when it is over.");

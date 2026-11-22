@@ -29,6 +29,7 @@ add_executable(chess
     src/evalgraph.cpp src/evalgraph.h
     src/pieces.cpp src/pieces.h
     src/boardview.cpp src/boardview.h
+    src/checklist.cpp src/checklist.h
     src/history.cpp src/history.h
     src/insightswindow.cpp src/insightswindow.h
     src/mainwindow.cpp src/mainwindow.h
