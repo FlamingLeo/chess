@@ -51,7 +51,8 @@ private:
 };
 
 // Writes what `source` produces to an audio output from a thread of its own, keeping about `bufferMs` queued.
-// The stream stays open, so the sound server moves it along when the default output changes.
+// The stream stays open, so the sound server moves it along when the default output changes; one that takes
+// nothing for a second is opened again.
 class AudioFeed : public QObject {
     Q_OBJECT
 
