@@ -1451,7 +1451,14 @@ MainWindow::MainWindow()
     maiaReview_ = new MaiaReview(this);
 
     connect(view_, &BoardView::moveChosen, this, &MainWindow::moveChosen);
-    connect(view_, &BoardView::premoveChosen, this, [this] { sounds_->play(Sound::Premove); });
+    connect(view_, &BoardView::premoveChosen, this, [this] {
+        sounds_->play(Sound::Premove);
+        // a premove starts the waiting game, the opponent moving first
+        if (waiting_) {
+            beginGame();
+            startBotIfItsTurn();
+        }
+    });
     connect(premoveDelay_, &QTimer::timeout, this, &MainWindow::playPremove);
     connect(botDelay_, &QTimer::timeout, this, [this] { play(botMove_); });
     connect(clockTimer_, &QTimer::timeout, this, &MainWindow::tickClock);
@@ -1503,6 +1510,11 @@ MainWindow::MainWindow()
     connect(playOn_, &QPushButton::clicked, this, &MainWindow::playOn);
     connect(flip_, &QPushButton::clicked, this, [this] { view_->setFlipped(!view_->flipped()); });
     connect(start_, &QPushButton::clicked, this, [this] { startClicked(); });
+    for (QComboBox *list : {color_, time_})
+        connect(list, &QComboBox::currentIndexChanged, this, [this] {
+            if (waiting_ && !gameOver())
+                setUpGame(false, true);
+        });
     connect(drill_, &QPushButton::clicked, this, [this] { startClicked(true); });
     connect(back_, &QToolButton::clicked, this, [this] {
         if (branchShown_ > 0)
@@ -1698,7 +1710,7 @@ MainWindow::MainWindow()
     settings->setRowVisible(humanTime_, maiaChosen());
     panel->setFixedWidth(std::clamp(width, panel->minimumWidth(), panel->maximumWidth()));
 
-    startClicked();
+    setUpGame(false, true);
 }
 
 MainWindow::~MainWindow()
@@ -1708,7 +1720,7 @@ MainWindow::~MainWindow()
     disconnect(moves_->horizontalHeader(), nullptr, this, nullptr);
 }
 
-void MainWindow::newGame(Color user, const std::string &fen, const std::vector<Move> &moves, const std::string &drill)
+void MainWindow::newGame(Color user, const std::string &fen, const std::vector<Move> &moves, const std::string &drill, bool wait)
 {
     stopAnalysis();
     stopPuzzles();
@@ -1759,21 +1771,42 @@ void MainWindow::newGame(Color user, const std::string &fen, const std::vector<M
     view_->setFlipped(user == Black);
     view_->clearMarks();
     view_->setPosition(board_, false);
-    sounds_->play(Sound::GameStart);
-    startClock();
+    waiting_ = wait;
+    if (!wait)
+        beginGame();
     refresh();
     startBotIfItsTurn();
 }
 
 void MainWindow::startClicked(bool drill)
 {
+    // the waiting game keeps the side drawn for it
+    if (waiting_ && !drill && !gameOver()) {
+        beginGame();
+        refresh();
+        startBotIfItsTurn();
+        return;
+    }
+    setUpGame(drill, false);
+}
+
+void MainWindow::setUpGame(bool drill, bool wait)
+{
     Color user = color_->currentIndex() == 1 ? Black : White;
     if (color_->currentIndex() == 2)
         user = QRandomGenerator::global()->bounded(2) ? Black : White;
     const bool chosen = openingIndex_ >= 0;
     newGame(user, Board::startFen, chosen ? openingLines_[openingIndex_].moves : std::vector<Move>{},
-            drill && chosen ? openingLines_[openingIndex_].opening.name : std::string());
+            drill && chosen ? openingLines_[openingIndex_].opening.name : std::string(), wait);
     rated_ = true;
+}
+
+// the start of the waiting game: its sound, and the clocks
+void MainWindow::beginGame()
+{
+    waiting_ = false;
+    sounds_->play(Sound::GameStart);
+    startClock();
 }
 
 // the opening new games start after, by its index in openingLines_, -1 for none; kept for the next run by name
@@ -1787,6 +1820,8 @@ void MainWindow::setOpening(int index)
     openingChoice_->setToolTip(index >= 0 ? name + '\n' + lineText(Board(), moves, int(moves.size())) : tr("The usual starting position"));
     drill_->setEnabled(index >= 0);
     QSettings().setValue("opening", name);
+    if (waiting_ && !gameOver())
+        setUpGame(false, true);
 }
 
 const PuzzleSet &MainWindow::puzzleSet()
@@ -1805,7 +1840,7 @@ const PuzzleSet &MainWindow::puzzleSet()
 void MainWindow::puzzlesClicked()
 {
     if (puzzles_) {
-        startClicked();
+        setUpGame(false, true);
         return;
     }
     fillPuzzleFilters();
@@ -2306,9 +2341,12 @@ void MainWindow::moveChosen(int from, int to)
         branchMove(move);
         return;
     }
-    // the time may have run out while the promotion menu was open
-    if (!gameOver())
-        userMove(move);
+    // the time may have run out while the promotion menu was open; the first move starts the waiting game
+    if (gameOver())
+        return;
+    if (waiting_)
+        beginGame();
+    userMove(move);
 }
 
 // The user's move in a game, and the opponent's reply. In a drill, a move that is not a book move is shown and
@@ -2431,7 +2469,7 @@ bool MainWindow::maiaChosen() const
 
 void MainWindow::startBotIfItsTurn()
 {
-    if (botThinking() || board_.sideToMove() == user_ || gameOver())
+    if (waiting_ || botThinking() || board_.sideToMove() == user_ || gameOver())
         return;
     botClock_.start();
     maiaError_.clear();
@@ -2871,8 +2909,8 @@ void MainWindow::refresh()
     const bool retryTurn = retryPly_ >= 0 && retryMove_.isNull();
     const bool analysisTurn = analysis_ && !editing_;
     const bool branchTurn = reviewing_ && retryPly_ < 0;
-    // premoves while the bot or Maia-3 is thinking
-    const bool premoveTurn = !over && viewPly_ < 0 && board_.sideToMove() != user_ && botThinking();
+    // premoves while the bot or Maia-3 is thinking, or before its first move in a waiting game
+    const bool premoveTurn = !over && viewPly_ < 0 && board_.sideToMove() != user_ && (botThinking() || waiting_);
     view_->setMovable(retryTurn || analysisTurn || branchTurn ? shown.legalMoves() : userTurn || puzzleTurn() ? board_.legalMoves() : std::vector<Move>{},
                       premoveTurn ? board_.premoves(user_) : std::vector<Move>{});
     if (!premoveTurn)
@@ -2920,7 +2958,7 @@ void MainWindow::refresh()
         opening_->setToolTip(tag >= 0 ? tr("The opening of the game the puzzle comes from") : QString());
     }
     takeBack_->setEnabled(!replay_ && !puzzles_ && !resigned_ && !drawAgreed_ && userMoves() > 0);
-    resign_->setEnabled(!over);
+    resign_->setEnabled(!over && !waiting_);
     const bool offered = opponentOffer_ && board_.sideToMove() == user_;
     offerDraw_->setText(offered ? tr("Accept draw") : tr("Offer draw"));
     offerDraw_->setToolTip(offered       ? (maiaChosen() ? tr("Accept Maia-3's draw offer; your next move declines it")
@@ -2931,7 +2969,7 @@ void MainWindow::refresh()
                                           : tr("Offer the bot a draw: it accepts where Stockfish finds the position level or worse for it, with "
                                                "at most %1 pieces on the board")
                                                 .arg(drawPieces));
-    offerDraw_->setEnabled(userTurn && !drilling() && (offered || !userOffered_));
+    offerDraw_->setEnabled(userTurn && !waiting_ && !drilling() && (offered || !userOffered_));
     playOn_->setEnabled(canPlayOn());
     save_->setEnabled(!replay_ && !puzzles_ && !analysis_);
     review_->setText(reviewing_ ? tr("Close review") : tr("Review game"));
@@ -3083,7 +3121,7 @@ void MainWindow::playOn()
 void MainWindow::analysisClicked()
 {
     if (analysis_)
-        startClicked();
+        setUpGame(false, true);
     else
         startAnalysis();
 }
@@ -3557,6 +3595,7 @@ QString MainWindow::openText(const std::string &marked, const QString &source, c
     clearDrawOffers();
     keptPath_.clear();
     historyError_.clear();
+    waiting_ = false;
     replay_ = true;
     viewPly_ = game.moves.empty() ? -1 : 0;
     clocks_ = game.clocks;
@@ -3729,6 +3768,9 @@ QString MainWindow::statusText(Result result) const
             return tr("That's not the book move. The arrow shows it.");
         return tr("Play the book move for %1.").arg(user_ == White ? tr("White") : tr("Black"));
     }
+    const QString color = user_ == White ? tr("White") : tr("Black");
+    if (waiting_)
+        return board_.sideToMove() == user_ ? tr("Press Start or move (%1).").arg(color) : tr("Press Start or premove (%1).").arg(color);
     if (board_.sideToMove() != user_) {
         if (!maiaError_.isEmpty())
             return maiaError_;
@@ -3736,7 +3778,6 @@ QString MainWindow::statusText(Result result) const
             return tr("Maia-3 is starting…");
         return tr("%1 is thinking…").arg(opponent);
     }
-    const QString color = user_ == White ? tr("White") : tr("Black");
     return board_.inCheck() ? tr("Check. Your move (%1).").arg(color) : tr("Your move (%1).").arg(color);
 }
 

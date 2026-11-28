@@ -53,9 +53,10 @@ public:
     // Starts a game from the given position, the user playing `user` against the bot, with `moves` played from it
     // already (an opening's line), which Take back does not take back. In a drill of the opening named `drill`, from
     // the usual position, the moves are not played: the user has to find their side's moves of the lines under the
-    // name, the opponent plays the other side's, and the game goes on where the lines end.
+    // name, the opponent plays the other side's, and the game goes on where the lines end. With `wait` the game
+    // waits for Start, the user's first move or a premove before the opponent's first move.
     void newGame(chess::Color user, const std::string &fen = chess::Board::startFen, const std::vector<chess::Move> &moves = {},
-                 const std::string &drill = {});
+                 const std::string &drill = {}, bool wait = false);
     const chess::Board &board() const { return board_; }
     // the bot is searching, or holding its move back for the bot delay, or Stockfish is judging the position for
     // the opponent's turn or the user's draw offer
@@ -100,6 +101,9 @@ public:
 
 private:
     void startClicked(bool drill = false);
+    // a new game from the settings, waiting or started
+    void setUpGame(bool drill, bool wait);
+    void beginGame();
     void setOpening(int index);
     void puzzlesClicked();
     void fillPuzzleFilters();
@@ -297,6 +301,7 @@ private:
     bool opponentOffer_ = false;
     bool userOffered_ = false;
     int viewPly_ = -1;     // the position looked back at, in moves from the start; -1 for the latest
+    bool waiting_ = false; // set up, waiting for Start, the user's first move or a premove
     bool replay_ = false;  // an opened saved game: its moves can be looked at, not played on
     QString replayStatus_; // what the status says during a replay
     std::vector<double> clocks_; // the game's clock times after each move, as in chess::Game
