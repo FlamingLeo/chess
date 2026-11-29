@@ -53,7 +53,7 @@ public:
     // already (an opening's line), which Take back does not take back. In a drill of the opening named `drill`, from
     // the usual position, the moves are not played: the user has to find their side's moves of the lines under the
     // name, the opponent plays the other side's, and the game goes on where the lines end. With `wait` the game
-    // waits for Start, the user's first move or a premove before the opponent's first move.
+    // waits for New game, the user's first move or a premove before the opponent's first move.
     void newGame(chess::Color user, const std::string &fen = chess::Board::startFen, const std::vector<chess::Move> &moves = {},
                  const std::string &drill = {}, bool wait = false);
     const chess::Board &board() const { return board_; }
@@ -293,7 +293,7 @@ private:
     bool opponentOffer_ = false;
     bool userOffered_ = false;
     int viewPly_ = -1;     // the position looked back at, in moves from the start; -1 for the latest
-    bool waiting_ = false; // set up, waiting for Start, the user's first move or a premove
+    bool waiting_ = false; // set up, waiting for New game, the user's first move or a premove
     bool replay_ = false;  // an opened saved game: its moves can be looked at, not played on
     QString replayStatus_; // what the status says during a replay
     std::vector<double> clocks_; // the game's clock times after each move, as in chess::Game
@@ -398,7 +398,7 @@ private:
     QPushButton *review_;
     QPushButton *nextKey_;
     QPushButton *retry_;
-    QGroupBox *gameBox_; // This game, or Review while reviewing
+    QGroupBox *gameBox_; // the game's buttons, titled Review while reviewing
     QWidget *newGameBox_;
     QWidget *reviewBox_;
     // White's chances over the game, or each move's time where the game has clock times
@@ -463,7 +463,7 @@ private:
     std::array<int, 64> editSquares_{};
     QString editError_;
 
-    // the user's rating against Maia-3. A game counts if it was started with Start or Drill
+    // the user's rating against Maia-3. A game counts if it was started with New game or Drill
     // opening, no move was taken back, each side made a move after the opening, and Maia-3 played every move of the
     // opponent's after it at one rating. The rating of the opponent's move asked for, -1 for a book move; the rating
     // of the opponent's moves played, -1 before the first and 0 if not one. The rating is not shown.

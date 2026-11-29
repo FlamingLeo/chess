@@ -1127,7 +1127,7 @@ MainWindow::MainWindow()
         time_->addItem(tr(t.name), t.base > 0 ? QStringLiteral("%1+%2").arg(t.base).arg(t.increment) : QString());
     time_->setToolTip(tr("Each side's time, plus the seconds added after each move"));
 
-    start_ = new QPushButton(tr("Start"));
+    start_ = new QPushButton(tr("New game"));
     start_->setObjectName("start");
     start_->setEnabled(maiaInstalled_);
     start_->setToolTip(tr("Start a new game (%1)").arg(newGame_->shortcut().toString(QKeySequence::NativeText)));
@@ -1200,7 +1200,7 @@ MainWindow::MainWindow()
     browse->addWidget(back_);
     browse->addWidget(forward_);
     browse->addWidget(flip_);
-    auto *gameBox = new QGroupBox(tr("This game"));
+    auto *gameBox = new QGroupBox;
     gameBox_ = gameBox;
     gameBox_->setObjectName("game");
     auto *gameLayout = new QVBoxLayout(gameBox);
@@ -1209,7 +1209,7 @@ MainWindow::MainWindow()
         gameButtons->addWidget(button);
     gameLayout->addLayout(gameButtons);
     gameLayout->addWidget(review_);
-    auto *newGameBox = new QGroupBox(tr("New game"));
+    auto *newGameBox = new QGroupBox;
     newGameBox_ = newGameBox;
     newGameBox_->setObjectName("newGame");
     auto *newGameForm = new QFormLayout(newGameBox);
@@ -3703,7 +3703,7 @@ QString MainWindow::statusText(Result result) const
     if (waiting_ && !maiaInstalled_)
         return tr("Maia-3 is not installed, see the README.");
     if (waiting_)
-        return board_.sideToMove() == user_ ? tr("Press Start or move (%1).").arg(color) : tr("Press Start or premove (%1).").arg(color);
+        return board_.sideToMove() == user_ ? tr("Press New game or move (%1).").arg(color) : tr("Press New game or premove (%1).").arg(color);
     if (board_.sideToMove() != user_) {
         if (!maiaError_.isEmpty())
             return maiaError_;
@@ -4238,7 +4238,7 @@ void MainWindow::refreshReview(const Board &shown)
                                            {analysisBox_},
                                            {editorBox_}};
     const std::vector<QWidget *> &visible = sets[reviewing_ ? 1 : puzzles_ ? 2 : editing_ ? 4 : analysis_ ? 3 : 0];
-    gameBox_->setTitle(reviewing_ ? tr("Review") : tr("This game"));
+    gameBox_->setTitle(reviewing_ ? tr("Review") : QString());
     for (QWidget *widget : std::initializer_list<QWidget *>{gameBox_, newGameBox_, takeBack_, resign_, offerDraw_, playOn_, review_, reviewBox_,
                                                             nextKey_, retry_, puzzleBox_, analysisBox_, editorBox_})
         if (std::find(visible.begin(), visible.end(), widget) == visible.end())
