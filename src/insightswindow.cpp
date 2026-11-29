@@ -1,15 +1,12 @@
 #include "insightswindow.h"
 
-#include <QCheckBox>
 #include <QDir>
-#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QMessageBox>
 #include <QPainter>
 #include <QPushButton>
 #include <QSettings>
-#include <QSignalBlocker>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QVBoxLayout>
@@ -137,15 +134,6 @@ InsightsWindow::InsightsWindow(const OpeningBook &book, QWidget *parent)
 {
     setWindowTitle(tr("Insights"));
 
-    keep_ = new QCheckBox(tr("Keep finished games"));
-    keep_->setObjectName("keepGames");
-    keep_->setToolTip(tr("Keep each game you finish against Maia-3, with a move of yours after any book moves of a drill, "
-                         "and its review once you review it, in %1")
-                          .arg(QDir::toNativeSeparators(historyFolder())));
-    connect(keep_, &QCheckBox::toggled, this, [this](bool on) {
-        QSettings().setValue("keepGames", on);
-        reload();
-    });
     delete_ = new QPushButton(tr("Delete kept games…"));
     delete_->setObjectName("deleteKept");
     connect(delete_, &QPushButton::clicked, this, &InsightsWindow::deleteClicked);
@@ -192,19 +180,19 @@ InsightsWindow::InsightsWindow(const OpeningBook &book, QWidget *parent)
     list_->setToolTip(tr("Double-click a game to open it, then review it to add it to the insights"));
     connect(list_, &QTableWidget::cellDoubleClicked, this, [this](int row) { emit gameChosen(list_->item(row, 0)->data(Qt::UserRole).toString()); });
 
+    auto *kept = new QWidget;
+    auto *keptLayout = new QVBoxLayout(kept);
+    keptLayout->addWidget(list_, 1);
+    keptLayout->addWidget(delete_, 0, Qt::AlignRight);
+
     auto *tabs = new QTabWidget;
     tabs->setObjectName("insightsTabs");
     tabs->addTab(progress, tr("Progress"));
     tabs->addTab(results, tr("Results"));
     tabs->addTab(mistakes, tr("Mistakes"));
-    tabs->addTab(list_, tr("Games"));
+    tabs->addTab(kept, tr("Games"));
 
-    auto *top = new QHBoxLayout;
-    top->addWidget(keep_);
-    top->addStretch(1);
-    top->addWidget(delete_);
     auto *layout = new QVBoxLayout(this);
-    layout->addLayout(top);
     layout->addWidget(info_);
     layout->addWidget(tabs, 1);
     resize(760, 600);
@@ -219,15 +207,11 @@ void InsightsWindow::reload()
         games.push_back(file.game);
     const int reviewed = int(std::count_if(games.begin(), games.end(), [](const KeptGame &g) { return g.reviewed(); }));
     const bool keeping = QSettings().value("keepGames", false).toBool();
-    {
-        const QSignalBlocker blocker(keep_);
-        keep_->setChecked(keeping);
-    }
     QString info;
     if (games.empty())
         info = keeping ? tr("No games kept yet. Each game you finish against Maia-3 is kept here, with its review once you review "
                             "it.")
-                       : tr("Finished games are not kept. Turn on Keep finished games to keep each game you finish against Maia-3 "
+                       : tr("Finished games are not kept. Turn on Keep finished games in the Settings menu to keep each game you finish against Maia-3 "
                             "here, with its review once you review it.");
     else
         info = (games.size() == 1 ? tr("1 game kept, %1 reviewed.").arg(reviewed) : tr("%1 games kept, %2 reviewed.").arg(games.size()).arg(reviewed)) +

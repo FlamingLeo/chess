@@ -1,5 +1,7 @@
 #include "mainwindow.h"
 
+#include <QAction>
+#include <QActionGroup>
 #include <QApplication>
 #include <QButtonGroup>
 #include <QCheckBox>
@@ -22,6 +24,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QMenuBar>
 #include <QMouseEvent>
 #include <QMessageBox>
 #include <QPainter>
@@ -40,7 +43,6 @@
 #include <QStylePainter>
 #include <QTabBar>
 #include <QTableWidget>
-#include <QThread>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -113,6 +115,26 @@ const struct {
                        {QT_TRANSLATE_NOOP("MainWindow", "Fast"), 100},
                        {QT_TRANSLATE_NOOP("MainWindow", "Normal"), 200},
                        {QT_TRANSLATE_NOOP("MainWindow", "Slow"), 400}};
+
+// a checkable entry of the Settings menu's choices, its value as data
+void addChoice(QActionGroup *group, const QString &text, int value)
+{
+    QAction *action = group->addAction(text);
+    action->setCheckable(true);
+    action->setData(value);
+}
+
+// a button in the highlight colour, for the current mode and the main action of a box; disabled, it looks as others do
+void setAccent(QWidget *widget, bool on)
+{
+    QPalette palette = widget->parentWidget() ? widget->parentWidget()->palette() : QApplication::palette();
+    if (on)
+        for (QPalette::ColorGroup group : {QPalette::Active, QPalette::Inactive}) {
+            palette.setColor(group, QPalette::Button, palette.color(group, QPalette::Highlight));
+            palette.setColor(group, QPalette::ButtonText, palette.color(group, QPalette::HighlightedText));
+        }
+    widget->setPalette(palette);
+}
 
 // the opening names in the program's resources, read on first use
 const OpeningBook &openingBook()
@@ -849,35 +871,35 @@ MainWindow::MainWindow()
         maiaElo_->addItem(QString::number(elo), elo);
     maiaElo_->setCurrentIndex(maiaElo_->findData(1500));
 
-    delay_ = new QComboBox;
+    // the Settings menu's choices and switches
+    delay_ = new QActionGroup(this);
     delay_->setObjectName("delay");
     for (const auto &d : botDelays)
-        delay_->addItem(tr(d.name), d.ms);
-    delay_->setCurrentIndex(2);
-    delay_->setToolTip(tr("Maia-3's move appears no sooner than this after yours"));
-
-    humanTime_ = new QCheckBox(tr("Human-like thinking time"));
-    humanTime_->setObjectName("humanTime");
-    humanTime_->setToolTip(tr("In a game with a clock, Maia-3 takes about as long for each move as lichess players of its rating, "
-                              "at most a quarter of its time left, instead of the reply delay"));
-
-    drawsResign_ = new QCheckBox(tr("Draw offers and resigning"));
-    drawsResign_->setObjectName("drawsResign");
-
-    animation_ = new QComboBox;
+        addChoice(delay_, tr(d.name), d.ms);
+    delay_->actions()[2]->setChecked(true);
+    animation_ = new QActionGroup(this);
     animation_->setObjectName("animation");
     for (const auto &a : animationSpeeds)
-        animation_->addItem(tr(a.name), a.ms);
-    animation_->setCurrentIndex(2);
-    animation_->setToolTip(tr("How fast moved pieces slide to their squares"));
-
-    sound_ = new QCheckBox(tr("Sound"));
-    sound_->setObjectName("sound");
-    sound_->setChecked(true);
-
-    pieceIcons_ = new QCheckBox(tr("Piece icons in moves"));
-    pieceIcons_->setObjectName("pieceIcons");
+        addChoice(animation_, tr(a.name), a.ms);
+    animation_->actions()[2]->setChecked(true);
+    const auto newSwitch = [this](const QString &text, const char *name, bool on) {
+        auto *action = new QAction(text, this);
+        action->setObjectName(name);
+        action->setCheckable(true);
+        action->setChecked(on);
+        return action;
+    };
+    sound_ = newSwitch(tr("Sound"), "sound", true);
+    pieceIcons_ = newSwitch(tr("Piece icons in moves"), "pieceIcons", false);
     pieceIcons_->setToolTip(tr("Show the pieces in the move list and the review's lines as images instead of letters, e.g. a knight for N"));
+    humanTime_ = newSwitch(tr("Human-like thinking time"), "humanTime", false);
+    humanTime_->setToolTip(tr("In a game with a clock, Maia-3 takes about as long for each move as lichess players of its rating, "
+                              "at most a quarter of its time left, instead of the reply delay"));
+    drawsResign_ = newSwitch(tr("Draw offers and resigning"), "drawsResign", false);
+    keepGames_ = newSwitch(tr("Keep finished games"), "keepGames", false);
+    keepGames_->setToolTip(tr("Keep each game you finish against Maia-3, with a move of yours after any book moves of a drill, "
+                              "and its review once you review it, in %1")
+                               .arg(QDir::toNativeSeparators(historyFolder())));
 
     takeBack_ = new QPushButton(tr("Take back"));
     takeBack_->setObjectName("takeBack");
@@ -892,8 +914,11 @@ MainWindow::MainWindow()
 
     playOn_ = new QPushButton(tr("Play on"));
     playOn_->setObjectName("playOn");
-    playOn_->setToolTip(tr("Play on from the position on the board against the chosen opponent, with the side at the bottom; "
-                           "the moves before it stay and cannot be taken back"));
+    analysisPlayOn_ = new QPushButton(tr("Play on"));
+    analysisPlayOn_->setObjectName("analysisPlayOn");
+    for (QPushButton *button : {playOn_, analysisPlayOn_})
+        button->setToolTip(tr("Play on from the position on the board against Maia-3, with the side at the bottom; "
+                              "the moves before it stay and cannot be taken back"));
 
     flip_ = new QPushButton(tr("Flip board"));
     flip_->setObjectName("flip");
@@ -911,31 +936,49 @@ MainWindow::MainWindow()
     for (QToolButton *button : {back_, forward_})
         button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 
-    save_ = new QPushButton(tr("Save game…"));
-    save_->setObjectName("save");
-    save_->setShortcut(QKeySequence::Save);
-    save_->setToolTip(tr("Save this game to a PGN file (%1)").arg(save_->shortcut().toString(QKeySequence::NativeText)));
-
-    open_ = new QPushButton(tr("Open game…"));
+    // the Game menu
+    newGame_ = new QAction(tr("New game"), this);
+    newGame_->setObjectName("newGameAction");
+    newGame_->setShortcut(QKeySequence::New);
+    newGame_->setEnabled(maiaInstalled_);
+    open_ = new QAction(tr("Open game…"), this);
     open_->setObjectName("open");
     open_->setShortcut(QKeySequence::Open);
-    open_->setToolTip(tr("Replay a saved game (%1)").arg(open_->shortcut().toString(QKeySequence::NativeText)));
-
-    paste_ = new QPushButton(tr("Paste game…"));
+    paste_ = new QAction(tr("Paste game…"), this);
     paste_->setObjectName("paste");
-    paste_->setToolTip(tr("Replay a game or position copied from another program, as PGN or FEN"));
+    save_ = new QAction(tr("Save game…"), this);
+    save_->setObjectName("save");
+    save_->setShortcut(QKeySequence::Save);
+    insightsAction_ = new QAction(tr("Insights…"), this);
+    insightsAction_->setObjectName("insights");
 
     stockfishInstalled_ = !Stockfish::program().isEmpty();
     review_ = new QPushButton(tr("Review game"));
     review_->setObjectName("review");
 
+    // the mode bar: a game against Maia-3, the puzzles or the analysis board, the one shown in the highlight colour
+    playButton_ = new QPushButton(tr("Play"));
+    playButton_->setObjectName("play");
+    playButton_->setToolTip(tr("Play Maia-3"));
     puzzlesButton_ = new QPushButton(tr("Puzzles"));
     puzzlesButton_->setObjectName("puzzles");
-    analysisButton_ = new QPushButton(tr("Analysis board"));
+    puzzlesButton_->setToolTip(tr("Solve puzzles from lichess's puzzle database"));
+    analysisButton_ = new QPushButton(tr("Analysis"));
     analysisButton_->setObjectName("analysis");
-    insightsButton_ = new QPushButton(tr("Insights"));
-    insightsButton_->setObjectName("insights");
-    insightsButton_->setToolTip(tr("Your results, accuracy and mistakes over the games you keep, and the setting that keeps them"));
+    analysisButton_->setToolTip(tr("Move both sides, or set up a position, with Stockfish's best lines"));
+    auto *modes = new QButtonGroup(this);
+    auto *modeBar = new QHBoxLayout;
+    modeBar->setSpacing(0);
+    for (QPushButton *button : {playButton_, puzzlesButton_, analysisButton_}) {
+        button->setCheckable(true);
+        QFont font = button->font();
+        font.setBold(true);
+        button->setFont(font);
+        button->setMinimumHeight(button->sizeHint().height() * 4 / 3);
+        modes->addButton(button);
+        modeBar->addWidget(button);
+    }
+    playButton_->setChecked(true);
 
     nextKey_ = new QPushButton(tr("Next key move"));
     nextKey_->setObjectName("nextKey");
@@ -1092,8 +1135,7 @@ MainWindow::MainWindow()
     start_ = new QPushButton(tr("Start"));
     start_->setObjectName("start");
     start_->setEnabled(maiaInstalled_);
-    start_->setShortcut(QKeySequence::New);
-    start_->setToolTip(tr("Start a new game (%1)").arg(start_->shortcut().toString(QKeySequence::NativeText)));
+    start_->setToolTip(tr("Start a new game (%1)").arg(newGame_->shortcut().toString(QKeySequence::NativeText)));
     drill_ = new QPushButton(tr("Drill opening"));
     drill_->setObjectName("drill");
     drill_->setToolTip(tr("Start from the usual position and find your side's moves of the opening and its variations; the opponent "
@@ -1156,42 +1198,30 @@ MainWindow::MainWindow()
     solution_->setToolTip(tr("Show the solution; the puzzle counts as not solved"));
     nextPuzzle_ = new QPushButton(tr("Next puzzle"));
     nextPuzzle_->setObjectName("nextPuzzle");
+    setAccent(start_, true);
+    setAccent(nextPuzzle_, true);
 
-    // side panel: status, the review's graph, summary and comment, moves, buttons to step through the moves,
-    // settings, game buttons, files, new game; while reviewing, the settings, game buttons and new game give way
+    // side panel: the mode bar, status, the review's graph, summary and comment, moves, buttons to step through them
+    // and to flip the board, then the mode's boxes: this game's buttons (the review's while reviewing) and a new
+    // game's settings, the puzzle and the lists to pick puzzles by, the analysis or the position editor
     auto *browse = new QHBoxLayout;
     browse->addWidget(back_);
     browse->addWidget(forward_);
-    settingsBox_ = new QWidget;
-    settingsBox_->setObjectName("settings");
-    auto *settings = new QFormLayout(settingsBox_);
-    settings->setContentsMargins(0, 0, 0, 0);
-    settings->addRow(tr("Maia rating:"), maiaElo_);
-    settings->addRow(QString(), humanTime_);
-    settings->addRow(tr("Reply delay:"), delay_);
-    settings->addRow(QString(), drawsResign_);
-    settings->addRow(tr("Animation:"), animation_);
-    settings->addRow(QString(), sound_);
-    settings->addRow(QString(), pieceIcons_);
-    browse->addWidget(nextKey_);
-    browse->addWidget(retry_);
-    auto *buttons = new QHBoxLayout;
-    buttons->addWidget(takeBack_);
-    buttons->addWidget(resign_);
-    buttons->addWidget(playOn_);
-    buttons->addWidget(flip_);
-    auto *files = new QGridLayout;
-    files->addWidget(save_, 0, 0);
-    files->addWidget(open_, 0, 1);
-    files->addWidget(paste_, 1, 0);
-    files->addWidget(review_, 1, 1);
-    files->addWidget(puzzlesButton_, 2, 0);
-    files->addWidget(analysisButton_, 2, 1);
-    files->addWidget(insightsButton_, 3, 0, 1, 2);
+    browse->addWidget(flip_);
+    auto *gameBox = new QGroupBox(tr("This game"));
+    gameBox_ = gameBox;
+    gameBox_->setObjectName("game");
+    auto *gameLayout = new QVBoxLayout(gameBox);
+    auto *gameButtons = new QHBoxLayout;
+    for (QPushButton *button : {nextKey_, retry_, takeBack_, offerDraw_, resign_, playOn_})
+        gameButtons->addWidget(button);
+    gameLayout->addLayout(gameButtons);
+    gameLayout->addWidget(review_);
     auto *newGameBox = new QGroupBox(tr("New game"));
     newGameBox_ = newGameBox;
     newGameBox_->setObjectName("newGame");
     auto *newGameForm = new QFormLayout(newGameBox);
+    newGameForm->addRow(tr("Maia rating:"), maiaElo_);
     newGameForm->addRow(tr("Play as:"), color_);
     newGameForm->addRow(tr("Time:"), time_);
     // the opening to start after, chosen in a dialog that searches the names; the box shows the choice, cut short
@@ -1222,10 +1252,17 @@ MainWindow::MainWindow()
     startButtons->addWidget(start_);
     startButtons->addWidget(drill_);
     newGameForm->addRow(startButtons);
-    auto *puzzleBox = new QGroupBox(tr("Puzzles"));
-    puzzleBox_ = puzzleBox;
-    puzzleBox_->setObjectName("puzzleBox");
-    auto *puzzleForm = new QFormLayout(puzzleBox);
+    // the puzzle shown, then the lists that pick the next one
+    auto *puzzleBox = new QGroupBox(tr("Puzzle"));
+    auto *puzzleLayout = new QVBoxLayout(puzzleBox);
+    puzzleLayout->addWidget(puzzleInfo_);
+    auto *puzzleButtons = new QHBoxLayout;
+    puzzleButtons->addWidget(hint_);
+    puzzleButtons->addWidget(solution_);
+    puzzleLayout->addLayout(puzzleButtons);
+    puzzleLayout->addWidget(nextPuzzle_);
+    auto *chooseBox = new QGroupBox(tr("Choose puzzles"));
+    auto *puzzleForm = new QFormLayout(chooseBox);
     auto *puzzleKinds = new QHBoxLayout;
     puzzleKinds->addWidget(newPuzzles_);
     puzzleKinds->addWidget(missedPuzzles_);
@@ -1236,16 +1273,16 @@ MainWindow::MainWindow()
     puzzleForm->addRow(tr("Length:"), puzzleLength_);
     puzzleForm->addRow(tr("Phase:"), puzzlePhase_);
     puzzleForm->addRow(tr("Opening:"), puzzleOpening_);
-    puzzleForm->addRow(puzzleInfo_);
-    auto *puzzleButtons = new QHBoxLayout;
-    puzzleButtons->addWidget(hint_);
-    puzzleButtons->addWidget(solution_);
-    puzzleForm->addRow(puzzleButtons);
-    puzzleForm->addRow(nextPuzzle_);
+    puzzleBox_ = new QWidget;
+    puzzleBox_->setObjectName("puzzleBox");
+    auto *puzzleBoxes = new QVBoxLayout(puzzleBox_);
+    puzzleBoxes->setContentsMargins(0, 0, 0, 0);
+    puzzleBoxes->addWidget(puzzleBox);
+    puzzleBoxes->addWidget(chooseBox);
 
     // the analysis board: Stockfish's depth and best lines, each a line high also while empty and cut to the box's
     // width by refreshAnalysis, so a long one does not widen the panel
-    auto *analysisBox = new QGroupBox(tr("Analysis board"));
+    auto *analysisBox = new QGroupBox(tr("Analysis"));
     analysisBox_ = analysisBox;
     analysisBox_->setObjectName("analysisBox");
     auto *analysisLayout = new QVBoxLayout(analysisBox);
@@ -1279,7 +1316,10 @@ MainWindow::MainWindow()
     editPosition_ = new QPushButton(tr("Edit position"));
     editPosition_->setObjectName("editPosition");
     editPosition_->setToolTip(tr("Set up a position to analyse: the pieces, the side to move and castling"));
-    analysisLayout->addWidget(editPosition_);
+    auto *analysisButtons = new QHBoxLayout;
+    analysisButtons->addWidget(editPosition_);
+    analysisButtons->addWidget(analysisPlayOn_);
+    analysisLayout->addLayout(analysisButtons);
 
     // the position editor: the piece to place, the side to move, castling, and the usual position or an empty board
     auto *editorBox = new QGroupBox(tr("Edit position"));
@@ -1367,6 +1407,8 @@ MainWindow::MainWindow()
     panel->setMaximumWidth(300);
     auto *side = new QVBoxLayout(panel);
     side->setContentsMargins(0, 0, 0, 0);
+    side->addLayout(modeBar);
+    side->addSpacing(4);
     side->addWidget(status_);
     // in a review, the graphs' tabs at the end of the opening's line, over the graph
     auto *openingRow = new QHBoxLayout;
@@ -1376,16 +1418,40 @@ MainWindow::MainWindow()
     side->addWidget(reviewBox_);
     side->addWidget(moves_, 1);
     side->addLayout(browse);
-    side->addWidget(settingsBox_);
-    side->addLayout(buttons);
-    side->addWidget(offerDraw_);
-    side->addLayout(files);
+    side->addWidget(gameBox);
     side->addWidget(newGameBox);
-    side->addWidget(puzzleBox);
+    side->addWidget(puzzleBox_);
     side->addWidget(analysisBox);
     side->addWidget(editorBox);
 
+    // the menus: the game and the files, and the settings
+    auto *menuBar = new QMenuBar;
+    QMenu *gameMenu = menuBar->addMenu(tr("&Game"));
+    gameMenu->addAction(newGame_);
+    gameMenu->addSeparator();
+    gameMenu->addActions({open_, paste_, save_});
+    gameMenu->addSeparator();
+    gameMenu->addAction(insightsAction_);
+    gameMenu->addSeparator();
+    QAction *quit = gameMenu->addAction(tr("Quit"), this, &QWidget::close);
+    quit->setObjectName("quit");
+    quit->setShortcut(QKeySequence::Quit);
+    QMenu *settingsMenu = menuBar->addMenu(tr("&Settings"));
+    settingsMenu->setToolTipsVisible(true);
+    settingsMenu->addActions({sound_, pieceIcons_});
+    QMenu *animationMenu = settingsMenu->addMenu(tr("Animation"));
+    animationMenu->addActions(animation_->actions());
+    animationMenu->menuAction()->setToolTip(tr("How fast moved pieces slide to their squares"));
+    QMenu *delayMenu = settingsMenu->addMenu(tr("Reply delay"));
+    delayMenu->addActions(delay_->actions());
+    delayMenu->menuAction()->setToolTip(tr("Maia-3's move appears no sooner than this after yours"));
+    settingsMenu->addSeparator();
+    settingsMenu->addActions({humanTime_, drawsResign_});
+    settingsMenu->addSeparator();
+    settingsMenu->addAction(keepGames_);
+
     auto *layout = new QHBoxLayout(this);
+    layout->setMenuBar(menuBar);
     layout->addWidget(view_, 1);
     layout->addWidget(panel);
     resize(1040, 812);
@@ -1444,9 +1510,9 @@ MainWindow::MainWindow()
     });
     connect(maiaElo_, &QComboBox::currentIndexChanged, this, [this] { maia_->setElo(maiaElo()); });
     connect(view_, &BoardView::illegalDrop, this, [this] { sounds_->play(Sound::Illegal); });
-    connect(animation_, &QComboBox::currentIndexChanged, this, [this](int i) { view_->setAnimationMs(animationSpeeds[i].ms); });
-    connect(sound_, &QCheckBox::toggled, this, [this](bool on) { sounds_->setEnabled(on); });
-    connect(pieceIcons_, &QCheckBox::toggled, this, [this, moveDelegate](bool on) {
+    connect(animation_, &QActionGroup::triggered, this, [this](QAction *choice) { view_->setAnimationMs(choice->data().toInt()); });
+    connect(sound_, &QAction::toggled, this, [this](bool on) { sounds_->setEnabled(on); });
+    connect(pieceIcons_, &QAction::toggled, this, [this, moveDelegate](bool on) {
         moveDelegate->pieceIcons = on;
         moves_->viewport()->update();
         bestLine_->setPieceIcons(on);
@@ -1457,9 +1523,11 @@ MainWindow::MainWindow()
     connect(takeBack_, &QPushButton::clicked, this, &MainWindow::takeBack);
     connect(resign_, &QPushButton::clicked, this, &MainWindow::resign);
     connect(offerDraw_, &QPushButton::clicked, this, &MainWindow::offerDrawClicked);
-    connect(playOn_, &QPushButton::clicked, this, &MainWindow::playOn);
+    for (QPushButton *button : {playOn_, analysisPlayOn_})
+        connect(button, &QPushButton::clicked, this, &MainWindow::playOn);
     connect(flip_, &QPushButton::clicked, this, [this] { view_->setFlipped(!view_->flipped()); });
     connect(start_, &QPushButton::clicked, this, [this] { startClicked(); });
+    connect(newGame_, &QAction::triggered, this, [this] { startClicked(); });
     for (QComboBox *list : {color_, time_})
         connect(list, &QComboBox::currentIndexChanged, this, [this] {
             if (waiting_ && !gameOver())
@@ -1502,15 +1570,19 @@ MainWindow::MainWindow()
     connect(moves_->horizontalHeader(), &QHeaderView::sectionResized, this, &MainWindow::fitBranchRow, Qt::QueuedConnection);
     connect(bestLine_, &MoveLine::moveClicked, this, [this](int index) { lineClicked(false, index); });
     connect(replyLine_, &MoveLine::moveClicked, this, [this](int index) { lineClicked(true, index); });
-    connect(save_, &QPushButton::clicked, this, &MainWindow::saveClicked);
-    connect(open_, &QPushButton::clicked, this, &MainWindow::openClicked);
-    connect(paste_, &QPushButton::clicked, this, &MainWindow::pasteClicked);
+    connect(save_, &QAction::triggered, this, &MainWindow::saveClicked);
+    connect(open_, &QAction::triggered, this, &MainWindow::openClicked);
+    connect(paste_, &QAction::triggered, this, &MainWindow::pasteClicked);
     connect(review_, &QPushButton::clicked, this, &MainWindow::reviewClicked);
     connect(nextKey_, &QPushButton::clicked, this, &MainWindow::nextKeyMove);
     connect(retry_, &QPushButton::clicked, this, &MainWindow::retryClicked);
+    connect(playButton_, &QPushButton::clicked, this, [this] {
+        if (puzzles_ || analysis_)
+            setUpGame(false, true);
+    });
     connect(puzzlesButton_, &QPushButton::clicked, this, &MainWindow::puzzlesClicked);
     connect(analysisButton_, &QPushButton::clicked, this, &MainWindow::analysisClicked);
-    connect(insightsButton_, &QPushButton::clicked, this, &MainWindow::insightsClicked);
+    connect(insightsAction_, &QAction::triggered, this, &MainWindow::insightsClicked);
     connect(editPosition_, &QPushButton::clicked, this, &MainWindow::editClicked);
     connect(view_, &BoardView::squareClicked, this, &MainWindow::editSquare);
     connect(hint_, &QPushButton::clicked, this, &MainWindow::hintClicked);
@@ -1587,14 +1659,20 @@ MainWindow::MainWindow()
     maiaRating_ = {saved.value("maiaRating", maiaRating_.value).toDouble(), saved.value("maiaDeviation", maiaRating_.deviation).toDouble()};
     maiaGames_ = saved.value("maiaGames", 0).toInt();
     refreshLevel();
-    const std::pair<QComboBox *, const char *> lists[] = {{maiaElo_, "maiaElo"},       {delay_, "botDelayMs"}, {animation_, "animationMs"},
-                                                          {color_, "playAs"}, {time_, "timeControl"}};
+    const std::pair<QComboBox *, const char *> lists[] = {{maiaElo_, "maiaElo"}, {color_, "playAs"}, {time_, "timeControl"}};
     for (auto [list, key] : lists) {
         const int i = list->findData(saved.value(key));
         if (i >= 0 && list->model()->flags(list->model()->index(i, 0)) & Qt::ItemIsEnabled)
             list->setCurrentIndex(i);
         connect(list, &QComboBox::currentIndexChanged, this, [list, key] { QSettings().setValue(key, list->currentData()); });
     }
+    for (auto [choices, key] : {std::pair{delay_, "botDelayMs"}, std::pair{animation_, "animationMs"}}) {
+        for (QAction *choice : choices->actions())
+            if (saved.contains(key) && choice->data().toInt() == saved.value(key).toInt())
+                choice->setChecked(true);
+        connect(choices, &QActionGroup::triggered, this, [key](QAction *choice) { QSettings().setValue(key, choice->data()); });
+    }
+    view_->setAnimationMs(animation_->checkedAction()->data().toInt());
     // Maia-3 loads its model while the user thinks about the first move
     if (maiaInstalled_)
         maia_->start();
@@ -1609,12 +1687,19 @@ MainWindow::MainWindow()
         const QStringList fields = entry.split('\t');
         puzzleReviews_[fields[0].toStdString()] = savedReview(fields, 1);
     }
-    const std::pair<QCheckBox *, const char *> switches[] = {
-        {sound_, "sound"}, {pieceIcons_, "pieceIcons"}, {humanTime_, "humanTime"}, {drawsResign_, "drawsAndResigning"}};
-    for (auto [box, key] : switches) {
-        box->setChecked(saved.value(key, box->isChecked()).toBool());
-        connect(box, &QCheckBox::toggled, this, [key](bool on) { QSettings().setValue(key, on); });
+    const std::pair<QAction *, const char *> switches[] = {{sound_, "sound"},
+                                                           {pieceIcons_, "pieceIcons"},
+                                                           {humanTime_, "humanTime"},
+                                                           {drawsResign_, "drawsAndResigning"},
+                                                           {keepGames_, "keepGames"}};
+    for (auto [action, key] : switches) {
+        action->setChecked(saved.value(key, action->isChecked()).toBool());
+        connect(action, &QAction::toggled, this, [key](bool on) { QSettings().setValue(key, on); });
     }
+    connect(keepGames_, &QAction::toggled, this, [this] {
+        if (insights_)
+            insights_->reload();
+    });
     // draw offers and resigning need Stockfish; without it the setting stays as it was saved
     if (stockfishInstalled_) {
         drawsResign_->setToolTip(tr("Maia-3 offers draws, answers yours and resigns as lichess's bots do by default, with Stockfish "
@@ -1627,7 +1712,7 @@ MainWindow::MainWindow()
         drawsResign_->setEnabled(false);
         drawsResign_->setToolTip(tr("Stockfish is not installed: stockfish was not found on the PATH. The README says how to install it."));
     }
-    connect(drawsResign_, &QCheckBox::toggled, this, [this] {
+    connect(drawsResign_, &QAction::toggled, this, [this] {
         clearDrawOffers();
         refresh();
     });
@@ -1635,19 +1720,19 @@ MainWindow::MainWindow()
     // one width for the panel, the widest its contents want: in play, while reviewing, in the puzzles, the analysis
     // board and its editor, and with each text of the buttons that change it
     int width = 0;
-    for (const auto *mode : {"play", "review", "puzzles", "analysis", "editor"})
+    for (const std::string mode : {"play", "review", "puzzles", "analysis", "editor"})
         for (bool second : {false, true}) {
             for (QWidget *widget : std::array<QWidget *, 4>{reviewBox_, nextKey_, retry_, playOn_})
-                widget->setVisible(mode == std::string("review"));
-            for (QWidget *widget : std::array<QWidget *, 5>{settingsBox_, newGameBox_, takeBack_, resign_, offerDraw_})
-                widget->setVisible(mode == std::string("play"));
-            puzzleBox_->setVisible(mode == std::string("puzzles"));
-            analysisBox_->setVisible(mode == std::string("analysis"));
-            editorBox_->setVisible(mode == std::string("editor"));
+                widget->setVisible(mode == "review");
+            for (QWidget *widget : std::array<QWidget *, 4>{newGameBox_, takeBack_, resign_, offerDraw_})
+                widget->setVisible(mode == "play");
+            for (QWidget *widget : std::array<QWidget *, 2>{gameBox_, review_})
+                widget->setVisible(mode == "play" || mode == "review");
+            puzzleBox_->setVisible(mode == "puzzles");
+            analysisBox_->setVisible(mode == "analysis");
+            editorBox_->setVisible(mode == "editor");
             review_->setText(second ? tr("Close review") : tr("Review game"));
             retry_->setText(second ? tr("Try again") : tr("Retry"));
-            puzzlesButton_->setText(second ? tr("Close puzzles") : tr("Puzzles"));
-            analysisButton_->setText(second ? tr("Close analysis") : tr("Analysis board"));
             offerDraw_->setText(second ? tr("Accept draw") : tr("Offer draw"));
             panel->layout()->invalidate();
             width = std::max(width, panel->sizeHint().width());
@@ -1777,13 +1862,10 @@ const PuzzleSet &MainWindow::puzzleSet()
     return set;
 }
 
-// Shows the puzzles, or leaves them for a new game.
 void MainWindow::puzzlesClicked()
 {
-    if (puzzles_) {
-        setUpGame(false, true);
+    if (puzzles_)
         return;
-    }
     fillPuzzleFilters();
     nextPuzzle();
 }
@@ -2172,8 +2254,6 @@ QString MainWindow::puzzleStatus() const
 // the puzzle box, and on the board the hint and the last try: a wrong move crossed out, a right one with a star
 void MainWindow::refreshPuzzle()
 {
-    puzzlesButton_->setText(puzzles_ ? tr("Close puzzles") : tr("Puzzles"));
-    puzzlesButton_->setToolTip(puzzles_ ? tr("Leave the puzzles for a new game") : tr("Solve puzzles from lichess's puzzle database, near your puzzle rating"));
     if (!puzzles_)
         return;
     hint_->setEnabled(puzzleTurn() && puzzleHint_ < 2);
@@ -2367,7 +2447,7 @@ void MainWindow::play(Move m)
     refresh();
     if (!byUser && from >= 0) {
         premove_ = Move(from, to);
-        premoveDelay_->start(view_->animating() ? animationSpeeds[animation_->currentIndex()].ms : 0);
+        premoveDelay_->start(view_->animating() ? animation_->checkedAction()->data().toInt() : 0);
     }
 }
 
@@ -2437,7 +2517,7 @@ void MainWindow::botMoved(Move m)
         heldMove_ = m;
         return;
     }
-    const qint64 shortest = thinkingMs_ ? *thinkingMs_ : std::min<qint64>(botDelays[delay_->currentIndex()].ms, moveBudgetMs());
+    const qint64 shortest = thinkingMs_ ? *thinkingMs_ : std::min<qint64>(delay_->checkedAction()->data().toInt(), moveBudgetMs());
     const qint64 wait = shortest - botClock_.elapsed();
     if (wait > 0) {
         botMove_ = m;
@@ -2839,17 +2919,24 @@ void MainWindow::refresh()
                                         "at most %1 pieces on the board")
                                          .arg(drawPieces));
     offerDraw_->setEnabled(userTurn && !waiting_ && !drilling() && (offered || !userOffered_));
-    playOn_->setEnabled(canPlayOn());
     save_->setEnabled(!replay_ && !puzzles_ && !analysis_);
     review_->setText(reviewing_ ? tr("Close review") : tr("Review game"));
     review_->setEnabled(reviewing_ || (stockfishInstalled_ && over && !puzzles_ && !analysis_));
-    review_->setToolTip(reviewing_             ? tr("Leave the review, back to the game and the settings")
+    review_->setToolTip(reviewing_             ? tr("Leave the review, back to the game")
                         : stockfishInstalled_ ? tr("Let Stockfish judge each move of this game and each side's accuracy")
                                               : tr("Stockfish is not installed: stockfish was not found on the PATH. The README says how to install it."));
     back_->setEnabled(!editing_ && (shownPly() > 0 || branchShown_ > 0));
     forward_->setEnabled(!editing_ && (branchShown_ > 0 ? branchShown_ < int(branch_.size()) : viewPly_ >= 0));
     moves_->setEnabled(!editing_);
-    analysisButton_->setText(analysis_ ? tr("Close analysis") : tr("Analysis board"));
+    for (QPushButton *button : {playOn_, analysisPlayOn_})
+        button->setEnabled(canPlayOn());
+    setAccent(review_, !reviewing_ && review_->isEnabled());
+    // the mode bar
+    QPushButton *mode = puzzles_ ? puzzlesButton_ : analysis_ ? analysisButton_ : playButton_;
+    for (QPushButton *button : {playButton_, puzzlesButton_, analysisButton_}) {
+        button->setChecked(button == mode);
+        setAccent(button, button == mode);
+    }
 
     // move list, one row per move number, and the branch's row without a number under the row of the move it starts
     // after
@@ -2989,9 +3076,7 @@ void MainWindow::playOn()
 
 void MainWindow::analysisClicked()
 {
-    if (analysis_)
-        setUpGame(false, true);
-    else
+    if (!analysis_)
         startAnalysis();
 }
 
@@ -4165,17 +4250,18 @@ void MainWindow::refreshReview(const Board &shown)
     // the game's widgets, the review's or the puzzles'; the others hidden before these are shown, as each show lays out
     // the window at once, which grows to fit both
     // shows Play on instead of Resign once the game is over
-    std::vector<QWidget *> play = {settingsBox_, newGameBox_, takeBack_, gameOver() ? playOn_ : resign_};
+    std::vector<QWidget *> play = {gameBox_, newGameBox_, takeBack_, gameOver() ? playOn_ : resign_, review_};
     if (drawsOn())
         play.push_back(offerDraw_);
     const std::vector<QWidget *> sets[] = {play,
-                                           {reviewBox_, nextKey_, retry_, playOn_},
+                                           {gameBox_, reviewBox_, nextKey_, retry_, playOn_, review_},
                                            {puzzleBox_},
-                                           {analysisBox_, playOn_},
+                                           {analysisBox_},
                                            {editorBox_}};
     const std::vector<QWidget *> &visible = sets[reviewing_ ? 1 : puzzles_ ? 2 : editing_ ? 4 : analysis_ ? 3 : 0];
-    for (QWidget *widget : std::initializer_list<QWidget *>{settingsBox_, newGameBox_, takeBack_, resign_, offerDraw_, playOn_, reviewBox_, nextKey_,
-                                                            retry_, puzzleBox_, analysisBox_, editorBox_})
+    gameBox_->setTitle(reviewing_ ? tr("Review") : tr("This game"));
+    for (QWidget *widget : std::initializer_list<QWidget *>{gameBox_, newGameBox_, takeBack_, resign_, offerDraw_, playOn_, review_, reviewBox_,
+                                                            nextKey_, retry_, puzzleBox_, analysisBox_, editorBox_})
         if (std::find(visible.begin(), visible.end(), widget) == visible.end())
             widget->setVisible(false);
     for (QWidget *widget : visible)

@@ -5,7 +5,6 @@
 
 #include "history.h"
 
-class QCheckBox;
 class QLabel;
 class QPushButton;
 class QTableWidget;
@@ -37,7 +36,7 @@ private:
     double step_ = 25;
 };
 
-// The insights over the kept games, and the setting that keeps them ("keepGames"): the user's accuracy and estimated
+// The insights over the kept games (kept while the setting "keepGames" is on): the user's accuracy and estimated
 // rating in each reviewed game; results by colour and by opening; mistakes by game phase and in time trouble; the
 // kept games, each opened with a double-click.
 class InsightsWindow : public QDialog {
@@ -58,7 +57,6 @@ private:
 
     const chess::OpeningBook &book_;
     std::vector<KeptFile> games_;
-    QCheckBox *keep_;
     QPushButton *delete_;
     QLabel *info_;
     TrendChart *accuracy_;

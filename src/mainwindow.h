@@ -22,6 +22,8 @@ class Maia;
 class MoveLine;
 class Stockfish;
 class TimeGraph;
+class QAction;
+class QActionGroup;
 class QButtonGroup;
 class QCheckBox;
 class QComboBox;
@@ -368,26 +370,35 @@ private:
     QLabel *opening_;
     QTableWidget *moves_;
     QComboBox *maiaElo_; // the user's level first, then the ratings
-    QComboBox *delay_;
-    QCheckBox *humanTime_;
-    QCheckBox *drawsResign_;
-    QComboBox *animation_;
-    QCheckBox *sound_;
-    QCheckBox *pieceIcons_;
+    // the Settings menu: the choices of the reply delay and the animation, each with its value in ms as data, and the
+    // settings it turns on and off
+    QActionGroup *delay_;
+    QActionGroup *animation_;
+    QAction *humanTime_;
+    QAction *drawsResign_;
+    QAction *sound_;
+    QAction *pieceIcons_;
+    QAction *keepGames_;
+    // the Game menu
+    QAction *newGame_;
+    QAction *open_;
+    QAction *paste_;
+    QAction *save_;
+    QAction *insightsAction_;
+    // the mode bar, with puzzlesButton_ and analysisButton_
+    QPushButton *playButton_;
     QPushButton *takeBack_;
     QPushButton *resign_;
     QPushButton *offerDraw_;
     QPushButton *playOn_;
+    QPushButton *analysisPlayOn_; // Play on, on the analysis board
     QPushButton *flip_;
     QToolButton *back_;
     QToolButton *forward_;
-    QPushButton *save_;
-    QPushButton *open_;
-    QPushButton *paste_;
     QPushButton *review_;
     QPushButton *nextKey_;
     QPushButton *retry_;
-    QWidget *settingsBox_;
+    QGroupBox *gameBox_; // This game, or Review while reviewing
     QWidget *newGameBox_;
     QWidget *reviewBox_;
     // White's chances over the game, or each move's time where the game has clock times
@@ -493,7 +504,6 @@ private:
     std::vector<QString> puzzleTagNames_;
     std::vector<int> puzzleOpeningIndexes_; // in puzzleOpenings_, none for any
     QPushButton *puzzlesButton_;
-    QPushButton *insightsButton_;
     InsightsWindow *insights_ = nullptr;
     QString keptPath_;     // the file of the game on the board if it is kept, "" if not
     QString historyError_; // why it could not be kept
