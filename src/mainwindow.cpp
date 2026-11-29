@@ -35,7 +35,6 @@
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QStackedWidget>
-#include <QStandardItemModel>
 #include <QStandardPaths>
 #include <QStyledItemDelegate>
 #include <QStylePainter>
@@ -90,7 +89,7 @@ QString keepMoveNumbers(const QString &text)
     return QString(text).replace(number, QStringLiteral("\\1\u00a0"));
 }
 
-// shortest time from the start of the bot's turn until its move appears
+// shortest time from the start of Maia-3's turn until its move appears
 const struct {
     const char *name;
     int ms;
@@ -840,22 +839,7 @@ MainWindow::MainWindow()
     auto *moveDelegate = new MoveDelegate(moves_);
     moves_->setItemDelegate(moveDelegate);
 
-    opponent_ = new QComboBox;
-    opponent_->setObjectName("opponent");
-    opponent_->addItem(tr("Bot"), "bot");
-    opponent_->addItem(QStringLiteral("Maia-3"), "maia");
-    opponent_->setItemData(1, tr("Plays the moves people of the chosen rating would play"), Qt::ToolTipRole);
-    if (Maia::program().isEmpty()) {
-        qobject_cast<QStandardItemModel *>(opponent_->model())->item(1)->setEnabled(false);
-        opponent_->setItemData(1, tr("Maia-3 is not installed: maia3-uci was not found on the PATH. The README says how to install it."),
-                               Qt::ToolTipRole);
-    }
-
-    level_ = new QComboBox;
-    level_->setObjectName("level");
-    for (const Level &level : levels)
-        level_->addItem(tr(level.name), QString(level.name));
-    level_->setCurrentIndex(2);
+    maiaInstalled_ = !Maia::program().isEmpty();
 
     // the ratings of the players Maia-3 learned from
     maiaElo_ = new QComboBox;
@@ -870,12 +854,12 @@ MainWindow::MainWindow()
     for (const auto &d : botDelays)
         delay_->addItem(tr(d.name), d.ms);
     delay_->setCurrentIndex(2);
-    delay_->setToolTip(tr("The bot's move appears no sooner than this after yours"));
+    delay_->setToolTip(tr("Maia-3's move appears no sooner than this after yours"));
 
     humanTime_ = new QCheckBox(tr("Human-like thinking time"));
     humanTime_->setObjectName("humanTime");
     humanTime_->setToolTip(tr("In a game with a clock, Maia-3 takes about as long for each move as lichess players of its rating, "
-                              "at most a quarter of its time left, instead of the bot delay"));
+                              "at most a quarter of its time left, instead of the reply delay"));
 
     drawsResign_ = new QCheckBox(tr("Draw offers and resigning"));
     drawsResign_->setObjectName("drawsResign");
@@ -1107,6 +1091,7 @@ MainWindow::MainWindow()
 
     start_ = new QPushButton(tr("Start"));
     start_->setObjectName("start");
+    start_->setEnabled(maiaInstalled_);
     start_->setShortcut(QKeySequence::New);
     start_->setToolTip(tr("Start a new game (%1)").arg(start_->shortcut().toString(QKeySequence::NativeText)));
     drill_ = new QPushButton(tr("Drill opening"));
@@ -1181,13 +1166,9 @@ MainWindow::MainWindow()
     settingsBox_->setObjectName("settings");
     auto *settings = new QFormLayout(settingsBox_);
     settings->setContentsMargins(0, 0, 0, 0);
-    settings->addRow(tr("Opponent:"), opponent_);
-    settings->addRow(tr("Bot level:"), level_);
     settings->addRow(tr("Maia rating:"), maiaElo_);
-    settings->setRowVisible(maiaElo_, false);
     settings->addRow(QString(), humanTime_);
-    settings->setRowVisible(humanTime_, false);
-    settings->addRow(tr("Bot delay:"), delay_);
+    settings->addRow(tr("Reply delay:"), delay_);
     settings->addRow(QString(), drawsResign_);
     settings->addRow(tr("Animation:"), animation_);
     settings->addRow(QString(), sound_);
@@ -1461,22 +1442,6 @@ MainWindow::MainWindow()
         maiaError_ = message;
         refresh();
     });
-    // the chosen opponent takes the next move; Maia-3 starts at once, as loading takes a moment
-    connect(opponent_, &QComboBox::currentIndexChanged, this, [this, settings] {
-        // the rows hidden before the others are shown, so the window does not grow
-        for (bool shown : {false, true}) {
-            if (maiaChosen() != shown)
-                settings->setRowVisible(level_, shown);
-            if (maiaChosen() == shown) {
-                settings->setRowVisible(maiaElo_, shown);
-                settings->setRowVisible(humanTime_, shown);
-            }
-        }
-        if (maiaChosen())
-            maia_->start();
-        startBotIfItsTurn();
-        refresh();
-    });
     connect(maiaElo_, &QComboBox::currentIndexChanged, this, [this] { maia_->setElo(maiaElo()); });
     connect(view_, &BoardView::illegalDrop, this, [this] { sounds_->play(Sound::Illegal); });
     connect(animation_, &QComboBox::currentIndexChanged, this, [this](int i) { view_->setAnimationMs(animationSpeeds[i].ms); });
@@ -1617,21 +1582,22 @@ MainWindow::MainWindow()
         refresh();
     });
 
-    // settings from the last run, each saved again when it changes; values not in a list, or not available like
-    // Maia-3 when it is not installed, leave the default
+    // settings from the last run, each saved again when it changes; values not in a list leave the default
     QSettings saved;
     maiaRating_ = {saved.value("maiaRating", maiaRating_.value).toDouble(), saved.value("maiaDeviation", maiaRating_.deviation).toDouble()};
     maiaGames_ = saved.value("maiaGames", 0).toInt();
     refreshLevel();
-    const std::pair<QComboBox *, const char *> lists[] = {{level_, "level"},       {maiaElo_, "maiaElo"},       {opponent_, "opponent"},
-                                                          {delay_, "botDelayMs"}, {animation_, "animationMs"}, {color_, "playAs"},
-                                                          {time_, "timeControl"}};
+    const std::pair<QComboBox *, const char *> lists[] = {{maiaElo_, "maiaElo"},       {delay_, "botDelayMs"}, {animation_, "animationMs"},
+                                                          {color_, "playAs"}, {time_, "timeControl"}};
     for (auto [list, key] : lists) {
         const int i = list->findData(saved.value(key));
         if (i >= 0 && list->model()->flags(list->model()->index(i, 0)) & Qt::ItemIsEnabled)
             list->setCurrentIndex(i);
         connect(list, &QComboBox::currentIndexChanged, this, [list, key] { QSettings().setValue(key, list->currentData()); });
     }
+    // Maia-3 loads its model while the user thinks about the first move
+    if (maiaInstalled_)
+        maia_->start();
     const auto savedOpening = std::find_if(openingLines_.begin(), openingLines_.end(), [&saved](const OpeningLine &line) {
         return QString::fromStdString(line.opening.name) == saved.value("opening").toString();
     });
@@ -1651,9 +1617,9 @@ MainWindow::MainWindow()
     }
     // draw offers and resigning need Stockfish; without it the setting stays as it was saved
     if (stockfishInstalled_) {
-        drawsResign_->setToolTip(tr("The bot and Maia-3 offer draws, answer yours and resign as lichess's bots do by default, with Stockfish "
-                                    "judging the position at each of their turns: they resign after three turns in a row at −10 or "
-                                    "worse, and offer a draw after ten in a row at 0.00 with at most %1 pieces on the board")
+        drawsResign_->setToolTip(tr("Maia-3 offers draws, answers yours and resigns as lichess's bots do by default, with Stockfish "
+                                    "judging the position at each of its turns: it resigns after three turns in a row at −10 or "
+                                    "worse, and offers a draw after ten in a row at 0.00 with at most %1 pieces on the board")
                                      .arg(drawPieces));
     } else {
         const QSignalBlocker blocker(drawsResign_);
@@ -1666,12 +1632,9 @@ MainWindow::MainWindow()
         refresh();
     });
 
-    // one width for the panel, the widest its contents want: in play with either opponent's settings, while
-    // reviewing, in the puzzles, the analysis board and its editor, and with each text of the buttons that change it
+    // one width for the panel, the widest its contents want: in play, while reviewing, in the puzzles, the analysis
+    // board and its editor, and with each text of the buttons that change it
     int width = 0;
-    settings->setRowVisible(level_, true);
-    settings->setRowVisible(maiaElo_, true);
-    settings->setRowVisible(humanTime_, true);
     for (const auto *mode : {"play", "review", "puzzles", "analysis", "editor"})
         for (bool second : {false, true}) {
             for (QWidget *widget : std::array<QWidget *, 4>{reviewBox_, nextKey_, retry_, playOn_})
@@ -1689,9 +1652,6 @@ MainWindow::MainWindow()
             panel->layout()->invalidate();
             width = std::max(width, panel->sizeHint().width());
         }
-    settings->setRowVisible(level_, !maiaChosen());
-    settings->setRowVisible(maiaElo_, maiaChosen());
-    settings->setRowVisible(humanTime_, maiaChosen());
     panel->setFixedWidth(std::clamp(width, panel->minimumWidth(), panel->maximumWidth()));
 
     setUpGame(false, true);
@@ -1749,8 +1709,6 @@ void MainWindow::newGame(Color user, const std::string &fen, const std::vector<M
             clocks_.push_back(control.base);
     }
     openingPlies_ = drill.empty() ? int(moves.size()) : 0;
-    engine_.clear();
-    seed_ = QRandomGenerator::global()->generate64();
     view_->setFlipped(user == Black);
     view_->clearMarks();
     view_->setPosition(board_, false);
@@ -1801,7 +1759,7 @@ void MainWindow::setOpening(int index)
     openingChoice_->addItem(index >= 0 ? name : tr("None"));
     const std::vector<Move> &moves = index >= 0 ? openingLines_[index].moves : std::vector<Move>{};
     openingChoice_->setToolTip(index >= 0 ? name + '\n' + lineText(Board(), moves, int(moves.size())) : tr("The usual starting position"));
-    drill_->setEnabled(index >= 0);
+    drill_->setEnabled(index >= 0 && maiaInstalled_);
     QSettings().setValue("opening", name);
     if (waiting_ && !gameOver())
         setUpGame(false, true);
@@ -2254,7 +2212,7 @@ void MainWindow::refreshPuzzle()
 
 bool MainWindow::botThinking() const
 {
-    return bot_ || botDelay_->isActive() || maia_->busy() || judging_ != Judging::None;
+    return botDelay_->isActive() || maia_->busy() || judging_ != Judging::None;
 }
 
 void MainWindow::moveChosen(int from, int to)
@@ -2426,11 +2384,6 @@ void MainWindow::playPremove()
         }
 }
 
-bool MainWindow::maiaChosen() const
-{
-    return opponent_->currentData() == "maia";
-}
-
 void MainWindow::startBotIfItsTurn()
 {
     if (waiting_ || botThinking() || board_.sideToMove() == user_ || gameOver())
@@ -2438,7 +2391,7 @@ void MainWindow::startBotIfItsTurn()
     botClock_.start();
     maiaError_.clear();
     thinkingMs_.reset();
-    // in a drill, one of the book moves after the bot delay, at random, of those toward a missed position if any are
+    // in a drill, one of the book moves after the reply delay, at random, of those toward a missed position if any are
     if (drilling()) {
         askedElo_ = -1;
         const std::vector<Move> book = drillTree_->moves(board_);
@@ -2458,56 +2411,25 @@ void MainWindow::startBotIfItsTurn()
     }
     if (drawsOn())
         judge(Judging::Turn);
-    if (maiaChosen()) {
-        std::string fen;
-        QStringList moves;
-        for (Move m : movesFromStart(board_, fen))
-            moves << QString::fromStdString(uciName(m));
-        askedElo_ = maiaElo();
-        // a lichess player's time for the move, at most a quarter of the clock
-        if (humanTime_->isChecked() && baseMs_ > 0) {
-            const Color side = board_.sideToMove();
-            const double z = std::normal_distribution<double>()(*QRandomGenerator::global());
-            const double seconds = humanMoveSeconds(double(timeLeft(side)) / 1000, board_.plies(), askedElo_, int(board_.legalMoves().size()),
-                                                    board_.inCheck(), z);
-            thinkingMs_ = std::min<qint64>(std::llround(seconds * 1000), timeLeft(side) / 4);
-        }
-        maia_->go(QString::fromStdString(fen), moves);
-        refresh();
-        return;
+    std::string fen;
+    QStringList moves;
+    for (Move m : movesFromStart(board_, fen))
+        moves << QString::fromStdString(uciName(m));
+    askedElo_ = maiaElo();
+    // a lichess player's time for the move, at most a quarter of the clock
+    if (humanTime_->isChecked() && baseMs_ > 0) {
+        const Color side = board_.sideToMove();
+        const double z = std::normal_distribution<double>()(*QRandomGenerator::global());
+        const double seconds = humanMoveSeconds(double(timeLeft(side)) / 1000, board_.plies(), askedElo_, int(board_.legalMoves().size()),
+                                                board_.inCheck(), z);
+        thinkingMs_ = std::min<qint64>(std::llround(seconds * 1000), timeLeft(side) / 4);
     }
-    askedElo_ = 0;
-    Limits limits = levels[level_->currentIndex()].limits;
-    limits.seed = seed_;
-    if (const qint64 budget = moveBudgetMs(); budget < std::numeric_limits<qint64>::max())
-        limits.timeMs = int(limits.timeMs > 0 ? std::min<qint64>(limits.timeMs, budget) : budget);
-    stop_ = false;
-    const int generation = ++generation_;
-    const Board position = board_;
-    bot_ = QThread::create([this, position, limits, generation] {
-        const SearchResult result = engine_.search(position, limits, &stop_);
-        QMetaObject::invokeMethod(this, [this, result, generation] { botFinished(result, generation); }, Qt::QueuedConnection);
-    });
-    bot_->start();
+    maia_->go(QString::fromStdString(fen), moves);
     refresh();
 }
 
-void MainWindow::botFinished(SearchResult result, int generation)
-{
-    if (generation != generation_)
-        return;
-    bot_->wait();
-    delete bot_;
-    bot_ = nullptr;
-    if (result.move.isNull()) {
-        refresh();
-        return;
-    }
-    botMoved(result.move);
-}
-
-// the bot's or Maia-3's move, held back until the bot delay has passed, or within its clock until the delay or its
-// time for a move; with human-like thinking time until that has passed
+// Maia-3's move, held back until the reply delay has passed, or within its clock until the delay or its time for a
+// move; with human-like thinking time until that has passed
 void MainWindow::botMoved(Move m)
 {
     // held until Stockfish has judged the position
@@ -2534,13 +2456,6 @@ void MainWindow::stopBot()
     judge_->clear();
     judging_ = Judging::None;
     heldMove_.reset();
-    if (!bot_)
-        return;
-    stop_ = true;
-    bot_->wait();
-    delete bot_;
-    bot_ = nullptr;
-    ++generation_;
 }
 
 void MainWindow::takeBack()
@@ -2866,12 +2781,12 @@ void MainWindow::refresh()
     showClocks();
     const Result result = board_.result();
     const bool over = gameOver();
-    const bool userTurn = !over && viewPly_ < 0 && board_.sideToMove() == user_ && !botThinking() && wrongMove_.isNull();
+    const bool userTurn = maiaInstalled_ && !over && viewPly_ < 0 && board_.sideToMove() == user_ && !botThinking() && wrongMove_.isNull();
     const bool retryTurn = retryPly_ >= 0 && retryMove_.isNull();
     const bool analysisTurn = analysis_ && !editing_;
     const bool branchTurn = reviewing_ && retryPly_ < 0;
-    // premoves while the bot or Maia-3 is thinking, or before its first move in a waiting game
-    const bool premoveTurn = !over && viewPly_ < 0 && board_.sideToMove() != user_ && (botThinking() || waiting_);
+    // premoves while Maia-3 is thinking, or before its first move in a waiting game
+    const bool premoveTurn = maiaInstalled_ && !over && viewPly_ < 0 && board_.sideToMove() != user_ && (botThinking() || waiting_);
     view_->setMovable(retryTurn || analysisTurn || branchTurn ? shown.legalMoves() : userTurn || puzzleTurn() ? board_.legalMoves() : std::vector<Move>{},
                       premoveTurn ? board_.premoves(user_) : std::vector<Move>{});
     if (!premoveTurn)
@@ -2883,14 +2798,13 @@ void MainWindow::refresh()
                          : drillWrong_ == 1 ? tr("Drill done, with 1 wrong move.")
                                             : tr("Drill done, with %1 wrong moves.").arg(drillWrong_));
     // a draw offered, or the opponent's answer to the user's offer, until the user's next move
-    const QString opponent = maiaChosen() ? QStringLiteral("Maia-3") : tr("The bot");
     if (!over && !reviewing_ && board_.sideToMove() == user_) {
         if (judging_ == Judging::Offer)
             text += '\n' + tr("You offer a draw…");
         else if (opponentOffer_)
-            text += '\n' + tr("%1 offers a draw.").arg(opponent);
+            text += '\n' + tr("Maia-3 offers a draw.");
         else if (userOffered_)
-            text += '\n' + tr("%1 declines the draw.").arg(opponent);
+            text += '\n' + tr("Maia-3 declines the draw.");
     }
     if (!historyError_.isEmpty())
         text += '\n' + historyError_;
@@ -2920,14 +2834,10 @@ void MainWindow::refresh()
     resign_->setEnabled(!over && !waiting_);
     const bool offered = opponentOffer_ && board_.sideToMove() == user_;
     offerDraw_->setText(offered ? tr("Accept draw") : tr("Offer draw"));
-    offerDraw_->setToolTip(offered       ? (maiaChosen() ? tr("Accept Maia-3's draw offer; your next move declines it")
-                                                         : tr("Accept the bot's draw offer; your next move declines it"))
-                           : maiaChosen() ? tr("Offer Maia-3 a draw: it accepts where Stockfish finds the position level or worse for it, with "
-                                               "at most %1 pieces on the board")
-                                                .arg(drawPieces)
-                                          : tr("Offer the bot a draw: it accepts where Stockfish finds the position level or worse for it, with "
-                                               "at most %1 pieces on the board")
-                                                .arg(drawPieces));
+    offerDraw_->setToolTip(offered ? tr("Accept Maia-3's draw offer; your next move declines it")
+                                   : tr("Offer Maia-3 a draw: it accepts where Stockfish finds the position level or worse for it, with "
+                                        "at most %1 pieces on the board")
+                                         .arg(drawPieces));
     offerDraw_->setEnabled(userTurn && !waiting_ && !drilling() && (offered || !userOffered_));
     playOn_->setEnabled(canPlayOn());
     save_->setEnabled(!replay_ && !puzzles_ && !analysis_);
@@ -3065,7 +2975,7 @@ Board MainWindow::shownBoard() const
 
 bool MainWindow::canPlayOn()
 {
-    return gameOver() && !puzzles_ && shownBoard().result() == Result::Ongoing;
+    return maiaInstalled_ && gameOver() && !puzzles_ && shownBoard().result() == Result::Ongoing;
 }
 
 void MainWindow::playOn()
@@ -3455,8 +3365,7 @@ Game MainWindow::gameRecord()
         const double score = userScore();
         result = score == 0.5 ? "1/2-1/2" : (score == 1) == (user_ == White) ? "1-0" : "0-1";
     }
-    const std::string bot = maiaChosen() ? "Maia-3 (" + std::to_string(ratedElo_ > 0 ? ratedElo_ : maiaElo()) + ")"
-                                         : std::string("Bot (") + levels[level_->currentIndex()].name + ")";
+    const std::string bot = "Maia-3 (" + std::to_string(ratedElo_ > 0 ? ratedElo_ : maiaElo()) + ")";
     Game game;
     game.tags = {{"Event", "Casual game"},
                  {"Site", "?"},
@@ -3690,17 +3599,17 @@ QString MainWindow::statusText(Result result) const
         return puzzleStatus();
     if (replay_)
         return replayStatus_;
-    const QString opponent = maiaChosen() ? QStringLiteral("Maia-3") : tr("The bot");
+    const QString opponent = QStringLiteral("Maia-3");
     if (resigned_)
         return *resigned_ == user_ ? tr("You resigned. %1 wins.").arg(opponent) : tr("%1 resigns. You win.").arg(opponent);
     if (drawAgreed_)
         return tr("Draw by agreement.");
     if (flagged_) {
-        const QString name = maiaChosen() ? QStringLiteral("Maia-3") : tr("the bot");
         if (*flagged_ == user_)
             return board_.canMate(opposite(user_)) ? tr("Your time ran out. %1 wins.").arg(opponent)
-                                                   : tr("Draw: your time ran out, but %1 cannot checkmate.").arg(name);
-        return board_.canMate(user_) ? tr("%1's time ran out. You win.").arg(opponent) : tr("Draw: %1's time ran out, but you cannot checkmate.").arg(name);
+                                                   : tr("Draw: your time ran out, but %1 cannot checkmate.").arg(opponent);
+        return board_.canMate(user_) ? tr("%1's time ran out. You win.").arg(opponent)
+                                     : tr("Draw: %1's time ran out, but you cannot checkmate.").arg(opponent);
     }
     switch (result) {
     case Result::Checkmate:
@@ -3726,12 +3635,14 @@ QString MainWindow::statusText(Result result) const
         return tr("Play the book move for %1.").arg(user_ == White ? tr("White") : tr("Black"));
     }
     const QString color = user_ == White ? tr("White") : tr("Black");
+    if (waiting_ && !maiaInstalled_)
+        return tr("Maia-3 is not installed. The README says how to install it.");
     if (waiting_)
         return board_.sideToMove() == user_ ? tr("Press Start or move (%1).").arg(color) : tr("Press Start or premove (%1).").arg(color);
     if (board_.sideToMove() != user_) {
         if (!maiaError_.isEmpty())
             return maiaError_;
-        if (maiaChosen() && maia_->loading())
+        if (maia_->loading())
             return tr("Maia-3 is starting…");
         return tr("%1 is thinking…").arg(opponent);
     }

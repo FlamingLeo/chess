@@ -9,7 +9,7 @@ namespace chess {
 // no time left shows "0:00.0".
 std::string clockFace(int64_t ms);
 
-// How long the bot may take for a move with `left` ms on its clock and `increment` ms added after it: a 30th of its
+// The longest reply delay for a move of Maia-3's with `left` ms on its clock and `increment` ms added after it: a 30th of its
 // time and three quarters of the increment, at most half its time and at least 10 ms.
 int64_t searchBudgetMs(int64_t left, int64_t increment);
 

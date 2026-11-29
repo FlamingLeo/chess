@@ -11,12 +11,12 @@
 
 namespace chess {
 
-// A finished game the user played against the bot or Maia-3, as the game history keeps it, with its review if one
-// was run.
+// A finished game the user played against Maia-3 (or the bot of earlier versions), as the game history keeps it,
+// with its review if one was run.
 struct KeptGame {
     std::string played; // when it ended, as "2026-11-20 15:30"
     std::string pgn;    // the game as PGN, with its clock times
-    // what the PGN holds: the user's side, the opponent's name as in "Bot (Beginner)", the user's score (1 won,
+    // what the PGN holds: the user's side, the opponent's name as in "Maia-3 (1500)", the user's score (1 won,
     // 0.5 drawn, 0 lost), the moves from the first position, the mover's time left after each move in seconds (-1
     // where unknown, empty without a clock) and the time control in seconds (base 0 for none)
     Color user = White;

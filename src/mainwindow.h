@@ -4,12 +4,10 @@
 #include <QStringList>
 #include <QWidget>
 #include <array>
-#include <atomic>
 #include <map>
 #include <optional>
 
 #include "drawresign.h"
-#include "engine.h"
 #include "maia.h"
 #include "openings.h"
 #include "pgn.h"
@@ -35,7 +33,6 @@ class QRadioButton;
 class QStackedWidget;
 class QTabBar;
 class QTableWidget;
-class QThread;
 class QTimer;
 class QToolButton;
 class Sounds;
@@ -50,7 +47,7 @@ public:
     MainWindow();
     ~MainWindow() override;
 
-    // Starts a game from the given position, the user playing `user` against the bot, with `moves` played from it
+    // Starts a game from the given position, the user playing `user` against Maia-3, with `moves` played from it
     // already (an opening's line), which Take back does not take back. In a drill of the opening named `drill`, from
     // the usual position, the moves are not played: the user has to find their side's moves of the lines under the
     // name, the opponent plays the other side's, and the game goes on where the lines end. With `wait` the game
@@ -58,7 +55,7 @@ public:
     void newGame(chess::Color user, const std::string &fen = chess::Board::startFen, const std::vector<chess::Move> &moves = {},
                  const std::string &drill = {}, bool wait = false);
     const chess::Board &board() const { return board_; }
-    // the bot is searching, or holding its move back for the bot delay, or Stockfish is judging the position for
+    // Maia-3 is finding its move, or holding it back for the reply delay, or Stockfish is judging the position for
     // the opponent's turn or the user's draw offer
     bool botThinking() const;
     // Saves the game as PGN, or opens a saved one to replay it. Return "" on success, otherwise what went wrong.
@@ -122,9 +119,7 @@ private:
     void moveChosen(int from, int to);
     int askPromotion(int to, chess::Color side);
     void play(chess::Move m);
-    bool maiaChosen() const;
     void startBotIfItsTurn();
-    void botFinished(chess::SearchResult result, int generation);
     void botMoved(chess::Move m);
     void playPremove();
     void stopBot();
@@ -196,9 +191,9 @@ private:
     void saveClicked();
     void openClicked();
     void pasteClicked();
-    // The game history: the game that just ended kept in its file, if keeping is on, for a game against the bot or
-    // Maia-3 with a move of the user's after any book moves; a game ended again after Take back keeps its file. A
-    // review of a kept game is added to its file once Stockfish and Maia-3 are done with it.
+    // The game history: the game that just ended kept in its file, if keeping is on, for a game against Maia-3 with a
+    // move of the user's after any book moves; a game ended again after Take back keeps its file. A review of a kept
+    // game is added to its file once Stockfish and Maia-3 are done with it.
     void keepGame();
     void keepReview();
     void insightsClicked();
@@ -276,12 +271,7 @@ private:
     int firstMoveNumber_ = 1;
     std::vector<QString> sans_;
 
-    chess::Engine engine_;
-    std::atomic<bool> stop_ = false;
-    QThread *bot_ = nullptr;
-    int generation_ = 0; // results of stopped searches carry an old number and are dropped
-    uint64_t seed_ = 0;
-    QElapsedTimer botClock_; // since the bot's turn began
+    QElapsedTimer botClock_; // since Maia-3's turn began
     QTimer *botDelay_;
     QTimer *premoveDelay_; // until the opponent's piece has landed
     chess::Move premove_;  // waiting for it
@@ -323,6 +313,7 @@ private:
     // the review: Stockfish's evaluation of each position from the first, the moves' labels and the accuracy
     Stockfish *stockfish_;
     bool stockfishInstalled_;
+    bool maiaInstalled_;
     QString stockfishError_;
     bool reviewing_ = false;
     std::vector<std::optional<chess::Evaluation>> evals_;
@@ -376,8 +367,6 @@ private:
     QLabel *status_;
     QLabel *opening_;
     QTableWidget *moves_;
-    QComboBox *opponent_;
-    QComboBox *level_;
     QComboBox *maiaElo_; // the user's level first, then the ratings
     QComboBox *delay_;
     QCheckBox *humanTime_;
@@ -465,8 +454,8 @@ private:
 
     // the user's rating against Maia-3 and the games it comes from. A game counts if it was started with Start or Drill
     // opening, no move was taken back, each side made a move after the opening, and Maia-3 played every move of the
-    // opponent's after it at one rating. The rating of the opponent's move asked for, -1 for a book move and 0 for the
-    // bot's; the rating of the opponent's moves played, -1 before the first and 0 if not one. The rating is not shown.
+    // opponent's after it at one rating. The rating of the opponent's move asked for, -1 for a book move; the rating
+    // of the opponent's moves played, -1 before the first and 0 if not one. The rating is not shown.
     chess::Rating maiaRating_;
     int maiaGames_ = 0;
     bool rated_ = false;

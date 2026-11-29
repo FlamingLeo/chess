@@ -139,7 +139,7 @@ InsightsWindow::InsightsWindow(const OpeningBook &book, QWidget *parent)
 
     keep_ = new QCheckBox(tr("Keep finished games"));
     keep_->setObjectName("keepGames");
-    keep_->setToolTip(tr("Keep each game you finish against the bot or Maia-3, with a move of yours after any book moves of a drill, "
+    keep_->setToolTip(tr("Keep each game you finish against Maia-3, with a move of yours after any book moves of a drill, "
                          "and its review once you review it, in %1")
                           .arg(QDir::toNativeSeparators(historyFolder())));
     connect(keep_, &QCheckBox::toggled, this, [this](bool on) {
@@ -225,10 +225,10 @@ void InsightsWindow::reload()
     }
     QString info;
     if (games.empty())
-        info = keeping ? tr("No games kept yet. Each game you finish against the bot or Maia-3 is kept here, with its review once you "
-                            "review it.")
-                       : tr("Finished games are not kept. Turn on Keep finished games to keep each game you finish against the bot or "
-                            "Maia-3 here, with its review once you review it.");
+        info = keeping ? tr("No games kept yet. Each game you finish against Maia-3 is kept here, with its review once you review "
+                            "it.")
+                       : tr("Finished games are not kept. Turn on Keep finished games to keep each game you finish against Maia-3 "
+                            "here, with its review once you review it.");
     else
         info = (games.size() == 1 ? tr("1 game kept, %1 reviewed.").arg(reviewed) : tr("%1 games kept, %2 reviewed.").arg(games.size()).arg(reviewed)) +
                ' ' +

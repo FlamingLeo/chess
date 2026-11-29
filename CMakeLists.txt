@@ -18,7 +18,6 @@ add_executable(chess
     src/pgn.cpp src/pgn.h
     src/openings.cpp src/openings.h
     src/puzzles.cpp src/puzzles.h
-    src/engine.cpp src/engine.h
     src/clock.cpp src/clock.h
     src/maia.cpp src/maia.h
     src/stockfish.cpp src/stockfish.h

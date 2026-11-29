@@ -18,7 +18,7 @@ constexpr int SoundCount = 11;
 constexpr int SoundRate = 48000;
 constexpr int SoundChannels = 2;
 
-// The sounds for the move just made on the board, made by the user or the bot: check, promotion, capture,
+// The sounds for the move just made on the board, made by the user or Maia-3: check, promotion, capture,
 // castling or a plain move, whichever comes first, then game end if the move ended the game.
 std::vector<Sound> soundsAfterMove(chess::Board &board, bool byUser);
 

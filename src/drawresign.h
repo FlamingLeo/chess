@@ -5,8 +5,8 @@
 
 namespace chess {
 
-// Draw offers and resigning for the opponent (the bot or Maia-3), from Stockfish's score of the position at each of
-// its turns, for it, as lichess-bot (the program that runs engines as lichess accounts) decides them by default. It
+// Draw offers and resigning for the opponent (Maia-3), from Stockfish's score of the position at each of its turns,
+// for it, as lichess-bot (the program that runs engines as lichess accounts) decides them by default. It
 // resigns once the score has been resignScore or worse, or a mate against it, at resignTurns of its turns in a row.
 // It offers a draw once the score has been 0 at drawTurns of its turns in a row, if there are at most drawPieces
 // pieces on the board then, kings and pawns counted; unlike lichess-bot, which offers again at every turn after
