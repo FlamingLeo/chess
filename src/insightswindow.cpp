@@ -143,13 +143,13 @@ InsightsWindow::InsightsWindow(const OpeningBook &book, QWidget *parent)
 
     accuracy_ = new TrendChart(tr("No reviewed games yet."));
     accuracy_->setObjectName("accuracyChart");
-    rating_ = new TrendChart(tr("No estimates yet: they need Maia-3 and at least %1 of your moves in a game.").arg(ratingMinMoves));
+    rating_ = new TrendChart(tr("No estimates yet: a game needs %1 of your moves.").arg(ratingMinMoves));
     rating_->setObjectName("ratingChart");
     auto *progress = new QWidget;
     auto *progressLayout = new QVBoxLayout(progress);
-    progressLayout->addWidget(heading(tr("Your accuracy in each reviewed game, oldest first")));
+    progressLayout->addWidget(heading(tr("Accuracy per reviewed game")));
     progressLayout->addWidget(accuracy_, 1);
-    progressLayout->addWidget(heading(tr("Your rating in each reviewed game, as Maia-3 estimates it")));
+    progressLayout->addWidget(heading(tr("Estimated rating per reviewed game")));
     progressLayout->addWidget(rating_, 1);
 
     const QStringList resultColumns = {tr("Games"), tr("Won"), tr("Drawn"), tr("Lost"), tr("Score")};
@@ -159,17 +159,16 @@ InsightsWindow::InsightsWindow(const OpeningBook &book, QWidget *parent)
     auto *resultsLayout = new QVBoxLayout(results);
     resultsLayout->addWidget(heading(tr("By colour")));
     resultsLayout->addWidget(colours_);
-    resultsLayout->addWidget(heading(tr("By opening, the last one named in each game, without its variation")));
+    resultsLayout->addWidget(heading(tr("By opening")));
     resultsLayout->addWidget(openings_, 1);
 
     phases_ = table("mistakesByPhase", {tr("Phase"), tr("Your moves"), tr("Accuracy"), tr("Inaccuracies"), tr("Mistakes"), tr("Misses"), tr("Blunders")});
     trouble_ = table("timeTrouble", {tr("Time left"), tr("Your moves"), tr("Blunders"), tr("Blunder rate")});
     auto *mistakes = new QWidget;
     auto *mistakesLayout = new QVBoxLayout(mistakes);
-    mistakesLayout->addWidget(heading(tr("By game phase, in the reviewed games")));
+    mistakesLayout->addWidget(heading(tr("By game phase")));
     mistakesLayout->addWidget(phases_);
-    mistakesLayout->addWidget(heading(tr("In time trouble, in the reviewed games with a clock: less than %1% of your time left after the "
-                                         "move, counting the starting time and 40 increments, as lichess does")
+    mistakesLayout->addWidget(heading(tr("In time trouble: under %1% of your time left")
                                           .arg(timeTroublePercent)));
     mistakesLayout->addWidget(trouble_);
     mistakesLayout->addStretch(1);
@@ -177,7 +176,7 @@ InsightsWindow::InsightsWindow(const OpeningBook &book, QWidget *parent)
     list_ = table("keptGames", {tr("Played"), tr("Opponent"), tr("Colour"), tr("Result"), tr("Opening"), tr("Moves"), tr("Accuracy")});
     list_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     list_->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Stretch);
-    list_->setToolTip(tr("Double-click a game to open it, then review it to add it to the insights"));
+    list_->setToolTip(tr("Double-click a game to open it"));
     connect(list_, &QTableWidget::cellDoubleClicked, this, [this](int row) { emit gameChosen(list_->item(row, 0)->data(Qt::UserRole).toString()); });
 
     auto *kept = new QWidget;
@@ -209,16 +208,13 @@ void InsightsWindow::reload()
     const bool keeping = QSettings().value("keepGames", false).toBool();
     QString info;
     if (games.empty())
-        info = keeping ? tr("No games kept yet. Each game you finish against Maia-3 is kept here, with its review once you review "
-                            "it.")
-                       : tr("Finished games are not kept. Turn on Keep finished games in the Settings menu to keep each game you finish against Maia-3 "
-                            "here, with its review once you review it.");
+        info = keeping ? tr("No games kept yet.")
+                       : tr("Games are not kept. Turn on Keep finished games in the Settings menu.");
     else
         info = (games.size() == 1 ? tr("1 game kept, %1 reviewed.").arg(reviewed) : tr("%1 games kept, %2 reviewed.").arg(games.size()).arg(reviewed)) +
                ' ' +
-               tr("Accuracy, mistakes and time trouble come from the reviewed games: review a game when it ends, or double-click it "
-                  "under Games to open it and review it.") +
-               (keeping ? QString() : ' ' + tr("Keeping is off, so new games are not kept."));
+               tr("Accuracy and mistakes come from reviewed games.") +
+               (keeping ? QString() : ' ' + tr("New games are not kept."));
     info_->setText(info);
     delete_->setEnabled(!QDir(historyFolder()).entryList({"*.json"}, QDir::Files).isEmpty());
 

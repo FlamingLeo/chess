@@ -463,12 +463,11 @@ private:
     std::array<int, 64> editSquares_{};
     QString editError_;
 
-    // the user's rating against Maia-3 and the games it comes from. A game counts if it was started with Start or Drill
+    // the user's rating against Maia-3. A game counts if it was started with Start or Drill
     // opening, no move was taken back, each side made a move after the opening, and Maia-3 played every move of the
     // opponent's after it at one rating. The rating of the opponent's move asked for, -1 for a book move; the rating
     // of the opponent's moves played, -1 before the first and 0 if not one. The rating is not shown.
     chess::Rating maiaRating_;
-    int maiaGames_ = 0;
     bool rated_ = false;
     int askedElo_ = -1;
     int ratedElo_ = -1;

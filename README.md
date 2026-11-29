@@ -27,7 +27,7 @@ uv tool install --extra-index-url https://download.pytorch.org/whl/cpu "maia3 @ 
 maia3-cache --model maia3-79m
 ```
 
-The game looks for `maia3-uci` on the PATH (uv puts it in `~/.local/bin`); without it, **Start** and **Drill opening** are greyed out and the board takes no moves in play; the puzzles, reviews and the analysis board still work. The game runs it as a separate program, started with the game, which takes about a second; after that its moves take about 0.1 s. The game runs it offline, so it never contacts Hugging Face, where the model comes from; that is why the model has to be downloaded first. For the review the game runs its own small script, `maia/review.py` (built into the game), on Maia-3's Python, which uv installs beside `maia3-uci`. Maia-3 is licensed under the AGPL-3.0.
+The game looks for `maia3-uci` on the PATH (uv puts it in `~/.local/bin`); without it, **Start**, **Drill opening** and New game in the Game menu are greyed out and the board takes no moves in play; the puzzles, reviews and the analysis board still work. The game runs it as a separate program, started with the game, which takes about a second; after that its moves take about 0.1 s. The game runs it offline, so it never contacts Hugging Face, where the model comes from; that is why the model has to be downloaded first. For the review the game runs its own small script, `maia/review.py` (built into the game), on Maia-3's Python, which uv installs beside `maia3-uci`. Maia-3 is licensed under the AGPL-3.0.
 
 ## Stockfish
 

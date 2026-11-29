@@ -891,15 +891,12 @@ MainWindow::MainWindow()
     };
     sound_ = newSwitch(tr("Sound"), "sound", true);
     pieceIcons_ = newSwitch(tr("Piece icons in moves"), "pieceIcons", false);
-    pieceIcons_->setToolTip(tr("Show the pieces in the move list and the review's lines as images instead of letters, e.g. a knight for N"));
+    pieceIcons_->setToolTip(tr("Show pieces as images instead of letters"));
     humanTime_ = newSwitch(tr("Human-like thinking time"), "humanTime", false);
-    humanTime_->setToolTip(tr("In a game with a clock, Maia-3 takes about as long for each move as lichess players of its rating, "
-                              "at most a quarter of its time left, instead of the reply delay"));
+    humanTime_->setToolTip(tr("With a clock, Maia-3 takes as long as a player of its rating"));
     drawsResign_ = newSwitch(tr("Draw offers and resigning"), "drawsResign", false);
     keepGames_ = newSwitch(tr("Keep finished games"), "keepGames", false);
-    keepGames_->setToolTip(tr("Keep each game you finish against Maia-3, with a move of yours after any book moves of a drill, "
-                              "and its review once you review it, in %1")
-                               .arg(QDir::toNativeSeparators(historyFolder())));
+    keepGames_->setToolTip(tr("Keep finished games and their reviews for Insights"));
 
     takeBack_ = new QPushButton(tr("Take back"));
     takeBack_->setObjectName("takeBack");
@@ -917,8 +914,7 @@ MainWindow::MainWindow()
     analysisPlayOn_ = new QPushButton(tr("Play on"));
     analysisPlayOn_->setObjectName("analysisPlayOn");
     for (QPushButton *button : {playOn_, analysisPlayOn_})
-        button->setToolTip(tr("Play on from the position on the board against Maia-3, with the side at the bottom; "
-                              "the moves before it stay and cannot be taken back"));
+        button->setToolTip(tr("Play Maia-3 from this position, as the side at the bottom"));
 
     flip_ = new QPushButton(tr("Flip board"));
     flip_->setObjectName("flip");
@@ -962,10 +958,10 @@ MainWindow::MainWindow()
     playButton_->setToolTip(tr("Play Maia-3"));
     puzzlesButton_ = new QPushButton(tr("Puzzles"));
     puzzlesButton_->setObjectName("puzzles");
-    puzzlesButton_->setToolTip(tr("Solve puzzles from lichess's puzzle database"));
+    puzzlesButton_->setToolTip(tr("Solve puzzles"));
     analysisButton_ = new QPushButton(tr("Analysis"));
     analysisButton_->setObjectName("analysis");
-    analysisButton_->setToolTip(tr("Move both sides, or set up a position, with Stockfish's best lines"));
+    analysisButton_->setToolTip(tr("Analyse positions with Stockfish"));
     auto *modes = new QButtonGroup(this);
     auto *modeBar = new QHBoxLayout;
     modeBar->setSpacing(0);
@@ -986,7 +982,7 @@ MainWindow::MainWindow()
 
     retry_ = new QPushButton(tr("Retry"));
     retry_->setObjectName("retry");
-    retry_->setToolTip(tr("Look for a better move in the position before this one"));
+    retry_->setToolTip(tr("Find a better move than this one"));
 
     // the review: White's chances over the game, or in a tab of its own each move's time where the game has clock
     // times, then each side's accuracy and how many moves had each label; the tabs go beside the opening's name
@@ -1005,7 +1001,7 @@ MainWindow::MainWindow()
     graphTabs_->addTab(tr("Chances"));
     graphTabs_->addTab(tr("Move times"));
     graphTabs_->setTabToolTip(0, tr("White's chances over the game, by Stockfish"));
-    graphTabs_->setTabToolTip(1, tr("How long each move took, from the game's clock times"));
+    graphTabs_->setTabToolTip(1, tr("How long each move took"));
     connect(graphTabs_, &QTabBar::currentChanged, graphs_, &QStackedWidget::setCurrentIndex);
     auto *summary = new QGridLayout;
     summary->setContentsMargins(0, 0, 0, 0);
@@ -1129,8 +1125,7 @@ MainWindow::MainWindow()
     time_->setObjectName("time");
     for (const auto &t : timeControls)
         time_->addItem(tr(t.name), t.base > 0 ? QStringLiteral("%1+%2").arg(t.base).arg(t.increment) : QString());
-    time_->setToolTip(tr("Each side's time for the game and the time added after each of its moves. The clocks start once each "
-                         "side has made a move."));
+    time_->setToolTip(tr("Each side's time, plus the seconds added after each move"));
 
     start_ = new QPushButton(tr("Start"));
     start_->setObjectName("start");
@@ -1138,20 +1133,17 @@ MainWindow::MainWindow()
     start_->setToolTip(tr("Start a new game (%1)").arg(newGame_->shortcut().toString(QKeySequence::NativeText)));
     drill_ = new QPushButton(tr("Drill opening"));
     drill_->setObjectName("drill");
-    drill_->setToolTip(tr("Start from the usual position and find your side's moves of the opening and its variations; the opponent "
-                          "plays one of its side's at random, toward positions you got wrong before while it can. A wrong move is "
-                          "taken back. Where the opening's lines end, the game goes on."));
+    drill_->setToolTip(tr("Find your side's moves of the opening; wrong moves are taken back"));
 
     // the puzzles: new or missed ones, the difficulties, themes, lengths, phases and openings to pick new ones by, what
     // the puzzle was once it is over, and buttons for the solution and the next puzzle
     newPuzzles_ = new QRadioButton(tr("New"));
     newPuzzles_->setObjectName("newPuzzles");
-    newPuzzles_->setToolTip(tr("Puzzles you have not played, picked by the lists below"));
+    newPuzzles_->setToolTip(tr("Puzzles you have not played"));
     newPuzzles_->setChecked(true);
     missedPuzzles_ = new QRadioButton;
     missedPuzzles_->setObjectName("missedPuzzles");
-    missedPuzzles_->setToolTip(tr("Puzzles you did not solve, each from the day it is due to come back, the one due longest first; "
-                                  "the lists below do not apply"));
+    missedPuzzles_->setToolTip(tr("Puzzles you missed, once they are due"));
     connect(missedPuzzles_, &QRadioButton::toggled, this, &MainWindow::nextPuzzle);
     puzzleDifficulty_ = new CheckList(QString(), tr("%1 difficulties"));
     puzzleDifficulty_->setObjectName("puzzleDifficulty");
@@ -1170,8 +1162,8 @@ MainWindow::MainWindow()
         std::vector<int> ticked;
         for (int index : puzzleOpeningIndexes_)
             ticked.push_back(index + 1);
-        if (const auto chosen = tickChoices(this, "pickPuzzleOpening", tr("Openings"), tr("Puzzles from games that began with any of the openings ticked."),
-                                            tr("Words of the name, e.g. sicilian najdorf"), choices, detail, ticked)) {
+        if (const auto chosen = tickChoices(this, "pickPuzzleOpening", tr("Openings"), tr("Puzzles from games with the openings ticked."),
+                                            tr("Name, e.g. sicilian najdorf"), choices, detail, ticked)) {
             std::vector<int> indexes;
             for (int choice : *chosen)
                 indexes.push_back(choice - 1);
@@ -1192,10 +1184,10 @@ MainWindow::MainWindow()
     puzzleInfo_->setSizePolicy(infoPolicy);
     hint_ = new QPushButton(tr("Hint"));
     hint_->setObjectName("hint");
-    hint_->setToolTip(tr("Show the piece to move, and pressed again the move; the puzzle counts as not solved"));
+    hint_->setToolTip(tr("Show the piece to move, then the move. The puzzle counts as missed."));
     solution_ = new QPushButton(tr("Solution"));
     solution_->setObjectName("solution");
-    solution_->setToolTip(tr("Show the solution; the puzzle counts as not solved"));
+    solution_->setToolTip(tr("The puzzle counts as missed."));
     nextPuzzle_ = new QPushButton(tr("Next puzzle"));
     nextPuzzle_->setObjectName("nextPuzzle");
     setAccent(start_, true);
@@ -1239,8 +1231,8 @@ MainWindow::MainWindow()
         const auto detail = [this](int i) {
             return i == 0 ? tr("The usual starting position.") : lineText(Board(), openingLines_[i - 1].moves, int(openingLines_[i - 1].moves.size()));
         };
-        if (const std::optional<int> chosen = pickChoice(this, "pickOpening", tr("Opening"), tr("Start begins new games after the opening's moves; Drill opening has you find them."),
-                                                         tr("Words of the name or the ECO code, e.g. sicilian najdorf"), choices, detail, openingIndex_ + 1))
+        if (const std::optional<int> chosen = pickChoice(this, "pickOpening", tr("Opening"), tr("New games start after the opening's moves."),
+                                                         tr("Name or ECO code, e.g. sicilian najdorf"), choices, detail, openingIndex_ + 1))
             setOpening(*chosen - 1);
     };
     openingChoice_ = openingChoice;
@@ -1302,8 +1294,7 @@ MainWindow::MainWindow()
     // the threat's line beside its box, while it is ticked
     showThreat_ = new QCheckBox(tr("Show threat"));
     showThreat_->setObjectName("showThreat");
-    showThreat_->setToolTip(tr("Show what the side that just moved would play if it could move again: Stockfish's line from there, its first "
-                               "move as a red arrow"));
+    showThreat_->setToolTip(tr("What the side that just moved threatens, as a red arrow"));
     showThreat_->setEnabled(stockfishInstalled_);
     analysisThreatLine_ = new QLabel;
     analysisThreatLine_->setObjectName("analysisThreat");
@@ -1315,7 +1306,6 @@ MainWindow::MainWindow()
     connect(showThreat_, &QCheckBox::toggled, this, &MainWindow::refresh);
     editPosition_ = new QPushButton(tr("Edit position"));
     editPosition_->setObjectName("editPosition");
-    editPosition_->setToolTip(tr("Set up a position to analyse: the pieces, the side to move and castling"));
     auto *analysisButtons = new QHBoxLayout;
     analysisButtons->addWidget(editPosition_);
     analysisButtons->addWidget(analysisPlayOn_);
@@ -1363,7 +1353,7 @@ MainWindow::MainWindow()
     for (size_t k = 0; k < castle_.size(); ++k) {
         castle_[k] = new QCheckBox(castleTexts[k]);
         castle_[k]->setObjectName(castleNames[k]);
-        castle_[k]->setToolTip(tr("Castling is only possible while the king and the rook are on their first squares"));
+        castle_[k]->setToolTip(tr("Needs the king and rook on their first squares"));
         castling->addWidget(castle_[k], int(k / 2), int(k % 2));
     }
     editorLayout->addLayout(castling);
@@ -1441,10 +1431,10 @@ MainWindow::MainWindow()
     settingsMenu->addActions({sound_, pieceIcons_});
     QMenu *animationMenu = settingsMenu->addMenu(tr("Animation"));
     animationMenu->addActions(animation_->actions());
-    animationMenu->menuAction()->setToolTip(tr("How fast moved pieces slide to their squares"));
+    animationMenu->menuAction()->setToolTip(tr("How fast pieces slide"));
     QMenu *delayMenu = settingsMenu->addMenu(tr("Reply delay"));
     delayMenu->addActions(delay_->actions());
-    delayMenu->menuAction()->setToolTip(tr("Maia-3's move appears no sooner than this after yours"));
+    delayMenu->menuAction()->setToolTip(tr("The shortest wait for Maia-3's reply"));
     settingsMenu->addSeparator();
     settingsMenu->addActions({humanTime_, drawsResign_});
     settingsMenu->addSeparator();
@@ -1501,7 +1491,7 @@ MainWindow::MainWindow()
                 botMoved(m);
                 return;
             }
-        maiaError_ = tr("Maia-3 sent a move that is not possible here: %1").arg(uci);
+        maiaError_ = tr("Maia-3 sent an illegal move: %1").arg(uci);
         refresh();
     });
     connect(maia_, &Maia::failed, this, [this](const QString &message) {
@@ -1657,7 +1647,6 @@ MainWindow::MainWindow()
     // settings from the last run, each saved again when it changes; values not in a list leave the default
     QSettings saved;
     maiaRating_ = {saved.value("maiaRating", maiaRating_.value).toDouble(), saved.value("maiaDeviation", maiaRating_.deviation).toDouble()};
-    maiaGames_ = saved.value("maiaGames", 0).toInt();
     refreshLevel();
     const std::pair<QComboBox *, const char *> lists[] = {{maiaElo_, "maiaElo"}, {color_, "playAs"}, {time_, "timeControl"}};
     for (auto [list, key] : lists) {
@@ -1702,15 +1691,12 @@ MainWindow::MainWindow()
     });
     // draw offers and resigning need Stockfish; without it the setting stays as it was saved
     if (stockfishInstalled_) {
-        drawsResign_->setToolTip(tr("Maia-3 offers draws, answers yours and resigns as lichess's bots do by default, with Stockfish "
-                                    "judging the position at each of its turns: it resigns after three turns in a row at −10 or "
-                                    "worse, and offers a draw after ten in a row at 0.00 with at most %1 pieces on the board")
-                                     .arg(drawPieces));
+        drawsResign_->setToolTip(tr("Maia-3 resigns lost games and offers draws in level endgames"));
     } else {
         const QSignalBlocker blocker(drawsResign_);
         drawsResign_->setChecked(false);
         drawsResign_->setEnabled(false);
-        drawsResign_->setToolTip(tr("Stockfish is not installed: stockfish was not found on the PATH. The README says how to install it."));
+        drawsResign_->setToolTip(tr("Stockfish is not installed, see the README."));
     }
     connect(drawsResign_, &QAction::toggled, this, [this] {
         clearDrawOffers();
@@ -2226,7 +2212,7 @@ bool MainWindow::puzzleTurn() const
 QString MainWindow::puzzleStatus() const
 {
     if (puzzleMoves_.empty())
-        return tr("No puzzle fits the themes, lengths, phases and openings ticked.");
+        return tr("No puzzle fits the choices.");
     if (!puzzleDone_) {
         if (showingSolution_)
             return tr("The solution…");
@@ -2667,11 +2653,9 @@ void MainWindow::rateGame()
     rated_ = false;
     const double score = userScore();
     maiaRating_ = rated(maiaRating_, ratedElo_, 0, score);
-    ++maiaGames_;
     QSettings saved;
     saved.setValue("maiaRating", maiaRating_.value);
     saved.setValue("maiaDeviation", maiaRating_.deviation);
-    saved.setValue("maiaGames", maiaGames_);
     refreshLevel();
 }
 
@@ -2685,10 +2669,7 @@ int MainWindow::maiaElo() const
 void MainWindow::refreshLevel()
 {
     maiaElo_->setItemText(0, tr("Your level"));
-    maiaElo_->setToolTip(tr("Maia-3 plays like a player of this rating. Your level is your rating against Maia-3 (not shown), from %1 so far: "
-                            "each game begun from New game and played to its end without Take back counts. Maia-3 plays at it, "
-                            "from 600 to 2600.")
-                             .arg(maiaGames_ == 1 ? tr("1 game") : tr("%1 games").arg(maiaGames_)));
+    maiaElo_->setToolTip(tr("Maia-3 plays like a player of this rating. Your level follows your results against it."));
     if (maiaElo_->currentData().toInt() == 0)
         maia_->setElo(maiaElo());
 }
@@ -2915,16 +2896,15 @@ void MainWindow::refresh()
     const bool offered = opponentOffer_ && board_.sideToMove() == user_;
     offerDraw_->setText(offered ? tr("Accept draw") : tr("Offer draw"));
     offerDraw_->setToolTip(offered ? tr("Accept Maia-3's draw offer; your next move declines it")
-                                   : tr("Offer Maia-3 a draw: it accepts where Stockfish finds the position level or worse for it, with "
-                                        "at most %1 pieces on the board")
+                                   : tr("Maia-3 accepts when it is not ahead and at most %1 pieces are left")
                                          .arg(drawPieces));
     offerDraw_->setEnabled(userTurn && !waiting_ && !drilling() && (offered || !userOffered_));
     save_->setEnabled(!replay_ && !puzzles_ && !analysis_);
     review_->setText(reviewing_ ? tr("Close review") : tr("Review game"));
     review_->setEnabled(reviewing_ || (stockfishInstalled_ && over && !puzzles_ && !analysis_));
     review_->setToolTip(reviewing_             ? tr("Leave the review, back to the game")
-                        : stockfishInstalled_ ? tr("Let Stockfish judge each move of this game and each side's accuracy")
-                                              : tr("Stockfish is not installed: stockfish was not found on the PATH. The README says how to install it."));
+                        : stockfishInstalled_ ? tr("Stockfish judges every move")
+                                              : tr("Stockfish is not installed, see the README."));
     back_->setEnabled(!editing_ && (shownPly() > 0 || branchShown_ > 0));
     forward_->setEnabled(!editing_ && (branchShown_ > 0 ? branchShown_ < int(branch_.size()) : viewPly_ >= 0));
     moves_->setEnabled(!editing_);
@@ -3409,7 +3389,7 @@ void MainWindow::editDone()
     else if (pawnOnEdge)
         editError_ = tr("Pawns cannot stand on the first or last rank.");
     else if (!possibleMaterial(editSquares_))
-        editError_ = tr("Too many pieces: each side has at most 8 pawns, and each piece beyond the starting set replaces a pawn.");
+        editError_ = tr("Too many pieces: extra pieces must replace pawns.");
     else if (!board.setFen(fen))
         editError_ = tr("The side not to move cannot be in check.");
     else
@@ -3660,7 +3640,7 @@ void MainWindow::pasteClicked()
 {
     bool ok = false;
     const QString text = QInputDialog::getMultiLineText(this, tr("Paste game"),
-                                                        tr("A game in PGN or a position in FEN, as other chess programs copy them:"),
+                                                        tr("Enter a game in PGN or a position in FEN:"),
                                                         QString(), &ok);
     if (!ok || text.trimmed().isEmpty())
         return;
@@ -3721,7 +3701,7 @@ QString MainWindow::statusText(Result result) const
     }
     const QString color = user_ == White ? tr("White") : tr("Black");
     if (waiting_ && !maiaInstalled_)
-        return tr("Maia-3 is not installed. The README says how to install it.");
+        return tr("Maia-3 is not installed, see the README.");
     if (waiting_)
         return board_.sideToMove() == user_ ? tr("Press Start or move (%1).").arg(color) : tr("Press Start or premove (%1).").arg(color);
     if (board_.sideToMove() != user_) {
@@ -4077,11 +4057,10 @@ MainWindow::Comment MainWindow::moveComment(int ply) const
         maia = tr("Maia-3 at %1: played %2").arg(rating).arg(percent(played));
         if (bestShown(label, best, played))
             maia += tr(", best %1").arg(percent(best.moves.front()));
-        toolTip = tr("How often players of this rating play the move played and Stockfish's best move, by Maia-3, a model of human play.");
+        toolTip = tr("How often players of this rating play these moves.");
         if (const std::optional<double> win = practicalWin(i)) {
             practical = tr("In practice at %1: %2").arg(rating).arg(scoreText(scoreOfWinPercent(*win), sideAt(i)));
-            toolTip += ' ' + tr("In practice: what players of this rating get from the position before the move on average, Stockfish's "
-                                        "evaluation after each move they might play, weighted by how often they play it.");
+            toolTip += ' ' + tr("In practice: what players of this rating get from the position on average.");
         }
         if (gameRatings_[sideAt(i)] <= 0 && !ratings_[sideAt(i)])
             toolTip += ' ' + tr("The player's rating is not known, so 1500 is assumed.");
@@ -4222,7 +4201,7 @@ int MainWindow::chanceRating(Color side) const
 void MainWindow::showRating()
 {
     const auto sideText = [this](Color side) { return ratings_[side] ? QString::number(*ratings_[side]) : tr("too few moves"); };
-    QString tip = tr("The rating at which Maia-3, a model of human play, finds a side's moves most likely, on lichess's rating scale.");
+    QString tip = tr("The lichess rating whose players play most like this side.");
     const bool tooFew = std::max(sideMoves_[White], sideMoves_[Black]) < ratingMinMoves;
     if (tooFew) {
         rating_->setText(tr("Estimated rating: too few moves"));
@@ -4237,7 +4216,7 @@ void MainWindow::showRating()
         for (Color side : {White, Black})
             if (ratings_[side])
                 moves = std::min(moves, sideMoves_[side]);
-        tip += ' ' + tr("From one game of this length it is typically off by about %1.").arg(ratingError(moves));
+        tip += ' ' + tr("Typically off by about %1.").arg(ratingError(moves));
     }
     if (tooFew || maiaReviewError_.isEmpty())
         tip += ' ' + tr("It needs at least %1 moves by a side.").arg(ratingMinMoves);
@@ -4307,8 +4286,7 @@ void MainWindow::refreshReview(const Board &shown)
     }
     timeGraph_->setBars(bars);
     timeGraph_->setCurrent(ply);
-    timeGraph_->setToolTip(longest >= 0 ? tr("How long each move took, White's up and Black's down, in the colours of their labels. The "
-                                             "longest was %1, %2.")
+    timeGraph_->setToolTip(longest >= 0 ? tr("White's moves up, Black's down. Longest: %1, %2.")
                                               .arg(moveName(longest), durationText(*bars[size_t(longest)].seconds))
                                         : QString());
     if (longest < 0)

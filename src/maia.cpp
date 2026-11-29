@@ -32,7 +32,7 @@ Maia::Maia(QObject *parent)
         QString reason = lines.isEmpty() ? QString() : lines.last().trimmed();
         reason.remove(QRegularExpression("^[\\w.]*(Error|Exception): "));
         if (reason.contains("Could not download"))
-            stopped(tr("Maia-3 could not load its model. Download it once with: maia3-cache --model maia3-79m"));
+            stopped(tr("Maia-3's model is missing. Download it with: maia3-cache --model maia3-79m"));
         else if (!reason.isEmpty())
             stopped(tr("Maia-3 stopped: %1").arg(reason));
         else
