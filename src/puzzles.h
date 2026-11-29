@@ -43,9 +43,6 @@ struct Rating {
 // rating keeps following the results.
 constexpr double minDeviation = 60;
 Rating rated(Rating solver, int opponentRating, int opponentDeviation, double score);
-// Lichess's limit: a rating this uncertain or more is provisional, shown with a "?".
-constexpr double provisionalDeviation = 110;
-inline bool provisional(Rating rating) { return rating.deviation >= provisionalDeviation; }
 
 // When a missed puzzle or drill position comes back: the day after a miss, then after each right answer on or after
 // the day it is due, the next of reviewGaps in days, and no more after the last. Days are Julian day numbers.

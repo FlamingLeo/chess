@@ -777,18 +777,6 @@ QStringList savedList(const QVariant &value)
     return value.typeId() == QMetaType::QStringList ? value.toStringList() : QStringList{value.toString()};
 }
 
-// a rating as shown, with a "?" while it is provisional
-QString ratingText(Rating rating)
-{
-    return QString::number(std::lround(rating.value)) + (provisional(rating) ? QStringLiteral("?") : QString());
-}
-
-// a rating change with its sign, as in "+12" or "−8"
-QString signedChange(int change)
-{
-    return change > 0 ? QStringLiteral("+%1").arg(change) : change < 0 ? QStringLiteral("\u2212%1").arg(-change) : QStringLiteral("0");
-}
-
 // a list box that opens a dialog of its own in place of its list, its text cut short with "…" where too long
 class ChoiceBox : public QComboBox {
 public:
@@ -1127,10 +1115,8 @@ MainWindow::MainWindow()
                           "plays one of its side's at random, toward positions you got wrong before while it can. A wrong move is "
                           "taken back. Where the opening's lines end, the game goes on."));
 
-    // the puzzles: the rating, new or missed ones, the difficulties, themes, lengths, phases and openings to pick new
-    // ones by, what the puzzle was once it is over, and buttons for the solution and the next puzzle
-    puzzleRatingLabel_ = new QLabel;
-    puzzleRatingLabel_->setObjectName("puzzleRating");
+    // the puzzles: new or missed ones, the difficulties, themes, lengths, phases and openings to pick new ones by, what
+    // the puzzle was once it is over, and buttons for the solution and the next puzzle
     newPuzzles_ = new QRadioButton(tr("New"));
     newPuzzles_->setObjectName("newPuzzles");
     newPuzzles_->setToolTip(tr("Puzzles you have not played, picked by the lists below"));
@@ -1259,7 +1245,6 @@ MainWindow::MainWindow()
     puzzleBox_ = puzzleBox;
     puzzleBox_->setObjectName("puzzleBox");
     auto *puzzleForm = new QFormLayout(puzzleBox);
-    puzzleForm->addRow(tr("Your rating:"), puzzleRatingLabel_);
     auto *puzzleKinds = new QHBoxLayout;
     puzzleKinds->addWidget(newPuzzles_);
     puzzleKinds->addWidget(missedPuzzles_);
@@ -1654,7 +1639,6 @@ MainWindow::MainWindow()
     puzzleRating_ = {saved.value("puzzleRating", puzzleRating_.value).toDouble(), saved.value("puzzleDeviation", puzzleRating_.deviation).toDouble()};
     for (const QString &id : saved.value("puzzlesPlayed").toStringList())
         puzzlesPlayed_.insert(id.toStdString());
-    puzzlesSolved_ = saved.value("puzzlesSolved", 0).toInt();
     for (const QString &entry : saved.value("puzzleReviews").toStringList()) {
         const QStringList fields = entry.split('\t');
         puzzleReviews_[fields[0].toStdString()] = savedReview(fields, 1);
@@ -1729,7 +1713,6 @@ void MainWindow::newGame(Color user, const std::string &fen, const std::vector<M
     stopClock();
     rated_ = false;
     askedElo_ = ratedElo_ = -1;
-    maiaRatingChange_.reset();
     clocks_.clear();
     // the clocks of the chosen time control, full until each side has made a move after the opening
     const auto &control = timeControls[time_->currentIndex()];
@@ -2041,7 +2024,6 @@ void MainWindow::showPuzzle(int index)
     noneMissed_ = false;
     puzzleHint_ = 0;
     puzzleDone_ = puzzleMoves_.empty();
-    ratingChange_.reset();
     wrongMove_ = {};
     clocks_.clear();
     stopClock();
@@ -2058,7 +2040,6 @@ void MainWindow::showPuzzle(int index)
     openingPlies_ = 0;
     drillTree_.reset();
     rated_ = false;
-    maiaRatingChange_.reset();
     sans_.clear();
     board_ = Board();
     if (!puzzleMoves_.empty())
@@ -2177,17 +2158,13 @@ void MainWindow::puzzleResult(bool solved)
         saved.setValue("puzzleReviews", reviews);
     if (!puzzlesPlayed_.insert(puzzle.id).second)
         return;
-    const long before = std::lround(puzzleRating_.value);
     puzzleRating_ = rated(puzzleRating_, puzzle.rating, puzzle.deviation, solved);
-    ratingChange_ = int(std::lround(puzzleRating_.value) - before);
-    puzzlesSolved_ += solved;
     QStringList ids;
     for (const std::string &id : puzzlesPlayed_)
         ids << QString::fromStdString(id);
     saved.setValue("puzzleRating", puzzleRating_.value);
     saved.setValue("puzzleDeviation", puzzleRating_.deviation);
     saved.setValue("puzzlesPlayed", ids);
-    saved.setValue("puzzlesSolved", puzzlesSolved_);
 }
 
 void MainWindow::stopPuzzles()
@@ -2226,16 +2203,12 @@ QString MainWindow::puzzleStatus() const
                          : puzzleHinted_  ? tr("Solved, with a hint.")
                          : puzzleFailed_  ? tr("Solved, after a wrong move.")
                                           : tr("Solved!");
-    // then the rating, and when the puzzle comes back if it was missed now or before
-    QString after = ratingChange_ ? tr("Your rating: %1 (%2).").arg(ratingText(puzzleRating_), signedChange(*ratingChange_))
-                                  : tr("You have played it before, so your rating stays.");
+    // then when the puzzle comes back if it was missed now or before
     if (const auto review = puzzleReviews_.find(puzzleSet()[size_t(puzzleIndex_)].id); review != puzzleReviews_.end()) {
         const long long days = review->second.due - today();
-        after += ' ' + (days <= 1 ? tr("It comes back tomorrow.") : tr("It comes back in %1 days.").arg(days));
-    } else if (puzzleReview_) {
-        after += ' ' + tr("It will not come back.");
+        return text + ' ' + (days <= 1 ? tr("It comes back tomorrow.") : tr("It comes back in %1 days.").arg(days));
     }
-    return text + ' ' + after;
+    return puzzleReview_ ? text + ' ' + tr("It will not come back.") : text;
 }
 
 // the puzzle box, and on the board the hint and the last try: a wrong move crossed out, a right one with a star
@@ -2245,14 +2218,6 @@ void MainWindow::refreshPuzzle()
     puzzlesButton_->setToolTip(puzzles_ ? tr("Leave the puzzles for a new game") : tr("Solve puzzles from lichess's puzzle database, near your puzzle rating"));
     if (!puzzles_)
         return;
-    puzzleRatingLabel_->setText(ratingText(puzzleRating_));
-    puzzleRatingLabel_->setToolTip(tr("Your rating against the puzzles' ratings, which are lichess's: it goes up when you solve a puzzle and down "
-                                      "when you do not, the first time you play it. You have solved %1 of the %2 puzzles you have played.")
-                                       .arg(puzzlesSolved_)
-                                       .arg(puzzlesPlayed_.size()) +
-                                   (provisional(puzzleRating_) ? ' ' + tr("The question mark means it is still provisional: it moves a lot with each "
-                                                                          "puzzle until about 10 have been played.")
-                                                               : QString()));
     hint_->setEnabled(puzzleTurn() && puzzleHint_ < 2);
     solution_->setEnabled(!puzzleDone_ && !showingSolution_);
     // Missed with how many are due, and the lists for new puzzles only
@@ -2264,8 +2229,7 @@ void MainWindow::refreshPuzzle()
         list->setEnabled(!missed);
     nextPuzzle_->setToolTip(missed ? tr("The next missed puzzle that is due") : tr("A puzzle you have not played, picked by the lists"));
     // what the puzzle was once it is over, as its themes could give it away before
-    QString info = puzzleReview_ ? tr("You missed this puzzle before, so it does not change your rating. Its rating and themes show when it is over.")
-                                 : tr("Its rating and themes show when it is over.");
+    QString info = tr("Its rating and themes show when it is over.");
     if (puzzleIndex_ < 0) {
         info.clear();
     } else if (puzzleDone_) {
@@ -2589,7 +2553,6 @@ void MainWindow::takeBack()
         return;
     }
     rated_ = false;
-    maiaRatingChange_.reset();
     // back to the user's last move, taking back the bot's reply too
     do {
         board_.unmakeMove();
@@ -2708,9 +2671,7 @@ void MainWindow::rateGame()
         return;
     rated_ = false;
     const double score = userScore();
-    const long before = std::lround(maiaRating_.value);
     maiaRating_ = rated(maiaRating_, ratedElo_, 0, score);
-    maiaRatingChange_ = int(std::lround(maiaRating_.value) - before);
     ++maiaGames_;
     QSettings saved;
     saved.setValue("maiaRating", maiaRating_.value);
@@ -2728,10 +2689,10 @@ int MainWindow::maiaElo() const
 // the user's level as a choice of rating, and Maia-3's rating if it plays at it
 void MainWindow::refreshLevel()
 {
-    maiaElo_->setItemText(0, tr("Your level (%1)").arg(ratingText(maiaRating_)));
-    maiaElo_->setToolTip(tr("Maia-3 plays like a player of this rating. Your level is your rating against Maia-3, from %1 so far: "
-                            "each game started with Start or Drill opening and played to its end without Take back counts. "
-                            "Maia-3 plays at it, from 600 to 2600; the question mark means it is still provisional.")
+    maiaElo_->setItemText(0, tr("Your level"));
+    maiaElo_->setToolTip(tr("Maia-3 plays like a player of this rating. Your level is your rating against Maia-3 (not shown), from %1 so far: "
+                            "each game begun from New game and played to its end without Take back counts. Maia-3 plays at it, "
+                            "from 600 to 2600.")
                              .arg(maiaGames_ == 1 ? tr("1 game") : tr("%1 games").arg(maiaGames_)));
     if (maiaElo_->currentData().toInt() == 0)
         maia_->setElo(maiaElo());
@@ -2933,8 +2894,6 @@ void MainWindow::refresh()
     }
     if (!historyError_.isEmpty())
         text += '\n' + historyError_;
-    if (maiaRatingChange_ && !reviewing_ && !analysis_)
-        text += '\n' + tr("Your level: %1 (%2).").arg(ratingText(maiaRating_), signedChange(*maiaRatingChange_));
     if (!reviewing_ && !analysis_ && viewPly_ == 0)
         text += '\n' + tr("Showing the start position.");
     else if (!reviewing_ && !analysis_ && viewPly_ > 0)
@@ -3167,7 +3126,6 @@ void MainWindow::startAnalysis()
     baseMs_ = incrementMs_ = 0;
     increment_ = 0;
     askedElo_ = -1;
-    maiaRatingChange_.reset();
     openingPlies_ = 0;
     drillTree_.reset();
     premoveDelay_->stop();
@@ -3579,7 +3537,6 @@ QString MainWindow::openText(const std::string &marked, const QString &source, c
     openingPlies_ = 0;
     drillTree_.reset();
     rated_ = false;
-    maiaRatingChange_.reset();
     firstSide_ = board_.sideToMove();
     firstMoveNumber_ = board_.fullmoveNumber();
     view_->clearMarks();

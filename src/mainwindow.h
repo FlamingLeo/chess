@@ -466,18 +466,16 @@ private:
     // the user's rating against Maia-3 and the games it comes from. A game counts if it was started with Start or Drill
     // opening, no move was taken back, each side made a move after the opening, and Maia-3 played every move of the
     // opponent's after it at one rating. The rating of the opponent's move asked for, -1 for a book move and 0 for the
-    // bot's; the rating of the opponent's moves played, -1 before the first and 0 if not one; what the game did to
-    // the rating, once it counted.
+    // bot's; the rating of the opponent's moves played, -1 before the first and 0 if not one. The rating is not shown.
     chess::Rating maiaRating_;
     int maiaGames_ = 0;
     bool rated_ = false;
     int askedElo_ = -1;
     int ratedElo_ = -1;
-    std::optional<int> maiaRatingChange_;
 
     // the puzzles: whether they are shown, the puzzle by its index in puzzleSet() and its moves from its position
-    // (the opponent's first), how it is going; the rating, the puzzles played and how many were solved, the puzzles
-    // missed and when each comes back
+    // (the opponent's first), how it is going; the rating (not shown), the puzzles played, the puzzles missed and when
+    // each comes back
     bool puzzles_ = false;
     int puzzleIndex_ = -1;
     std::vector<chess::Move> puzzleMoves_;
@@ -489,13 +487,11 @@ private:
     bool lastMoveWrong_ = false;  // the user's last try
     bool puzzleReview_ = false;   // the puzzle was missed before and is due to come back
     bool noneMissed_ = false;     // shown in New, as no other missed puzzle was due in Missed
-    std::optional<int> ratingChange_; // what this puzzle did to the rating, if it counted
     chess::Move wrongMove_{};     // in a puzzle or a drill, shown until it is taken back
     QTimer *puzzleTimer_;         // until the opponent's next move, or the solution's
     QTimer *wrongTimer_;          // until the wrong move is taken back
     chess::Rating puzzleRating_;
     std::unordered_set<std::string> puzzlesPlayed_; // by id
-    int puzzlesSolved_ = 0;
     std::map<std::string, chess::Review> puzzleReviews_; // by id
     // the openings the puzzles come from: the tag's index in puzzleSet().openings(), its name and how many puzzles
     // come from it, by name; the names of all tags by index
@@ -513,7 +509,6 @@ private:
     QString keptPath_;     // the file of the game on the board if it is kept, "" if not
     QString historyError_; // why it could not be kept
     QWidget *puzzleBox_;
-    QLabel *puzzleRatingLabel_;
     QRadioButton *newPuzzles_;
     QRadioButton *missedPuzzles_;
     CheckList *puzzleDifficulty_;
