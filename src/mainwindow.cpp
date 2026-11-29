@@ -1720,7 +1720,11 @@ MainWindow::MainWindow()
             review_->setText(second ? tr("Close review") : tr("Review game"));
             retry_->setText(second ? tr("Try again") : tr("Retry"));
             offerDraw_->setText(second ? tr("Accept draw") : tr("Offer draw"));
-            panel->layout()->invalidate();
+            // each box measured afresh, not from its layout's cache
+            for (QLayout *layout : panel->findChildren<QLayout *>()) {
+                layout->invalidate();
+                layout->parentWidget()->updateGeometry();
+            }
             width = std::max(width, panel->sizeHint().width());
         }
     panel->setFixedWidth(std::clamp(width, panel->minimumWidth(), panel->maximumWidth()));
