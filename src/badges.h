@@ -18,3 +18,5 @@ QString labelName(chess::Label label);
 void drawBadge(QPainter &painter, const QRectF &circle, chess::Label label);
 // the badge as an image of `size` pixels square, for a screen with that device pixel ratio
 QPixmap badgePixmap(chess::Label label, int size, qreal ratio);
+// the same for the mark of an explanation: an "i" in a circle of the palette's highlight colour
+QPixmap infoPixmap(int size, qreal ratio, const QPalette &palette);

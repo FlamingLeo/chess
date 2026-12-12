@@ -28,6 +28,7 @@
 #include <QMouseEvent>
 #include <QMessageBox>
 #include <QPainter>
+#include <QStyle>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QRandomGenerator>
@@ -72,11 +73,29 @@ using namespace chess;
 
 namespace {
 
-// the width of the line around the review's comment, the gap between its badge and title, and the width of the
-// line around its best line
+// the width of the line around the review's comment, and the gap between its badge and title and its captions and
+// values; its sections' line, the room inside it, and the gaps between the sections and between their rows
 constexpr int commentBorder = 2;
 constexpr int commentGap = 6;
-constexpr int bestBorder = 1;
+constexpr int sectionBorder = 1;
+constexpr int sectionPad = 3;
+constexpr int sectionGap = 4;
+constexpr int rowGap = 2;
+
+// a label of one line that ends in "…" where its text does not fit
+class ElidedLabel : public QLabel {
+public:
+    QSize minimumSizeHint() const override { return {0, QLabel::minimumSizeHint().height()}; }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        const QRect room = contentsRect();
+        style()->drawItemText(&painter, room, int(alignment()), palette(), isEnabled(), fontMetrics().elidedText(text(), Qt::ElideRight, room.width()),
+                              foregroundRole());
+    }
+};
 
 // Stockfish's ids for the practical chances' lines start here, for the threats' after them and for the branch's
 // after those; the review's positions start at 0
@@ -1057,6 +1076,8 @@ MainWindow::MainWindow()
     // what the review says about the shown move, in a box of one height coloured by the move's label: the badge
     // and the verdict, then the evaluation and why, the best line and the best reply in a box of their own, and the
     // other lines
+    // the comment: its badge and title, then a section of rows, why, and a section of the best line and reply, or
+    // at the start the phases in the place of the last two
     commentBox_ = new QFrame;
     commentBox_->setObjectName("commentBox");
     commentBadge_ = new QLabel;
@@ -1067,53 +1088,142 @@ MainWindow::MainWindow()
     QFont bold = commentTitle_->font();
     bold.setBold(true);
     commentTitle_->setFont(bold);
-    comment_ = new QLabel;
-    comment_->setObjectName("comment");
-    commentNotes_ = new QLabel;
-    commentNotes_->setObjectName("commentNotes");
-    for (QLabel *text : {commentTitle_, comment_, commentNotes_}) {
-        text->setTextFormat(Qt::PlainText);
-        text->setWordWrap(true);
-        text->setAlignment(Qt::AlignLeft | Qt::AlignTop);
-        QSizePolicy policy = text->sizePolicy();
-        policy.setHorizontalPolicy(QSizePolicy::Ignored);
-        text->setSizePolicy(policy);
-    }
+    commentTitle_->setTextFormat(Qt::PlainText);
+    commentTitle_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     auto *commentHead = new QHBoxLayout;
     commentHead->setSpacing(commentGap);
-    commentHead->addWidget(commentBadge_, 0, Qt::AlignTop);
+    commentHead->addWidget(commentBadge_);
     commentHead->addWidget(commentTitle_, 1);
-    auto *commentLayout = new QVBoxLayout(commentBox_);
-    commentLayout->setContentsMargins(8, 6, 8, 6);
-    commentLayout->setSpacing(2);
-    bestBox_ = new QFrame;
-    bestBox_->setObjectName("bestBox");
+    const auto section = [](const char *name) {
+        auto *frame = new QFrame;
+        frame->setObjectName(name);
+        return frame;
+    };
+    const auto text = [](const char *name, const QFont &font) {
+        auto *label = new QLabel;
+        label->setObjectName(name);
+        label->setFont(font);
+        label->setTextFormat(Qt::PlainText);
+        return label;
+    };
+    // a row: its bold caption in a column as wide as the widest, then its value
+    const QFontMetrics boldMetrics(bold);
+    int captionWidth = 0;
+    QLabel measure;
+    measure.setFont(bold);
+    for (const QString &caption : {tr("Evaluation"), tr("Maia-3 at %1").arg(8888), tr("In practice"), tr("Time"), tr("Best"), tr("Best reply")}) {
+        measure.setText(caption);
+        captionWidth = std::max(captionWidth, measure.sizeHint().width());
+    }
+    const int rowHeight = std::max(fontMetrics().height() + 2, fontMetrics().lineSpacing());
+    const auto addRow = [&](QBoxLayout *layout, const char *name, QLabel *&caption, QWidget *value) {
+        auto *row = new QWidget;
+        row->setObjectName(QString(name) + "Row");
+        row->setFixedHeight(rowHeight);
+        auto *rowLayout = new QHBoxLayout(row);
+        rowLayout->setContentsMargins(0, 0, 0, 0);
+        rowLayout->setSpacing(commentGap);
+        caption = text(qPrintable(QString(name) + "Label"), bold);
+        caption->setFixedWidth(captionWidth);
+        rowLayout->addWidget(caption);
+        rowLayout->addWidget(value, 1, Qt::AlignVCenter);
+        layout->addWidget(row);
+        return row;
+    };
+    const auto sectionLayout = [](QFrame *frame) {
+        auto *layout = new QVBoxLayout(frame);
+        layout->setContentsMargins(6, sectionPad, 6, sectionPad);
+        layout->setSpacing(rowGap);
+        return layout;
+    };
+
+    factsBox_ = section("factsBox");
+    auto *facts = sectionLayout(factsBox_);
+    auto *evaluation = new QWidget;
+    auto *evaluationLayout = new QHBoxLayout(evaluation);
+    evaluationLayout->setContentsMargins(0, 0, 0, 0);
+    evaluationLayout->setSpacing(3);
+    evaluationBefore_ = text("evaluationBefore", font());
+    evaluationArrow_ = text("evaluationArrow", font());
+    evaluationArrow_->setText(QStringLiteral("\u2192"));
+    evaluationAfter_ = text("evaluationAfter", font());
+    evaluationLayout->addWidget(evaluationBefore_);
+    evaluationLayout->addWidget(evaluationArrow_);
+    evaluationLayout->addWidget(evaluationAfter_);
+    evaluationLayout->addStretch(1);
+    addRow(facts, "evaluation", evaluationLabel_, evaluation);
+    maiaText_ = new ElidedLabel;
+    maiaText_->setObjectName("maia");
+    maiaRow_ = addRow(facts, "maia", maiaLabel_, maiaText_);
+    auto *practical = new QWidget;
+    auto *practicalLayout = new QHBoxLayout(practical);
+    practicalLayout->setContentsMargins(0, 0, 0, 0);
+    practical_ = text("practical", font());
+    practicalLayout->addWidget(practical_);
+    practicalLayout->addStretch(1);
+    practicalRow_ = addRow(facts, "practical", practicalLabel_, practical);
+    timeText_ = new ElidedLabel;
+    timeText_->setObjectName("time");
+    timeRow_ = addRow(facts, "time", timeLabel_, timeText_);
+    for (QLabel *value : {maiaText_, timeText_})
+        value->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+
+    // why, after a mark, on two lines
+    whyBox_ = section("whyBox");
+    auto *whyLayout = new QHBoxLayout(whyBox_);
+    whyLayout->setContentsMargins(6, sectionPad, 6, sectionPad);
+    whyLayout->setSpacing(commentGap);
+    whyIcon_ = new QLabel;
+    whyIcon_->setObjectName("whyIcon");
+    whyIcon_->setFixedSize(fontMetrics().height(), fontMetrics().height());
+    why_ = text("why", font());
+    why_->setWordWrap(true);
+    why_->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    why_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    whyLayout->addWidget(whyIcon_, 0, Qt::AlignTop);
+    whyLayout->addWidget(why_, 1);
+
+    bestBox_ = section("bestBox");
+    auto *lines = sectionLayout(bestBox_);
     bestLine_ = new MoveLine;
     bestLine_->setObjectName("bestLine");
-    bestLine_->setClickable(true);
     replyLine_ = new MoveLine;
     replyLine_->setObjectName("replyLine");
-    replyLine_->setClickable(true);
-    auto *bestLayout = new QVBoxLayout(bestBox_);
-    bestLayout->setContentsMargins(6, 3, 6, 3);
-    bestLayout->setSpacing(0);
-    bestLayout->addWidget(bestLine_);
-    bestLayout->addWidget(replyLine_);
+    addRow(lines, "best", bestLabel_, bestLine_);
+    addRow(lines, "reply", replyLabel_, replyLine_);
+
+    // the phases: a row of headings, then a row a phase
+    phasesBox_ = section("phasesBox");
+    auto *phases = new QGridLayout(phasesBox_);
+    phases->setContentsMargins(6, sectionPad, 6, sectionPad);
+    phases->setVerticalSpacing(rowGap);
+    phases->setHorizontalSpacing(2 * commentGap);
+    for (int r = 0; r < 4; ++r)
+        for (int c = 0; c < 4; ++c) {
+            phaseCells_[r][c] = text("", r > 0 && c == 0 ? bold : font());
+            phases->addWidget(phaseCells_[r][c], r, c, c >= 2 ? Qt::AlignRight : Qt::AlignLeft);
+        }
+    phaseCells_[0][1]->setText(tr("From"));
+    phaseCells_[0][2]->setText(tr("White"));
+    phaseCells_[0][3]->setText(tr("Black"));
+    phases->setColumnStretch(1, 1);
+
+    auto *commentLayout = new QVBoxLayout(commentBox_);
+    commentLayout->setContentsMargins(6, 4, 6, 6);
+    commentLayout->setSpacing(sectionGap);
     commentLayout->addLayout(commentHead);
-    commentLayout->addWidget(comment_);
-    commentLayout->addWidget(bestBox_);
-    commentLayout->addWidget(commentNotes_);
+    for (QFrame *part : {factsBox_, whyBox_, bestBox_, phasesBox_})
+        commentLayout->addWidget(part);
     commentLayout->addStretch(1);
-    // room inside the border for the title, the evaluation and a line of why, three rows of the best line and reply in
-    // their box, and the time (with Maia-3's two lines before it), as their text takes them: the arrow and the minus
-    // can come from a taller font
-    const auto textHeight = [](const QFont &font, const QString &text) {
-        return QFontMetrics(font).boundingRect(QRect(0, 0, 100000, 100000), 0, text).height();
-    };
-    commentBox_->setFixedHeight(2 * commentBorder + 12 + std::max(badgeSize_, textHeight(bold, QStringLiteral("Ag\u2026!"))) + 2 +
-                                textHeight(comment_->font(), QStringLiteral("Evaluation: \u22120.0 \u2192 +0.0\nAg")) + 2 + 2 * bestBorder + 6 +
-                                3 * bestLine_->rowHeight() + 2 +
-                                textHeight(comment_->font(), maiaReviewInstalled_ ? QStringLiteral("Ag\nAg\nAg") : QStringLiteral("Ag")));
+    // the sections' heights, with as many rows as the review or game shows: two lines of why
+    const int sectionFrame = 2 * (sectionPad + sectionBorder);
+    whyBox_->setFixedHeight(2 * fontMetrics().lineSpacing() + sectionFrame);
+    bestBox_->setFixedHeight(2 * rowHeight + rowGap + sectionFrame);
+    phasesBox_->setFixedHeight(4 * fontMetrics().lineSpacing() + 3 * rowGap + sectionFrame);
+    commentRowHeight_ = rowHeight;
+    commentHeadHeight_ = std::max(badgeSize_, boldMetrics.height());
+    phasesBox_->hide();
+    sizeComment(4);
 
     reviewBox_ = new QWidget;
     reviewBox_->setObjectName("reviewBox");
@@ -1572,6 +1682,8 @@ MainWindow::MainWindow()
     connect(moves_->horizontalHeader(), &QHeaderView::sectionResized, this, &MainWindow::fitBranchRow, Qt::QueuedConnection);
     connect(bestLine_, &MoveLine::moveClicked, this, [this](int index) { lineClicked(false, index); });
     connect(replyLine_, &MoveLine::moveClicked, this, [this](int index) { lineClicked(true, index); });
+    connect(bestLine_, &MoveLine::moveHovered, this, [this](int index) { lineHovered(false, index); });
+    connect(replyLine_, &MoveLine::moveHovered, this, [this](int index) { lineHovered(true, index); });
     connect(save_, &QAction::triggered, this, &MainWindow::saveClicked);
     connect(open_, &QAction::triggered, this, &MainWindow::openClicked);
     connect(paste_, &QAction::triggered, this, &MainWindow::pasteClicked);
@@ -2880,11 +2992,12 @@ void MainWindow::refresh()
     const bool waits = waiting_ && !gameOver();
     start_->setText(waits ? tr("Start") : tr("New game"));
     start_->setToolTip((waits ? tr("Start the game (%1)") : tr("Start a new game (%1)")).arg(newGame_->shortcut().toString(QKeySequence::NativeText)));
+    const std::optional<Board> preview = previewBoard();
     if (editing_)
         view_->setPieces(editSquares_);
     else
-        view_->setPosition(shown);
-    view_->setLighter(branchShown_ > 0);
+        view_->setPosition(preview ? *preview : shown);
+    view_->setLighter(branchShown_ > 0 || preview);
     showClocks();
     const Result result = board_.result();
     const bool over = gameOver();
@@ -2985,7 +3098,7 @@ void MainWindow::refresh()
             moves_->setRowHeight(row, moves_->verticalHeader()->defaultSectionSize());
     // the cell before Black's first move
     if (offset && gameRows)
-        moves_->setItem(moveCell(-1).first, 0, new QTableWidgetItem(QStringLiteral("…")));
+        moves_->setItem(moveCell(-1).first, 0, new QTableWidgetItem(QStringLiteral("\u2026")));
     for (int i = 0; i < int(sans_.size()); ++i) {
         auto *item = new QTableWidgetItem(sans_[i]);
         if ((reviewing_ || (helping() && liveFeedback_->isChecked())) && i < int(labels_.size()) && labels_[i]) {
@@ -3048,6 +3161,11 @@ void MainWindow::refresh()
             const Move book = drillTree_->moves(board_).front();
             view_->setHint(book.from, drillTries_ >= 2 ? book.to : book.from);
         }
+    }
+    if (preview) {
+        view_->setHint(-1, -1);
+        view_->setThreat(-1, -1);
+        view_->setBadge(-1);
     }
 }
 
@@ -4175,82 +4293,70 @@ QString reasonText(const Reason &reason, Color mover)
     return {};
 }
 
-// The game's phases once the review has the game's accuracy: the moves where the middlegame and the endgame start,
-// unless the game starts in them, then each side's accuracy in each phase with moves, "-" for a side without
-QStringList MainWindow::phaseLines() const
+// The game's phases once the review has the game's accuracy: each phase with moves, the move it starts with, and
+// each side's accuracy in it, "-" for a side without moves there
+std::vector<std::array<QString, 4>> MainWindow::phaseRows() const
 {
     if (!accuracy_)
         return {};
     const auto ranges = phaseMoves(phases_, int(evals_.size()) - 1);
-    const auto starts = [&](int k) { return ranges[k].first > 0 && ranges[k].first < ranges[k].second ? moveName(ranges[k].first) : QString(); };
-    const QString middle = starts(1), end = starts(2);
-    QStringList lines;
-    if (!middle.isEmpty() && !end.isEmpty())
-        lines << tr("Middlegame from %1, endgame from %2.").arg(middle, end);
-    else if (!middle.isEmpty())
-        lines << tr("Middlegame from %1.").arg(middle);
-    else if (!end.isEmpty())
-        lines << tr("Endgame from %1.").arg(end);
     const auto value = [](std::optional<double> accuracy) { return accuracy ? QString::number(*accuracy, 'f', 1) : QStringLiteral("-"); };
+    std::vector<std::array<QString, 4>> rows;
     for (size_t k = 0; k < ranges.size(); ++k)
         if (ranges[k].first < ranges[k].second)
-            lines << tr("%1: White %2, Black %3").arg(translated(phaseNames[k]), value(phaseAccuracy_[k][White]), value(phaseAccuracy_[k][Black]));
-    return lines;
+            rows.push_back({translated(phaseNames[k]), moveName(ranges[k].first), value(phaseAccuracy_[k][White]), value(phaseAccuracy_[k][Black])});
+    return rows;
 }
 
-// What the review says about the move to the position after `ply` moves: as many moves of the best line as the
-// comment's box has room for
+// What the review says about the move to the position after `ply` moves, or at the start about the position
 MainWindow::Comment MainWindow::moveComment(int ply) const
 {
     if (ply == 0) {
-        Comment comment{std::nullopt, tr("The start position"),
-                        {whiteWin(0) ? tr("Evaluation: %1").arg(scoreText(evals_[0]->front().score, sideAt(0))) : tr("Stockfish has not got to this position yet.")}};
-        comment.lines << phaseLines();
+        Comment comment{.title = tr("The start position"), .phases = phaseRows()};
+        if (whiteWin(0))
+            comment.evaluation = {scoreChip(evals_[0]->front().score, sideAt(0))};
+        else
+            comment.why = tr("Stockfish has not got to this position yet.");
         return comment;
     }
     const int i = ply - 1;
     if (i >= int(labels_.size()) || !labels_[i])
-        return {std::nullopt, moveName(i), {tr("Stockfish has not got to this move yet.")}};
+        return {.title = moveName(i), .move = true, .why = tr("Stockfish has not got to this move yet.")};
     const Label label = *labels_[i];
     const Move played = positionAt(ply).lastMove();
     const EngineLine &best = evals_[i]->front();
+    const Evaluation *threat = i < int(threatEvals_.size()) && threatEvals_[i] ? &*threatEvals_[i] : nullptr;
+    Comment comment = judgedComment(moveName(i), positionAt(i), played, label, *evals_[i], *evals_[ply], threat);
     // the clock after the move, and the time it took from the mover's clock after their move before
-    QString time;
     if (i < int(clocks_.size()) && clocks_[i] >= 0) {
         const QString left = clockText(clocks_[i]);
         const std::optional<double> took = moveSeconds(i);
-        time = took ? tr("Time: %1, %2 left").arg(durationText(*took), left) : tr("Time: %1 left").arg(left);
+        comment.time = took ? tr("%1, %2 left").arg(durationText(*took), left) : tr("%1 left").arg(left);
     }
     // how often players of the mover's rating play the move, and Stockfish's best one, by Maia-3
-    QString maia, practical, toolTip;
     if (maiaScores_ && i < int(maiaScores_->chances.size())) {
         const MoveChances &chances = maiaScores_->chances[size_t(i)];
-        const int rating = chanceRating(sideAt(i));
+        comment.rating = chanceRating(sideAt(i));
         const auto percent = [&](Move m) {
-            const double chance = moveChance(chances, rating, uciName(m));
+            const double chance = moveChance(chances, comment.rating, uciName(m));
             return chance < 0.01 ? tr("<1%") : tr("%1%").arg(std::lround(chance * 100));
         };
-        maia = tr("Maia-3 at %1: played %2").arg(rating).arg(percent(played));
+        comment.maia = tr("played %1").arg(percent(played));
         if (bestShown(label, best, played))
-            maia += tr(", best %1").arg(percent(best.moves.front()));
-        toolTip = tr("How often players of this rating play these moves.");
-        if (const std::optional<double> win = practicalWin(i)) {
-            practical = tr("In practice at %1: %2").arg(rating).arg(scoreText(scoreOfWinPercent(*win), sideAt(i)));
-            toolTip += ' ' + tr("In practice: what players of this rating get from the position on average.");
-        }
+            comment.maia += tr(", best %1").arg(percent(best.moves.front()));
+        comment.maiaTip = tr("How often players of this rating play these moves.");
+        comment.practicalTip = tr("What players of this rating get from the position on average.");
+        if (const std::optional<double> win = practicalWin(i))
+            comment.practical = scoreChip(scoreOfWinPercent(*win), sideAt(i));
         if (gameRatings_[sideAt(i)] <= 0 && !ratings_[sideAt(i)])
-            toolTip += ' ' + tr("The player's rating is not known, so 1500 is assumed.");
+            for (QString *tip : {&comment.maiaTip, &comment.practicalTip})
+                *tip += ' ' + tr("The player's rating is not known, so 1500 is assumed.");
     }
-    QStringList notes;
-    for (const QString &line : {maia, practical, time})
-        if (!line.isEmpty())
-            notes << line;
-    const Evaluation *threat = i < int(threatEvals_.size()) && threatEvals_[i] ? &*threatEvals_[i] : nullptr;
-    return judgedComment(moveName(i), positionAt(i), played, label, *evals_[i], *evals_[ply], threat, notes, toolTip);
+    return comment;
 }
 
-// What the review says about the branch's shown move, as about a move of the game, without notes on its time and
-// how likely it is
+// What the review says about the branch's shown move, as about a move of the game, without its time and how likely
+// it is
 MainWindow::Comment MainWindow::branchComment() const
 {
     const size_t k = size_t(branchShown_ - 1);
@@ -4258,101 +4364,137 @@ MainWindow::Comment MainWindow::branchComment() const
     const Board before = branchPosition(int(k));
     const QString name = lineText(before, {b.move}, 1);
     if (!b.label)
-        return {std::nullopt, name, {tr("Stockfish has not got to this move yet.")}};
+        return {.title = name, .move = true, .why = tr("Stockfish has not got to this move yet.")};
     const Evaluation &evalBefore = k == 0 ? *evals_[size_t(branchPly_)] : *branch_[k - 1].eval;
     return judgedComment(name, before, b.move, *b.label, evalBefore, *b.eval, b.threat ? &*b.threat : nullptr);
 }
 
 // The verdict, the evaluation before and after the move, why, and after a bad move or one the opponent mates after
-// the opponent's best reply, with as many moves of the best line and reply as the comment's box has room for over the
-// notes
+// the best line and the opponent's best reply
 MainWindow::Comment MainWindow::judgedComment(const QString &name, const Board &before, Move move, Label label, const Evaluation &evalBefore,
-                                              const Evaluation &evalAfter, const Evaluation *threat, const QStringList &notes,
-                                              const QString &toolTip) const
+                                              const Evaluation &evalAfter, const Evaluation *threat) const
 {
     Board after = before;
     after.makeMove(move);
     const EngineLine &best = evalBefore.front(), &reply = evalAfter.front();
-    Comment comment{label,
-                    tr(verdicts[int(label)]).arg(name),
-                    {tr("Evaluation: %1 \u2192 %2").arg(scoreText(best.score, before.sideToMove()), scoreText(reply.score, after.sideToMove()))},
-                    {},
-                    {},
-                    notes,
-                    toolTip};
-    const QString reason = reasonText(explainMove(before, move, label, evalBefore, evalAfter, threat), before.sideToMove());
-    if (!reason.isEmpty())
-        comment.lines << reason;
-    const bool lineShown = bestShown(label, best, move);
-    const bool replyShown = (label >= Label::Inaccuracy || (reply.score.mate && reply.score.value > 0)) && !reply.moves.empty();
-    for (int count = 8; (lineShown || replyShown) && count > 0; --count) {
-        comment.best = lineShown ? lineText(before, best.moves, count) : QString();
-        comment.reply = replyShown ? lineText(after, reply.moves, count) : QString();
-        if (commentFits(comment))
-            return comment;
-    }
-    comment.best.clear();
-    comment.reply.clear();
+    Comment comment{.label = label,
+                    .title = tr(verdicts[int(label)]).arg(name),
+                    .move = true,
+                    .evaluation = {scoreChip(best.score, before.sideToMove()), scoreChip(reply.score, after.sideToMove())},
+                    .why = reasonText(explainMove(before, move, label, evalBefore, evalAfter, threat), before.sideToMove())};
+    if (bestShown(label, best, move))
+        comment.best = lineText(before, best.moves, int(best.moves.size()));
+    if ((label >= Label::Inaccuracy || (reply.score.mate && reply.score.value > 0)) && !reply.moves.empty())
+        comment.reply = lineText(after, reply.moves, int(reply.moves.size()));
     return comment;
 }
 
-// whether the comment's title, beside its badge, its lines, the best line and the best reply in their box and the
-// lines under it fit in the comment's box
-bool MainWindow::commentFits(const Comment &comment) const
+// the comment's box with that many rows in its first section
+void MainWindow::sizeComment(int rows)
 {
-    const QRect room = commentBox_->contentsRect().marginsRemoved(commentBox_->layout()->contentsMargins());
-    if (!commentBox_->isVisible() || room.width() <= 0)
-        return true;
-    const auto height = [](const QLabel *label, int width, const QString &text) {
-        return label->fontMetrics().boundingRect(QRect(0, 0, width, 100000), Qt::TextWordWrap, text).height();
-    };
-    const int spacing = commentBox_->layout()->spacing();
-    const int badge = comment.label ? badgeSize_ + commentGap : 0;
-    int used = std::max(comment.label ? badgeSize_ : 0, height(commentTitle_, room.width() - badge, keepMoveNumbers(comment.title)));
-    if (!comment.lines.isEmpty())
-        used += spacing + height(comment_, room.width(), keepMoveNumbers(comment.lines.join('\n')));
-    if (!comment.best.isEmpty() || !comment.reply.isEmpty()) {
-        const QMargins margins = bestBox_->layout()->contentsMargins();
-        const int width = room.width() - 2 * bestBorder - margins.left() - margins.right();
-        used += spacing + 2 * bestBorder + margins.top() + margins.bottom();
-        if (!comment.best.isEmpty())
-            used += bestLine_->heightFor(tr("Best:"), comment.best, width);
-        if (!comment.reply.isEmpty())
-            used += replyLine_->heightFor(tr("Best reply:"), comment.reply, width);
-    }
-    if (!comment.notes.isEmpty())
-        used += spacing + height(commentNotes_, room.width(), comment.notes.join('\n'));
-    return used <= room.height();
+    factsBox_->setFixedHeight(rows * commentRowHeight_ + (rows - 1) * rowGap + 2 * (sectionPad + sectionBorder));
+    const QMargins margins = commentBox_->layout()->contentsMargins();
+    commentBox_->setFixedHeight(2 * commentBorder + margins.top() + margins.bottom() + commentHeadHeight_ + 3 * sectionGap + factsBox_->height() +
+                                whyBox_->height() + bestBox_->height());
 }
 
-// The comment in its box: the label's badge, and the box in the label's colour around a tint of it
+MainWindow::Chip MainWindow::scoreChip(Score score, Color side)
+{
+    const QString text = scoreText(score, side);
+    const int value = side == White ? score.value : -score.value;
+    // a side checkmated has a mate in 0 against it
+    const int ahead = score.mate && score.value == 0 ? (side == White ? -1 : 1) : text == QStringLiteral("0.0") ? 0 : value > 0 ? 1 : -1;
+    return {text, ahead};
+}
+
+// a chip: light where White is ahead, dark where Black is, grey for neither; `none` as plain text without one
+void MainWindow::showChip(QLabel *label, const std::optional<Chip> &chip, const QString &none)
+{
+    label->setText(chip ? chip->text : none);
+    const char *colours = !chip ? nullptr : chip->ahead > 0 ? "#f2f2f2; color: #1a1a1a" : chip->ahead < 0 ? "#262626; color: #f2f2f2" : "#a6a6a6; color: #1a1a1a";
+    const QString sheet = colours ? QStringLiteral("QLabel { background-color: %1; border: 1px solid #8c8c8c; border-radius: 3px; padding: 0px 3px; }").arg(colours)
+                                  : QString();
+    if (label->styleSheet() != sheet)
+        label->setStyleSheet(sheet);
+}
+
+// The comment in its box: the label's badge, and the box in the label's colour around a tint of it, its sections on
+// the base colour; the rows that can never apply in this review or game left out, the others in their places
 void MainWindow::showComment(const Comment &comment)
 {
+    // the heights first, as each show lays out the window at once; at the start only the evaluation's row over the
+    // phases
+    const bool phases = !comment.phases.empty();
+    const bool maiaRows = reviewing_ && maiaReviewInstalled_;
+    const bool timeRow = replay_ || reviewing_ ? !clocks_.empty() : baseMs_ > 0;
+    sizeComment(1 + (maiaRows ? 2 : 0) + (timeRow ? 1 : 0));
+    if (phases)
+        factsBox_->setFixedHeight(commentRowHeight_ + 2 * (sectionPad + sectionBorder));
+    const std::pair<QWidget *, bool> parts[] = {{maiaRow_, maiaRows && !phases}, {practicalRow_, maiaRows && !phases}, {timeRow_, timeRow && !phases},
+                                                {whyBox_, !phases},             {bestBox_, !phases},                  {phasesBox_, phases}};
+    for (auto [part, shown] : parts)
+        part->setVisible(shown);
+
     if (comment.label)
         commentBadge_->setPixmap(badgePixmap(*comment.label, badgeSize_, devicePixelRatioF()));
     commentBadge_->setVisible(comment.label.has_value());
     commentTitle_->setText(keepMoveNumbers(comment.title));
-    comment_->setText(keepMoveNumbers(comment.lines.join('\n')));
-    bestLine_->setLine(tr("Best:"), comment.best);
-    bestLine_->setVisible(!comment.best.isEmpty());
-    replyLine_->setLine(tr("Best reply:"), comment.reply);
-    replyLine_->setVisible(!comment.reply.isEmpty());
-    bestBox_->setVisible(!comment.best.isEmpty() || !comment.reply.isEmpty());
-    commentNotes_->setText(comment.notes.join('\n'));
-    commentNotes_->setVisible(!comment.notes.isEmpty());
-    commentNotes_->setToolTip(comment.toolTip);
+    // each row's caption where it has a value or is a move's, a dash for a move's without one
+    const QString none = comment.move ? QStringLiteral("\u2013") : QString();
+    const auto caption = [&](QLabel *label, const QString &text, bool value) { label->setText(comment.move || value ? text : QString()); };
+    caption(evaluationLabel_, tr("Evaluation"), !comment.evaluation.empty());
+    showChip(evaluationBefore_, comment.evaluation.empty() ? std::nullopt : std::optional(comment.evaluation.front()), none);
+    showChip(evaluationAfter_, comment.evaluation.size() > 1 ? std::optional(comment.evaluation.back()) : std::nullopt, QString());
+    evaluationArrow_->setVisible(comment.evaluation.size() > 1);
+    evaluationAfter_->setVisible(comment.evaluation.size() > 1);
+    caption(maiaLabel_, comment.rating > 0 ? tr("Maia-3 at %1").arg(comment.rating) : tr("Maia-3"), !comment.maia.isEmpty());
+    maiaText_->setText(comment.maia.isEmpty() ? none : comment.maia);
+    caption(practicalLabel_, tr("In practice"), comment.practical.has_value());
+    showChip(practical_, comment.practical, none);
+    for (QLabel *label : {maiaLabel_, maiaText_})
+        label->setToolTip(comment.maiaTip);
+    for (QLabel *label : {practicalLabel_, practical_})
+        label->setToolTip(comment.practicalTip);
+    caption(timeLabel_, tr("Time"), !comment.time.isEmpty());
+    timeText_->setText(comment.time.isEmpty() ? none : comment.time);
+    why_->setText(keepMoveNumbers(comment.why));
+    whyIcon_->setVisible(!comment.why.isEmpty());
+    if (!comment.why.isEmpty())
+        whyIcon_->setPixmap(infoPixmap(whyIcon_->width(), devicePixelRatioF(), palette()));
+    caption(bestLabel_, tr("Best"), false);
+    caption(replyLabel_, tr("Best reply"), false);
+    for (auto [line, moves] : {std::pair{bestLine_, comment.best}, std::pair{replyLine_, comment.reply}}) {
+        line->setLine(moves);
+        line->setVisible(comment.move);
+        line->setClickable(reviewing_);
+    }
+    for (size_t r = 0; r < 3; ++r)
+        for (size_t c = 0; c < 4; ++c)
+            phaseCells_[r + 1][c]->setText(r < comment.phases.size() ? comment.phases[r][c] : QString());
+    // the column of the moves the phases start with where there is room for it
+    const auto *grid = static_cast<QGridLayout *>(phasesBox_->layout());
+    int needed = grid->contentsMargins().left() + grid->contentsMargins().right() + 2 * sectionBorder + 3 * grid->horizontalSpacing();
+    for (size_t c = 0; c < 4; ++c) {
+        int column = 0;
+        for (size_t r = 0; r < 4; ++r)
+            column = std::max(column, phaseCells_[r][c]->sizeHint().width());
+        needed += column;
+    }
+    for (size_t r = 0; r < 4; ++r)
+        phaseCells_[r][1]->setVisible(needed <= phasesBox_->width());
+
+    const auto mix = [](const QColor &a, const QColor &b, double t) {
+        return QColor::fromRgbF(a.redF() * (1 - t) + b.redF() * t, a.greenF() * (1 - t) + b.greenF() * t, a.blueF() * (1 - t) + b.blueF() * t);
+    };
     const QColor base = palette().color(QPalette::Base);
-    const QColor edge = comment.label ? labelColor(*comment.label) : palette().color(QPalette::Mid);
-    const QColor fill = comment.label ? QColor::fromRgbF(base.redF() * 0.85 + edge.redF() * 0.15, base.greenF() * 0.85 + edge.greenF() * 0.15,
-                                                         base.blueF() * 0.85 + edge.blueF() * 0.15)
-                                      : base;
-    // the best line and reply on the base colour, in a line of the label's colour
+    const QColor edge = comment.label ? labelColor(*comment.label) : mix(base, palette().color(QPalette::Text), 0.4);
     const QString sheet = QStringLiteral("#commentBox { border: %1px solid %2; border-radius: 6px; background-color: %3; } "
-                                         "#bestBox { border: %4px solid %2; border-radius: 4px; background-color: %5; }")
+                                         "#factsBox, #whyBox, #bestBox, #phasesBox { border: %4px solid %5; border-radius: 4px; background-color: %6; }")
                               .arg(commentBorder)
-                              .arg(edge.name(), fill.name())
-                              .arg(bestBorder)
-                              .arg(base.name());
+                              .arg(edge.name(), mix(base, edge, 0.15).name())
+                              .arg(sectionBorder)
+                              .arg(mix(base, edge, 0.5).name(), base.name()) +
+                          (comment.why.isEmpty() ? QStringLiteral(" #whyBox { border-color: transparent; background-color: transparent; }") : QString());
     if (commentBox_->styleSheet() != sheet)
         commentBox_->setStyleSheet(sheet);
 }
@@ -4484,7 +4626,7 @@ void MainWindow::refreshReview(const Board &shown)
         if (labels_[i])
             ++counts[sideAt(i)][int(*labels_[i])];
     for (Color side : {White, Black}) {
-        accuracyCells_[side]->setText(accuracy_ ? QString::number((*accuracy_)[side], 'f', 1) : reviewFinished() ? QStringLiteral("-") : QStringLiteral("…"));
+        accuracyCells_[side]->setText(accuracy_ ? QString::number((*accuracy_)[side], 'f', 1) : reviewFinished() ? QStringLiteral("-") : QStringLiteral("\u2026"));
         // by phase, where the side has moves
         QStringList phases;
         for (size_t k = 0; k < phaseAccuracy_.size(); ++k)
@@ -4499,14 +4641,15 @@ void MainWindow::refreshReview(const Board &shown)
     if (retryPly_ >= 0) {
         const QString move = lineText(positionAt(retryPly_), {retryMove_}, 1);
         if (retryMove_.isNull()) {
-            showComment({std::nullopt, tr("Find a better move for %1 than %2").arg(sideAt(retryPly_) == White ? tr("White") : tr("Black"), moveName(retryPly_)), {}});
+            showComment({.title = tr("Find a better move than %1").arg(moveName(retryPly_))});
         } else if (!retryLabel_) {
-            showComment({std::nullopt, tr("Stockfish is looking at %1…").arg(move), {}});
+            showComment({.title = tr("Stockfish is looking at %1…").arg(move)});
         } else {
             view_->setBadge(retryMove_.to, *retryLabel_);
             const Label label = *retryLabel_;
-            showComment({label, tr(verdicts[int(label)]).arg(move) + (label == Label::Best ? QStringLiteral("!") : QString()),
-                         label >= Label::Inaccuracy ? QStringList{tr("Try again.")} : QStringList{}});
+            showComment({.label = label,
+                         .title = tr(verdicts[int(label)]).arg(move) + (label == Label::Best ? QStringLiteral("!") : QString()),
+                         .why = label >= Label::Inaccuracy ? tr("Try again.") : QString()});
         }
         retry_->setText(tr("Try again"));
         retry_->setEnabled(retryLabel_ && *retryLabel_ >= Label::Inaccuracy);
@@ -4704,25 +4847,60 @@ void MainWindow::stepBranch(Move m)
     askBranch(branch_.size() - 1);
 }
 
-// The best line starts from the position before the shown move, the best reply from the one after it.
-void MainWindow::lineClicked(bool reply, int index)
+std::optional<std::pair<Board, std::vector<Move>>> MainWindow::shownLine(bool reply) const
 {
     const int ply = shownPly();
     const int k = branchShown_ - 1; // the branch's move shown, -1 for the game's
-    const std::optional<Evaluation> after = k >= 0 ? branch_[size_t(k)].eval : evals_[size_t(ply)];
-    const std::optional<Evaluation> before = k > 0 ? branch_[size_t(k - 1)].eval : k == 0 ? evals_[size_t(ply)] : ply > 0 ? evals_[size_t(ply - 1)] : std::nullopt;
-    const std::optional<Evaluation> &line = reply ? after : before;
-    if (retryPly_ >= 0 || !line || line->empty())
+    if (!reply && k < 0 && ply == 0)
+        return std::nullopt;
+    const std::optional<Evaluation> &line = reply ? (k >= 0 ? branch_[size_t(k)].eval : evals_[size_t(ply)])
+                                                  : (k > 0 ? branch_[size_t(k - 1)].eval : k == 0 ? evals_[size_t(ply)] : evals_[size_t(ply - 1)]);
+    if (!line || line->empty() || line->front().moves.empty())
+        return std::nullopt;
+    return std::pair{reply ? shownBoard() : k >= 0 ? branchPosition(k) : positionAt(ply - 1), line->front().moves};
+}
+
+// the line's moves up to the one clicked, as a branch
+void MainWindow::lineClicked(bool reply, int index)
+{
+    const auto line = shownLine(reply);
+    if (retryPly_ >= 0 || !line)
         return;
-    if (!reply && k >= 0)
+    if (!reply && branchShown_ > 0)
         --branchShown_;
     else if (!reply)
-        viewPly_ = ply - 1;
-    for (int n = 0; n <= index && n < int(line->front().moves.size()); ++n)
-        stepBranch(line->front().moves[size_t(n)]);
+        viewPly_ = shownPly() - 1;
+    for (int n = 0; n <= index && n < int(line->second.size()); ++n)
+        stepBranch(line->second[size_t(n)]);
+    preview_.reset();
     updateBranch();
     showSound(shownBoard(), false);
     refresh();
+}
+
+void MainWindow::lineHovered(bool reply, int index)
+{
+    if (index >= 0)
+        preview_ = Preview{reply, index, (reply ? replyLine_ : bestLine_)->moves()};
+    else if (preview_ && preview_->reply == reply)
+        preview_.reset();
+    else
+        return;
+    refresh();
+}
+
+// the position after the move under the mouse, while the comment shows the line it was in
+std::optional<Board> MainWindow::previewBoard() const
+{
+    if (!preview_ || retryPly_ >= 0 || !(reviewing_ || (helping() && liveFeedback_->isChecked())))
+        return std::nullopt;
+    const auto line = shownLine(preview_->reply);
+    if (!line || lineText(line->first, line->second, int(line->second.size())) != preview_->line)
+        return std::nullopt;
+    Board board = line->first;
+    for (int n = 0; n <= preview_->index && n < int(line->second.size()); ++n)
+        board.makeMove(line->second[size_t(n)]);
+    return board;
 }
 
 // Shows the branch after its first `shown` moves, 0 for the game's position it starts from.

@@ -221,25 +221,43 @@ private:
     void askPractical(int ply);
     void askThreat(int ply);
     std::optional<double> practicalWin(int ply) const;
-    // what the review says about a move: its label if it has one, a title, lines of detail, the best line's moves
-    // and the opponent's best reply where they are shown, the lines under them, and what those mean
+    // a score as the comment shows it: its text from White's side, and who it says is ahead, 1 White, -1 Black, 0
+    // neither
+    struct Chip {
+        QString text;
+        int ahead = 0;
+    };
+    static Chip scoreChip(chess::Score score, chess::Color side);
+    // What the review says about a move or the start position: its label if it has one, a title; the evaluation
+    // before and after a move; Maia-3's rating, how often players of it play the move and the best one, and what they
+    // get from the position in practice, with what those mean; the move's time; why; the best line's moves and the
+    // opponent's best reply where they are shown; at the start each phase's row. A move's rows show a dash where
+    // they have nothing, others are blank.
     struct Comment {
-        std::optional<chess::Label> label;
-        QString title;
-        QStringList lines;
+        std::optional<chess::Label> label = {};
+        QString title = {};
+        bool move = false;
+        std::vector<Chip> evaluation = {};
+        int rating = 0;
+        QString maia = {};
+        std::optional<Chip> practical = {};
+        QString maiaTip = {};
+        QString practicalTip = {};
+        QString time = {};
+        QString why = {};
         QString best = {};
         QString reply = {};
-        QStringList notes = {};
-        QString toolTip = {};
+        std::vector<std::array<QString, 4>> phases = {};
     };
     Comment moveComment(int ply) const;
-    bool commentFits(const Comment &comment) const;
     void showComment(const Comment &comment);
+    void sizeComment(int rows);
+    static void showChip(QLabel *label, const std::optional<Chip> &chip, const QString &none);
     void refreshReview(const chess::Board &shown);
     void showRating();
     int chanceRating(chess::Color side) const;
     std::optional<double> moveSeconds(int i) const;
-    QStringList phaseLines() const;
+    std::vector<std::array<QString, 4>> phaseRows() const;
     void nextKeyMove();
     void retryClicked();
     void tryMove(chess::Move m);
@@ -249,6 +267,12 @@ private:
     void branchMove(chess::Move m);
     void stepBranch(chess::Move m);
     void lineClicked(bool reply, int index);
+    // The best line from the position before the shown move, or with `reply` the best reply from the shown position:
+    // the position it starts from and its moves; none where there is no such line. With the mouse over one of its
+    // moves (`preview_`, with the line's text then) the board shows the position after it.
+    std::optional<std::pair<chess::Board, std::vector<chess::Move>>> shownLine(bool reply) const;
+    void lineHovered(bool reply, int index);
+    std::optional<chess::Board> previewBoard() const;
     void showBranch(int shown);
     // the position after the branch's first `count` moves
     chess::Board branchPosition(int count) const;
@@ -257,8 +281,7 @@ private:
     Comment branchComment() const;
     // the comment on a move Stockfish has judged, named as in "2. Nf3", made in `before`
     Comment judgedComment(const QString &name, const chess::Board &before, chess::Move move, chess::Label label, const chess::Evaluation &evalBefore,
-                          const chess::Evaluation &evalAfter, const chess::Evaluation *threat, const QStringList &notes = {},
-                          const QString &toolTip = {}) const;
+                          const chess::Evaluation &evalAfter, const chess::Evaluation *threat) const;
     // the row of the branch in the move list, -1 without one; the row and column of the game's move `index`, below
     // the branch's row if it is under it
     int branchRow() const;
@@ -430,11 +453,38 @@ private:
     QFrame *commentBox_;
     QLabel *commentBadge_;
     QLabel *commentTitle_;
-    QLabel *comment_;            // the comment's lines over the best line
-    QFrame *bestBox_;
+    QFrame *factsBox_;           // the rows of the evaluation, Maia-3, in practice and time
+    QLabel *evaluationLabel_;
+    QLabel *evaluationBefore_;
+    QLabel *evaluationArrow_;
+    QLabel *evaluationAfter_;
+    QWidget *maiaRow_;
+    QLabel *maiaLabel_;
+    QLabel *maiaText_;
+    QWidget *practicalRow_;
+    QLabel *practicalLabel_;
+    QLabel *practical_;
+    QWidget *timeRow_;
+    QLabel *timeLabel_;
+    QLabel *timeText_;
+    QFrame *whyBox_;
+    QLabel *whyIcon_;
+    QLabel *why_;
+    QFrame *bestBox_;            // the best line and reply
+    QLabel *bestLabel_;
+    QLabel *replyLabel_;
     MoveLine *bestLine_;
-    MoveLine *replyLine_;        // the opponent's best reply, after a bad move
-    QLabel *commentNotes_;       // and under it
+    MoveLine *replyLine_;
+    QFrame *phasesBox_;          // at the start, in the place of why and the lines
+    std::array<std::array<QLabel *, 4>, 4> phaseCells_;
+    struct Preview {
+        bool reply;
+        int index;
+        QString line;
+    };
+    std::optional<Preview> preview_;
+    int commentRowHeight_;
+    int commentHeadHeight_;
     QComboBox *color_;
     QComboBox *time_;
     QComboBox *openingChoice_;                   // shows the opening chosen in its dialog

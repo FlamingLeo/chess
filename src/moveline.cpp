@@ -41,25 +41,22 @@ qreal drawPieceText(QPainter *painter, const QFont &font, const QString &text, q
 
 MoveLine::MoveLine(QWidget *parent) : QWidget(parent)
 {
-    QSizePolicy policy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    policy.setHeightForWidth(true);
-    setSizePolicy(policy);
+    setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    setMouseTracking(true);
 }
 
-void MoveLine::setLine(const QString &caption, const QString &moves)
+void MoveLine::setLine(const QString &moves)
 {
-    if (caption == caption_ && moves == moves_)
+    if (moves == moves_)
         return;
-    caption_ = caption;
     moves_ = moves;
-    updateGeometry();
+    hovered_ = -1;
     update();
 }
 
 void MoveLine::setPieceIcons(bool on)
 {
     pieceIcons_ = on;
-    updateGeometry();
     update();
 }
 
@@ -68,63 +65,65 @@ int MoveLine::rowHeight() const
     return fontMetrics().lineSpacing();
 }
 
-QFont MoveLine::captionFont() const
+std::vector<MoveLine::Placed> MoveLine::layOut(bool *cut) const
 {
-    QFont bold = font();
-    bold.setBold(true);
-    return bold;
-}
-
-std::vector<MoveLine::Placed> MoveLine::layOut(const QString &caption, const QString &moves, int width) const
-{
-    // the caption, then each move number joined to its move
-    std::vector<Placed> placed;
-    if (!caption.isEmpty())
-        placed.push_back({caption, true, 0, 0, 0});
-    for (const QString &word : moves.split(' ', Qt::SkipEmptyParts)) {
-        if (!placed.empty() && !placed.back().caption && placed.back().text.endsWith('.'))
-            placed.back().text += ' ' + word;
+    // each move number joined to its move
+    QStringList words;
+    for (const QString &word : moves_.split(' ', Qt::SkipEmptyParts)) {
+        if (!words.isEmpty() && words.back().endsWith('.'))
+            words.back() += ' ' + word;
         else
-            placed.push_back({word, false, 0, 0, 0});
+            words << word;
     }
 
-    // as many on a row as fit, at least one
+    // as many as fit, with room for the ellipsis after them if not all do
     const QFontMetricsF metrics(font());
     const qreal space = metrics.horizontalAdvance(' ');
+    const qreal more = space + metrics.horizontalAdvance(QChar(0x2026));
+    std::vector<Placed> placed;
     qreal x = 0;
-    int row = 0;
-    for (size_t k = 0; k < placed.size(); ++k) {
-        Placed &p = placed[k];
-        const qreal w = p.caption     ? QFontMetricsF(captionFont()).horizontalAdvance(p.text)
-                        : pieceIcons_ ? drawPieceText(nullptr, font(), p.text, 0, {}, 0, rowHeight())
-                                      : metrics.horizontalAdvance(p.text);
-        if (k > 0 && x + space + w > width) {
-            ++row;
-            x = 0;
-        } else if (k > 0) {
-            x += space;
+    for (int k = 0; k < words.size(); ++k) {
+        const qreal w = pieceIcons_ ? drawPieceText(nullptr, font(), words[k], 0, {}, 0, rowHeight()) : metrics.horizontalAdvance(words[k]);
+        const qreal start = k > 0 ? x + space : 0;
+        if (start + w + (k + 1 < words.size() ? more : 0) > width()) {
+            if (cut)
+                *cut = true;
+            return placed;
         }
-        p.x = x;
-        p.row = row;
-        p.width = w;
-        x += w;
+        placed.push_back({words[k], start, w});
+        x = start + w;
     }
+    if (cut)
+        *cut = false;
     return placed;
+}
+
+QString MoveLine::shownText() const
+{
+    if (moves_.isEmpty())
+        return QStringLiteral("\u2013");
+    bool cut = false;
+    QStringList texts;
+    for (const Placed &p : layOut(&cut))
+        texts << p.text;
+    if (cut)
+        texts << QStringLiteral("\u2026");
+    return texts.join(' ');
 }
 
 void MoveLine::setClickable(bool on)
 {
     clickable_ = on;
-    setMouseTracking(on);
+    if (!on)
+        unsetCursor();
 }
 
 QRectF MoveLine::moveRect(int index) const
 {
-    int k = 0;
-    for (const Placed &p : layOut(caption_, moves_, width()))
-        if (!p.caption && k++ == index)
-            return QRectF(p.x, p.row * rowHeight(), p.width, rowHeight());
-    return {};
+    const std::vector<Placed> placed = layOut();
+    if (index < 0 || index >= int(placed.size()))
+        return {};
+    return QRectF(placed[size_t(index)].x, (height() - rowHeight()) / 2, placed[size_t(index)].width, rowHeight());
 }
 
 int MoveLine::moveAt(QPointF pos) const
@@ -138,11 +137,28 @@ int MoveLine::moveAt(QPointF pos) const
     }
 }
 
+void MoveLine::hover(int index)
+{
+    if (index == hovered_)
+        return;
+    hovered_ = index;
+    update();
+    emit moveHovered(index);
+}
+
 void MoveLine::mouseMoveEvent(QMouseEvent *event)
 {
+    const int index = moveAt(event->position());
     if (clickable_)
-        setCursor(moveAt(event->position()) >= 0 ? Qt::PointingHandCursor : Qt::ArrowCursor);
+        setCursor(index >= 0 ? Qt::PointingHandCursor : Qt::ArrowCursor);
+    hover(index);
     QWidget::mouseMoveEvent(event);
+}
+
+void MoveLine::leaveEvent(QEvent *event)
+{
+    hover(-1);
+    QWidget::leaveEvent(event);
 }
 
 void MoveLine::mouseReleaseEvent(QMouseEvent *event)
@@ -152,35 +168,38 @@ void MoveLine::mouseReleaseEvent(QMouseEvent *event)
     QWidget::mouseReleaseEvent(event);
 }
 
-QStringList MoveLine::rows(const QString &caption, const QString &moves, int width) const
-{
-    QStringList out;
-    for (const Placed &p : layOut(caption, moves, width)) {
-        if (p.row >= out.size())
-            out << p.text;
-        else
-            out.back() += ' ' + p.text;
-    }
-    return out;
-}
-
-int MoveLine::heightFor(const QString &caption, const QString &moves, int width) const
-{
-    return int(rows(caption, moves, width).size()) * rowHeight();
-}
-
 void MoveLine::paintEvent(QPaintEvent *)
 {
     QPainter painter(this);
     painter.setPen(palette().color(QPalette::Text));
+    painter.setFont(font());
     const int height = rowHeight();
-    for (const Placed &p : layOut(caption_, moves_, width())) {
-        const QRectF row(0, p.row * height, width(), height);
-        if (p.caption || !pieceIcons_) {
-            painter.setFont(p.caption ? captionFont() : font());
-            painter.drawText(QRectF(p.x, row.top(), row.right() - p.x, height), Qt::AlignLeft | Qt::AlignVCenter, p.text);
-        } else {
+    const QRectF row(0, (this->height() - height) / 2, width(), height);
+    if (moves_.isEmpty()) {
+        painter.drawText(row, Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("\u2013"));
+        return;
+    }
+    bool cut = false;
+    const std::vector<Placed> placed = layOut(&cut);
+    // the move under the mouse on a tint of the highlight
+    if (hovered_ >= 0 && hovered_ < int(placed.size())) {
+        QColor tint = palette().color(QPalette::Highlight);
+        tint.setAlphaF(0.25);
+        const Placed &p = placed[size_t(hovered_)];
+        painter.fillRect(QRectF(p.x - 2, row.top(), p.width + 4, height), tint);
+    }
+    qreal end = 0;
+    for (const Placed &p : placed) {
+        if (pieceIcons_) {
             drawPieceText(&painter, font(), p.text, p.x, row, row.center().y(), height);
+            painter.setFont(font());
+        } else {
+            painter.drawText(QRectF(p.x, row.top(), row.right() - p.x, height), Qt::AlignLeft | Qt::AlignVCenter, p.text);
         }
+        end = p.x + p.width;
+    }
+    if (cut) {
+        const qreal x = placed.empty() ? 0 : end + QFontMetricsF(font()).horizontalAdvance(' ');
+        painter.drawText(QRectF(x, row.top(), row.right() - x, height), Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("\u2026"));
     }
 }

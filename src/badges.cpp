@@ -2,6 +2,7 @@
 
 #include <QCoreApplication>
 #include <QPainter>
+#include <QPalette>
 #include <QPolygonF>
 #include <algorithm>
 #include <iterator>
@@ -93,5 +94,25 @@ QPixmap badgePixmap(Label label, int size, qreal ratio)
     pixmap.fill(Qt::transparent);
     QPainter painter(&pixmap);
     drawBadge(painter, QRectF(0.5, 0.5, size - 1, size - 1), label);
+    return pixmap;
+}
+
+QPixmap infoPixmap(int size, qreal ratio, const QPalette &palette)
+{
+    QPixmap pixmap(QSize(size, size) * ratio);
+    pixmap.setDevicePixelRatio(ratio);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing);
+    const QRectF circle(0.5, 0.5, size - 1, size - 1);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(palette.color(QPalette::Highlight));
+    painter.drawEllipse(circle);
+    QFont font = painter.font();
+    font.setBold(true);
+    font.setPixelSize(std::max(6, int(size * 0.7)));
+    painter.setFont(font);
+    painter.setPen(palette.color(QPalette::HighlightedText));
+    painter.drawText(circle, Qt::AlignCenter, QStringLiteral("i"));
     return pixmap;
 }

@@ -37,6 +37,7 @@ public:
     void setEditing(bool editing);
     // lighter squares, for a position off the game's moves
     void setLighter(bool lighter);
+    bool lighter() const { return lighter_; }
     // a piece on a light square, or on a selected one, as the board draws them
     static QPixmap squarePixmap(int piece, int size, qreal devicePixelRatio, bool selected);
     // Moves the user may make now; an empty list locks the board. While unlocked, the side to move

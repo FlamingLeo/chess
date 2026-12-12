@@ -11,55 +11,53 @@ class QPainter;
 // black ones for a dark one. Returns the width it takes; without a painter it only measures.
 qreal drawPieceText(QPainter *painter, const QFont &font, const QString &text, qreal x, const QRectF &row, qreal middle, qreal icon);
 
-// A line of moves after a bold caption, as in "Best: 14. Nf3 Nc6 15. O-O", in rows that break between moves, each
-// move number on the row of its move. While pieceIcons is on, piece images a row high stand in for the letters.
-// While clickable, a click on a move sends its index in the line, and the cursor is a hand over the moves.
+// A line of moves, as in "14. Nf3 Nc6 15. O-O", on one row: as many whole moves as fit, each with its number, then
+// "…" if not all do; a dash for an empty line. While pieceIcons is on, piece images a row high stand in for the
+// letters. The mouse over a move marks it and sends its index, -1 once it is off the moves. While clickable, a click
+// on a move sends its index, and the cursor is a hand over the moves.
 class MoveLine : public QWidget {
     Q_OBJECT
 
 public:
     explicit MoveLine(QWidget *parent = nullptr);
-    void setLine(const QString &caption, const QString &moves);
-    const QString &caption() const { return caption_; }
+    void setLine(const QString &moves);
     const QString &moves() const { return moves_; }
+    // the text shown: the moves that fit, with " …" after them if not all do, or the dash
+    QString shownText() const;
     void setPieceIcons(bool on);
     bool pieceIcons() const { return pieceIcons_; }
     void setClickable(bool on);
-    // where the line's move `index` is, with its number; empty if there is no such move
+    // where the line's move `index` is, with its number; empty if it is not shown
     QRectF moveRect(int index) const;
-    // a line's rows in `width`, and their height; a row is a line of text high
-    QStringList rows(const QString &caption, const QString &moves, int width) const;
-    int heightFor(const QString &caption, const QString &moves, int width) const;
     int rowHeight() const;
-
-    bool hasHeightForWidth() const override { return true; }
-    int heightForWidth(int width) const override { return heightFor(caption_, moves_, width); }
-    QSize sizeHint() const override { return {100, heightForWidth(width())}; }
+    QSize sizeHint() const override { return {100, rowHeight()}; }
+    QSize minimumSizeHint() const override { return {0, rowHeight()}; }
 
 signals:
     void moveClicked(int index);
+    void moveHovered(int index);
 
 protected:
     void paintEvent(QPaintEvent *event) override;
     void mouseMoveEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
+    void leaveEvent(QEvent *event) override;
 
 private:
-    // the caption and each move with its number, where they go
+    // a move with its number, where it goes
     struct Placed {
         QString text;
-        bool caption;
         qreal x;
-        int row;
         qreal width;
     };
-    std::vector<Placed> layOut(const QString &caption, const QString &moves, int width) const;
-    QFont captionFont() const;
+    // the moves that fit, and whether some do not
+    std::vector<Placed> layOut(bool *cut = nullptr) const;
     // the index of the move at `pos`, -1 if there is none
     int moveAt(QPointF pos) const;
+    void hover(int index);
 
-    QString caption_;
     QString moves_;
     bool pieceIcons_ = false;
     bool clickable_ = false;
+    int hovered_ = -1;
 };
