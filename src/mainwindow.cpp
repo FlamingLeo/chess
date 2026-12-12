@@ -83,6 +83,7 @@ constexpr int bestBorder = 1;
 constexpr int practicalIds = 1 << 20;
 constexpr int threatIds = 1 << 21;
 constexpr int branchIds = 1 << 22;
+constexpr int liveThreatIds = 1 << 23;
 
 // the text with each move number joined to its move by a no-break space, so a wrapped line keeps them together
 QString keepMoveNumbers(const QString &text)
@@ -897,6 +898,14 @@ MainWindow::MainWindow()
     drawsResign_ = newSwitch(tr("Draw offers and resigning"), "drawsResign", false);
     keepGames_ = newSwitch(tr("Keep finished games"), "keepGames", false);
     keepGames_->setToolTip(tr("Keep finished games and their reviews for Insights"));
+    liveBar_ = newSwitch(tr("Evaluation bar"), "liveBar", false);
+    liveBar_->setToolTip(tr("Stockfish's evaluation beside the board"));
+    liveFeedback_ = newSwitch(tr("Move feedback"), "liveFeedback", false);
+    liveFeedback_->setToolTip(tr("Each move's label and the review's comment on it"));
+    liveBest_ = newSwitch(tr("Best move"), "liveBest", false);
+    liveBest_->setToolTip(tr("Stockfish's best move as a blue arrow on your turn"));
+    liveThreat_ = newSwitch(tr("Threat"), "liveThreat", false);
+    liveThreat_->setToolTip(tr("What Maia-3 threatens as a red arrow on your turn"));
 
     takeBack_ = new QPushButton(tr("Take back"));
     takeBack_->setObjectName("takeBack");
@@ -1113,7 +1122,6 @@ MainWindow::MainWindow()
     reviewLayout->addWidget(graphs_);
     reviewLayout->addLayout(summary);
     reviewLayout->addWidget(rating_);
-    reviewLayout->addWidget(commentBox_);
 
     color_ = new QComboBox;
     color_->setObjectName("color");
@@ -1406,6 +1414,7 @@ MainWindow::MainWindow()
     openingRow->addWidget(graphTabs_, 0, Qt::AlignBottom);
     side->addLayout(openingRow);
     side->addWidget(reviewBox_);
+    side->addWidget(commentBox_);
     side->addWidget(moves_, 1);
     side->addLayout(browse);
     side->addWidget(gameBox);
@@ -1437,6 +1446,10 @@ MainWindow::MainWindow()
     delayMenu->menuAction()->setToolTip(tr("The shortest wait for Maia-3's reply"));
     settingsMenu->addSeparator();
     settingsMenu->addActions({humanTime_, drawsResign_});
+    QMenu *liveMenu = settingsMenu->addMenu(tr("While playing"));
+    liveMenu->setToolTipsVisible(true);
+    liveMenu->addActions({liveBar_, liveFeedback_, liveBest_, liveThreat_});
+    liveMenu->menuAction()->setToolTip(tr("Games with any of these on do not change Your level"));
     settingsMenu->addSeparator();
     settingsMenu->addAction(keepGames_);
 
@@ -1588,8 +1601,17 @@ MainWindow::MainWindow()
     // a review position's lines, a branch position's or what a branch move threatens, what a move threatens, its
     // lines for the practical chances, or those of the position after a move tried again
     connect(stockfish_, &Stockfish::evaluated, this, [this](int id, const std::vector<Stockfish::Line> &lines) {
-        if (id >= 0 && reviewing_ && id < int(evals_.size())) {
+        if (id >= 0 && (reviewing_ || helping()) && id < int(evals_.size())) {
+            if (!reviewing_)
+                stockfishError_.clear();
             evaluated(id, toEvaluation(positionAt(id), lines));
+        } else if (id == liveThreatIds + liveThreatId_) {
+            if (!liveThreatRequest_.isEmpty()) {
+                Board passed;
+                passed.setFen(liveThreatRequest_.toStdString());
+                liveThreatEval_ = toEvaluation(passed, lines);
+                refresh();
+            }
         } else if (id >= branchIds) {
             // none for moves since cut from the branch
             for (size_t k = 0; k < branch_.size(); ++k) {
@@ -1604,7 +1626,7 @@ MainWindow::MainWindow()
                 refresh();
                 break;
             }
-        } else if (id >= threatIds && reviewing_ && id - threatIds < int(threatEvals_.size())) {
+        } else if (id >= threatIds && (reviewing_ || helping()) && id - threatIds < int(threatEvals_.size())) {
             const int ply = id - threatIds;
             threatEvals_[ply] = toEvaluation(*threatPosition(positionAt(ply), positionAt(ply + 1).lastMove()), lines);
             refresh();
@@ -1638,7 +1660,7 @@ MainWindow::MainWindow()
         keepReview();
     });
     connect(stockfish_, &Stockfish::failed, this, [this](const QString &message) {
-        if (!reviewing_)
+        if (!reviewing_ && !helping())
             return;
         stockfishError_ = message;
         refresh();
@@ -1680,7 +1702,11 @@ MainWindow::MainWindow()
                                                            {pieceIcons_, "pieceIcons"},
                                                            {humanTime_, "humanTime"},
                                                            {drawsResign_, "drawsAndResigning"},
-                                                           {keepGames_, "keepGames"}};
+                                                           {keepGames_, "keepGames"},
+                                                           {liveBar_, "liveBar"},
+                                                           {liveFeedback_, "liveFeedback"},
+                                                           {liveBest_, "liveBest"},
+                                                           {liveThreat_, "liveThreat"}};
     for (auto [action, key] : switches) {
         action->setChecked(saved.value(key, action->isChecked()).toBool());
         connect(action, &QAction::toggled, this, [key](bool on) { QSettings().setValue(key, on); });
@@ -1702,13 +1728,23 @@ MainWindow::MainWindow()
         clearDrawOffers();
         refresh();
     });
+    // the help while playing needs Stockfish too
+    for (QAction *action : {liveBar_, liveFeedback_, liveBest_, liveThreat_}) {
+        if (!stockfishInstalled_) {
+            const QSignalBlocker blocker(action);
+            action->setChecked(false);
+            action->setEnabled(false);
+            action->setToolTip(tr("Stockfish is not installed, see the README."));
+        }
+        connect(action, &QAction::toggled, this, &MainWindow::refresh);
+    }
 
     // one width for the panel, the widest its contents want: in play, while reviewing, in the puzzles, the analysis
     // board and its editor, and with each text of the buttons that change it
     int width = 0;
     for (const std::string mode : {"play", "review", "puzzles", "analysis", "editor"})
         for (bool second : {false, true}) {
-            for (QWidget *widget : std::array<QWidget *, 4>{reviewBox_, nextKey_, retry_, playOn_})
+            for (QWidget *widget : std::array<QWidget *, 5>{reviewBox_, commentBox_, nextKey_, retry_, playOn_})
                 widget->setVisible(mode == "review");
             for (QWidget *widget : std::array<QWidget *, 4>{newGameBox_, takeBack_, resign_, offerDraw_})
                 widget->setVisible(mode == "play");
@@ -2838,6 +2874,9 @@ void MainWindow::refresh()
     Board shown = shownBoard();
     if (!wrongMove_.isNull() && viewPly_ < 0)
         shown.makeMove(wrongMove_);
+    askLive();
+    if (helping() && !gameOver())
+        rated_ = false;
     if (editing_)
         view_->setPieces(editSquares_);
     else
@@ -2882,6 +2921,8 @@ void MainWindow::refresh()
     } else if (reviewing_ && !reviewFinished()) {
         const auto done = std::count_if(evals_.begin(), evals_.end(), [](const auto &e) { return e.has_value(); });
         text += '\n' + tr("Reviewing: %1 of %2 positions.").arg(done).arg(evals_.size());
+    } else if (helping() && !stockfishError_.isEmpty()) {
+        text += '\n' + stockfishError_;
     }
     status_->setText(text);
     // the opening of the shown position, or the last named one before it, without a wrong move shown; in the puzzles
@@ -2944,7 +2985,7 @@ void MainWindow::refresh()
         moves_->setItem(moveCell(-1).first, 0, new QTableWidgetItem(QStringLiteral("…")));
     for (int i = 0; i < int(sans_.size()); ++i) {
         auto *item = new QTableWidgetItem(sans_[i]);
-        if (reviewing_ && i < int(labels_.size()) && labels_[i]) {
+        if ((reviewing_ || (helping() && liveFeedback_->isChecked())) && i < int(labels_.size()) && labels_[i]) {
             item->setData(labelRole, int(*labels_[i]));
             item->setToolTip(QStringLiteral("%1 (%2 \u2192 %3)")
                                  .arg(labelName(*labels_[i]), scoreText(evals_[i]->front().score, sideAt(i)),
@@ -3585,7 +3626,7 @@ void MainWindow::keepGame()
 
 void MainWindow::keepReview()
 {
-    if (keptPath_.isEmpty() || !QSettings().value("keepGames", false).toBool() || maiaScoring_)
+    if (!reviewing_ || keptPath_.isEmpty() || !QSettings().value("keepGames", false).toBool() || maiaScoring_)
         return;
     std::vector<double> wins;
     for (int i = 0; i < int(evals_.size()); ++i) {
@@ -3781,7 +3822,7 @@ void MainWindow::reviewClicked()
 
 void MainWindow::stopReview()
 {
-    stockfish_->clear();
+    clearLive();
     maiaReview_->cancel();
     maiaScoring_ = false;
     maiaScores_.reset();
@@ -3790,10 +3831,6 @@ void MainWindow::stopReview()
     maiaReviewError_.clear();
     reviewing_ = false;
     stockfishError_.clear();
-    evals_.clear();
-    labels_.clear();
-    threatEvals_.clear();
-    threatAsked_.clear();
     accuracy_.reset();
     retryPly_ = -1;
     retryMove_ = {};
@@ -3802,6 +3839,138 @@ void MainWindow::stopReview()
     branchPly_ = -1;
     branch_.clear();
     branchShown_ = 0;
+}
+
+// whether the game shows Stockfish's help: any switch of Settings > While playing on, in a game against Maia-3, not
+// in a drill's book moves
+bool MainWindow::helping() const
+{
+    return stockfishInstalled_ && maiaInstalled_ && !reviewing_ && !puzzles_ && !analysis_ && !replay_ && !drilling() &&
+           (liveBar_->isChecked() || liveFeedback_->isChecked() || liveBest_->isChecked() || liveThreat_->isChecked());
+}
+
+// Asks Stockfish, as the review does, for what the help shows, each position once: the shown position and the latest,
+// each with the two before it for the labels of their moves, the latest first; and on the user's turn what the side
+// that just moved threatens. Moves taken back drop their evaluations, and the searches still running, which may be
+// of them.
+void MainWindow::askLive()
+{
+    if (reviewing_)
+        return;
+    if (!helping()) {
+        if (!liveAsked_.empty())
+            clearLive();
+        return;
+    }
+    std::string fen;
+    const std::vector<Move> moves = movesFromStart(board_, fen);
+    // moves taken back
+    size_t same = 0;
+    while (same < liveLine_.size() && same < moves.size() && liveLine_[same] == moves[same])
+        ++same;
+    if (same < liveLine_.size()) {
+        stockfish_->clear();
+        evals_.resize(same + 1);
+        threatEvals_.resize(same);
+        threatAsked_.resize(same);
+        liveAsked_.resize(same + 1);
+        for (size_t p = 0; p < liveAsked_.size(); ++p)
+            liveAsked_[p] = evals_[p].has_value();
+        for (size_t i = 0; i < threatAsked_.size(); ++i)
+            threatAsked_[i] = threatEvals_[i].has_value();
+        liveThreatRequest_.clear();
+        liveThreatEval_.reset();
+    }
+    const bool changed = liveAsked_.empty() || moves != liveLine_;
+    liveLine_ = moves;
+    evals_.resize(moves.size() + 1);
+    liveAsked_.resize(moves.size() + 1);
+    threatEvals_.resize(moves.size());
+    threatAsked_.resize(moves.size());
+    if (changed) {
+        Board start;
+        start.setFen(fen);
+        bookMoves_ = openingBook().bookMoves(start, moves);
+    }
+
+    // where the game has ended there is nothing to ask
+    bool settled = false;
+    const auto ask = [&](int ply) {
+        if (ply < 0 || liveAsked_[size_t(ply)])
+            return;
+        liveAsked_[size_t(ply)] = true;
+        Board board = positionAt(ply);
+        if (board.result() == Result::Checkmate) {
+            evals_[size_t(ply)] = Evaluation{EngineLine{Score{true, 0}, {}}};
+            settled = true;
+        } else if (board.result() == Result::Stalemate) {
+            evals_[size_t(ply)] = Evaluation{EngineLine{}};
+            settled = true;
+        } else {
+            std::string start;
+            QStringList uci;
+            for (Move m : movesFromStart(board, start))
+                uci << QString::fromStdString(uciName(m));
+            stockfish_->evaluate(ply, QString::fromStdString(start), uci, true);
+        }
+    };
+    for (int base : {shownPly(), int(moves.size())})
+        for (int ply = base - 2; ply <= base; ++ply)
+            ask(ply);
+    if (changed || settled)
+        updateReview();
+
+    // the threat, from a search of the latest position with the other side to move; none in check
+    std::optional<Board> passed;
+    if (liveThreat_->isChecked() && !gameOver() && board_.sideToMove() == user_ && !botThinking() && !board_.inCheck()) {
+        passed = board_;
+        passed->makeNullMove();
+    }
+    if (const QString request = passed ? QString::fromStdString(passed->fen()) : QString(); request != liveThreatRequest_) {
+        liveThreatRequest_ = request;
+        liveThreatEval_.reset();
+        ++liveThreatId_;
+        if (passed)
+            stockfish_->evaluateLine(liveThreatIds + liveThreatId_, request, {});
+    }
+}
+
+// Stockfish's searches stopped, and what was asked for the review or the help dropped
+void MainWindow::clearLive()
+{
+    stockfish_->clear();
+    evals_.clear();
+    labels_.clear();
+    threatEvals_.clear();
+    threatAsked_.clear();
+    liveAsked_.clear();
+    liveLine_.clear();
+    liveThreatRequest_.clear();
+    liveThreatEval_.reset();
+    ++liveThreatId_;
+}
+
+// The help as the switches have it: the shown position's evaluation on the bar, the shown move's badge and the
+// review's comment on it, and on the user's turn in the latest position Stockfish's best move and the threat
+void MainWindow::showLive(const Board &shown)
+{
+    const int ply = shownPly();
+    if (liveBar_->isChecked())
+        view_->setEvaluation(barWin(evals_[size_t(ply)], sideAt(ply)), whiteWin(ply) ? barText(evals_[size_t(ply)]->front().score, sideAt(ply)) : QString());
+    if (liveFeedback_->isChecked()) {
+        if (ply > 0 && ply - 1 < int(labels_.size()) && labels_[size_t(ply - 1)])
+            view_->setBadge(shown.lastMove().to, *labels_[size_t(ply - 1)]);
+        showComment(moveComment(ply));
+    }
+    const bool userTurn = viewPly_ < 0 && !gameOver() && board_.sideToMove() == user_ && !botThinking();
+    if (liveBest_->isChecked() && userTurn && whiteWin(ply) && !evals_[size_t(ply)]->front().moves.empty()) {
+        const Move best = evals_[size_t(ply)]->front().moves.front();
+        view_->setHint(best.from, best.to);
+    }
+    if (liveThreat_->isChecked() && userTurn && liveThreatEval_ && !liveThreatEval_->empty() && !liveThreatEval_->front().moves.empty()) {
+        const Move threat = liveThreatEval_->front().moves.front();
+        view_->setThreat(threat.from, threat.to);
+    }
 }
 
 void MainWindow::evaluated(int id, const std::vector<EngineLine> &lines)
@@ -4236,25 +4405,29 @@ void MainWindow::refreshReview(const Board &shown)
     std::vector<QWidget *> play = {gameBox_, newGameBox_, takeBack_, gameOver() ? playOn_ : resign_, review_};
     if (drawsOn())
         play.push_back(offerDraw_);
+    if (helping() && liveFeedback_->isChecked())
+        play.push_back(commentBox_);
     const std::vector<QWidget *> sets[] = {play,
-                                           {gameBox_, reviewBox_, nextKey_, retry_, playOn_, review_},
+                                           {gameBox_, reviewBox_, commentBox_, nextKey_, retry_, playOn_, review_},
                                            {puzzleBox_},
                                            {analysisBox_},
                                            {editorBox_}};
     const std::vector<QWidget *> &visible = sets[reviewing_ ? 1 : puzzles_ ? 2 : editing_ ? 4 : analysis_ ? 3 : 0];
     gameBox_->setTitle(reviewing_ ? tr("Review") : QString());
     for (QWidget *widget : std::initializer_list<QWidget *>{gameBox_, newGameBox_, takeBack_, resign_, offerDraw_, playOn_, review_, reviewBox_,
-                                                            nextKey_, retry_, puzzleBox_, analysisBox_, editorBox_})
+                                                            commentBox_, nextKey_, retry_, puzzleBox_, analysisBox_, editorBox_})
         if (std::find(visible.begin(), visible.end(), widget) == visible.end())
             widget->setVisible(false);
     for (QWidget *widget : visible)
         widget->setVisible(true);
-    view_->setEvaluationBar(reviewing_ || (analysis_ && !editing_ && stockfishInstalled_));
+    view_->setEvaluationBar(reviewing_ || (analysis_ && !editing_ && stockfishInstalled_) || (helping() && liveBar_->isChecked()));
     view_->setHint(-1, -1);
     view_->setThreat(-1, -1);
     view_->setBadge(-1);
     if (!reviewing_) {
         graphTabs_->setVisible(false);
+        if (helping())
+            showLive(shown);
         return;
     }
 

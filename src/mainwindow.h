@@ -209,6 +209,12 @@ private:
     chess::Color sideAt(int ply) const { return ply % 2 == 0 ? firstSide_ : chess::opposite(firstSide_); }
     void reviewClicked();
     void stopReview();
+    // Stockfish's help while playing, by the switches of Settings > While playing: whether a game shows it, asking
+    // for what it shows, dropping what was asked, and showing it
+    bool helping() const;
+    void askLive();
+    void clearLive();
+    void showLive(const chess::Board &shown);
     void evaluated(int id, const std::vector<chess::EngineLine> &lines);
     void updateReview();
     std::optional<double> whiteWin(int ply) const;
@@ -348,6 +354,14 @@ private:
     // search, unknown until searched and for the other moves
     std::vector<std::optional<chess::Evaluation>> threatEvals_;
     std::vector<bool> threatAsked_;
+    // while playing, the review's evaluations, labels and threats above are filled as the switches need them: the
+    // positions asked for, the moves they were asked for, and what the side that just moved threatens on the user's
+    // turn, as the position searched (empty for none), the number of its request and Stockfish's line
+    std::vector<bool> liveAsked_;
+    std::vector<chess::Move> liveLine_;
+    QString liveThreatRequest_;
+    int liveThreatId_ = 0;
+    std::optional<chess::Evaluation> liveThreatEval_;
     // the branch: each move with Stockfish's evaluation of the position after it, its label and what it threatens as
     // for the game's moves, and the ids of Stockfish's requests for them, so that answers for moves since cut from
     // the branch are dropped
@@ -379,6 +393,10 @@ private:
     QAction *sound_;
     QAction *pieceIcons_;
     QAction *keepGames_;
+    QAction *liveBar_;
+    QAction *liveFeedback_;
+    QAction *liveBest_;
+    QAction *liveThreat_;
     // the Game menu
     QAction *newGame_;
     QAction *open_;
