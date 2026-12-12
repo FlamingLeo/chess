@@ -2257,7 +2257,7 @@ QString MainWindow::puzzleStatus() const
         if (showingSolution_)
             return tr("The solution…");
         if (lastMoveWrong_)
-            return tr("That's not the move. Try something else.");
+            return tr("Wrong move. Try something else.");
         if (board_.plies() >= 2)
             return tr("Best move! Keep going…");
         const QString find = tr("Find the best move for %1.").arg(user_ == White ? tr("White") : tr("Black"));
@@ -3717,9 +3717,9 @@ QString MainWindow::statusText(Result result) const
     if (flagged_) {
         if (*flagged_ == user_)
             return board_.canMate(opposite(user_)) ? tr("Your time ran out. %1 wins.").arg(opponent)
-                                                   : tr("Draw: your time ran out, but %1 cannot checkmate.").arg(opponent);
+                                                   : tr("Draw: time out, no mate possible.");
         return board_.canMate(user_) ? tr("%1's time ran out. You win.").arg(opponent)
-                                     : tr("Draw: %1's time ran out, but you cannot checkmate.").arg(opponent);
+                                     : tr("Draw: time out, no mate possible.");
     }
     switch (result) {
     case Result::Checkmate:
@@ -3731,7 +3731,7 @@ QString MainWindow::statusText(Result result) const
     case Result::Repetition:
         return tr("Draw by threefold repetition.");
     case Result::InsufficientMaterial:
-        return tr("Draw: neither side has enough material to checkmate.");
+        return tr("Draw by insufficient material.");
     case Result::Ongoing:
         break;
     }
@@ -3739,14 +3739,14 @@ QString MainWindow::statusText(Result result) const
         if (board_.sideToMove() != user_)
             return tr("%1 plays the book move…").arg(opponent);
         if (drillTries_ == 1)
-            return tr("That's not the book move. Its piece is circled.");
+            return tr("Wrong move. Its piece is circled.");
         if (drillTries_ >= 2)
-            return tr("That's not the book move. The arrow shows it.");
+            return tr("Wrong move. The arrow shows it.");
         return tr("Play the book move for %1.").arg(user_ == White ? tr("White") : tr("Black"));
     }
     const QString color = user_ == White ? tr("White") : tr("Black");
     if (waiting_ && !maiaInstalled_)
-        return tr("Maia-3 is not installed, see the README.");
+        return tr("Maia-3 is missing, see the README.");
     if (waiting_)
         return board_.sideToMove() == user_ ? tr("Press New game or move (%1).").arg(color) : tr("Press New game or premove (%1).").arg(color);
     if (board_.sideToMove() != user_) {
