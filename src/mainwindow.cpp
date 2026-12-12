@@ -1138,7 +1138,6 @@ MainWindow::MainWindow()
     start_ = new QPushButton(tr("New game"));
     start_->setObjectName("start");
     start_->setEnabled(maiaInstalled_);
-    start_->setToolTip(tr("Start a new game (%1)").arg(newGame_->shortcut().toString(QKeySequence::NativeText)));
     drill_ = new QPushButton(tr("Drill opening"));
     drill_->setObjectName("drill");
     drill_->setToolTip(tr("Find your side's moves of the opening; wrong moves are taken back"));
@@ -2877,6 +2876,10 @@ void MainWindow::refresh()
     askLive();
     if (helping() && !gameOver())
         rated_ = false;
+    // Start for the game waiting for its first move, else New game
+    const bool waits = waiting_ && !gameOver();
+    start_->setText(waits ? tr("Start") : tr("New game"));
+    start_->setToolTip((waits ? tr("Start the game (%1)") : tr("Start a new game (%1)")).arg(newGame_->shortcut().toString(QKeySequence::NativeText)));
     if (editing_)
         view_->setPieces(editSquares_);
     else
@@ -3748,7 +3751,7 @@ QString MainWindow::statusText(Result result) const
     if (waiting_ && !maiaInstalled_)
         return tr("Maia-3 is missing, see the README.");
     if (waiting_)
-        return board_.sideToMove() == user_ ? tr("Press New game or move (%1).").arg(color) : tr("Press New game or premove (%1).").arg(color);
+        return board_.sideToMove() == user_ ? tr("Press Start or move (%1).").arg(color) : tr("Press Start or premove (%1).").arg(color);
     if (board_.sideToMove() != user_) {
         if (!maiaError_.isEmpty())
             return maiaError_;
