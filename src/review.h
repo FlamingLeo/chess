@@ -194,6 +194,76 @@ std::vector<std::string> practicalMoves(const MoveChances &chances, int rating, 
 std::optional<double> practicalChances(const MoveChances &chances, int rating, const Evaluation &lines, const Evaluation &extra, Move played,
                                        Score after);
 
+// Moves by rating, as maiachess.com's analysis shows them (CSSLab/maia-platform-frontend): which moves players of
+// each rating play in a position, by Maia-3, and what Stockfish makes of them. A move is good if it loses at most
+// goodLoss (Good or better) and a mistake if it loses more (Mistake or worse) than mistakeLoss.
+inline constexpr double goodLoss = 0.05;
+inline constexpr double mistakeLoss = 0.10;
+// the chart draws the moves some rating plays at least chartShare of the time, at most chartMost, and may add a
+// mistake some rating plays at least chartMistakeShare of the time
+inline constexpr double chartShare = 0.15;
+inline constexpr double chartMistakeShare = 0.05;
+inline constexpr int chartMost = 6;
+// the likeliest moves at each rating that the note weighs
+inline constexpr int noteTop = 4;
+
+// The moves to have Stockfish score for the chart and its note: each rating's noteTop likeliest, and every move
+// some rating plays at least chartMistakeShare of the time; the move with the highest chance at any rating first.
+std::vector<std::string> ratingMoves(const MoveChances &chances);
+
+// A move scored by Stockfish for the mover, and the chances it loses against the best scored move, 0 to 1
+struct ScoredMove {
+    std::string move; // UCI notation
+    Score score;
+    double lost = 0;
+};
+// The first moves of `lines` and of each of `extra`, scored for the mover, and the move played, scored by `after`,
+// the score of the position after it for the opponent; each once, the move played by `after`; the best first.
+std::vector<ScoredMove> scoredMoves(const Evaluation &lines, const std::vector<const Evaluation *> &extra, Move played, Score after);
+
+// The chart's moves: the best scored move, then the move with the highest chance at any rating and every other
+// move some rating plays at least chartShare of the time, the highest chance first, at most chartMost; the move
+// played in place of the last if it is not among them; and where there is room and none of them is a mistake, the
+// mistake with the highest chance at any rating if that is at least chartMistakeShare.
+std::vector<std::string> chartMoves(const MoveChances &chances, const std::vector<ScoredMove> &scored, const std::string &played);
+
+// What a position asks of players, for the note under the chart, by the rules of maiachess.com's note with win
+// chances in place of its own scale:
+// - the good moves, the best first, at most 3, and what they get by their mean score in pawns: over 3 decisive, over
+//   1.5 winning, over 0.35 an advantage, from -0.35 equal, from -1.5 defending, else resisting;
+// - who finds one, by the ratings at which Maia-3's likeliest scored move is good: all, those from a rating up,
+//   some, or none; who finds the best move where that is fewer ratings and the second good move does not keep the
+//   chances (loses more than 0.02);
+// - a likely mistake: weighing each rating's noteTop likeliest scored moves by their chances there, added over the
+//   ratings, the likeliest move that is not good if it is a mistake, else the likeliest mistake of the noteTop
+//   likeliest, where its mean chance over the ratings is over 0.5/9; and whether two or more mistakes hold over 40%
+//   of it all;
+// - without a mistake, a likely move that is not good where not all ratings find a good one and some rating plays
+//   a move other than the best over 0.1 of the time, or at over 4/9 of the ratings the second or third
+//   likeliest move is not good and played at most 0.08 less than the likeliest: the move that is so most often,
+//   else the likeliest that is not good;
+// - whether the likeliest move of it all is a mistake, which the note then says first.
+// Empty without scored moves.
+struct PositionNote {
+    enum class Outcome { Decisive, Winning, Advantage, Equal, Defending, Resisting };
+    // the ratings that find a move: none, some, those from a rating up, or all
+    enum class Finding { None, Some, From, All };
+    struct Finders {
+        Finding who = Finding::None;
+        int from = 0; // the lowest rating with From
+        bool operator==(const Finders &) const = default;
+    };
+    std::vector<std::string> good;
+    Outcome outcome = Outcome::Equal;
+    Finders found;
+    std::optional<Finders> best;
+    std::string mistake;
+    bool manyMistakes = false;
+    std::string alternative;
+    bool mistakeFirst = false;
+};
+std::optional<PositionNote> positionNote(const MoveChances &chances, const std::vector<ScoredMove> &scored);
+
 // the score in centipawns, within ±1000, that has these chances in percent: the inverse of winPercent
 Score scoreOfWinPercent(double win);
 

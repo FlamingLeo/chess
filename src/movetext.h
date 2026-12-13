@@ -3,6 +3,7 @@
 #include <QColor>
 #include <QFont>
 #include <QString>
+#include <optional>
 
 #include "review.h"
 
@@ -17,8 +18,8 @@ struct TextLook {
     bool pieceIcons = false;
 };
 
-// a move, with its number if it has one, marked in a text
-QString markMove(const QString &move);
+// a move, with its number if it has one, marked in a text; in its label's colour if it has one, as a label word is
+QString markMove(const QString &move, std::optional<chess::Label> label = std::nullopt);
 // a word naming a label, marked in a text
 QString markLabel(chess::Label label, const QString &word);
 // a marked text as rich text, its lines broken at "\n"
@@ -27,3 +28,5 @@ QString richText(const QString &marked, const TextLook &look);
 QString movesText(const QString &moves, const TextLook &look);
 // the width of that line
 int movesWidth(const QString &moves, const TextLook &look);
+// the colour, or the first of its mixes with the text's colour that reads on the background at 4.5:1
+QColor readable(const QColor &color, const QColor &background, const QColor &text);

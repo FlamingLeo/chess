@@ -20,6 +20,7 @@ class EvalGraph;
 class InsightsWindow;
 class Maia;
 class MoveLine;
+class RatingGraph;
 class Stockfish;
 class TimeGraph;
 struct TextLook;
@@ -72,7 +73,7 @@ public:
     int shownPly() const { return viewPly_ >= 0 ? viewPly_ : board_.plies(); }
     // Maia-3 is scoring the reviewed game's moves
     bool maiaScoring() const { return maiaScoring_; }
-    // Stockfish is scoring Maia-3's likely moves for the practical chances
+    // Stockfish is scoring Maia-3's likely moves for the practical chances and the moves by rating
     bool practicalScoring() const;
     // Stockfish is searching what good moves threaten
     bool threatsSearching() const;
@@ -233,6 +234,7 @@ private:
     void updateReview();
     std::optional<double> whiteWin(int ply) const;
     void askPractical(int ply);
+    void askChart(int ply);
     void askThreat(int ply);
     std::optional<double> practicalWin(int ply) const;
     // a score as the comment shows it: its text from White's side, and who it says is ahead, 1 White, -1 Black, 0
@@ -262,10 +264,12 @@ private:
         QString best = {};
         QString reply = {};
         std::vector<std::array<QString, 4>> phases = {};
+        int chart = -1; // the game's move whose position the moves by rating are for, -1 for none
     };
     Comment moveComment(int ply) const;
     void showComment(const Comment &comment);
-    void sizeComment(int rows);
+    void showByRating(int i, const QColor &background);
+    void sizeComment(int rows, bool tabs);
     static void showChip(QLabel *label, const std::optional<Chip> &chip, const QString &none);
     void refreshReview(const chess::Board &shown);
     void showRating();
@@ -388,6 +392,8 @@ private:
     // for the practical chances, Stockfish's lines for the moves practicalMoves adds in each position before a move:
     // empty where it adds none, unknown until scored; no entries before Maia-3 has scored the game
     std::vector<std::optional<chess::Evaluation>> practicalEvals_;
+    // for the moves by rating, Stockfish's lines for the other moves ratingMoves gives, the same way
+    std::vector<std::optional<chess::Evaluation>> chartEvals_;
     // what each good move threatens: Stockfish's line in threatPosition after it, empty where there is nothing to
     // search, unknown until searched and for the other moves
     std::vector<std::optional<chess::Evaluation>> threatEvals_;
@@ -494,6 +500,15 @@ private:
     MoveLine *bestLine_;
     MoveLine *replyLine_;
     QFrame *phasesBox_;          // at the start, in the place of why and the lines
+    // in a review with Maia-3, the move's page or the moves by rating in the place of the sections above, and
+    // whether the user chose the latter
+    QTabBar *commentTabs_;
+    QWidget *byRatingPage_;
+    QFrame *ratingBox_;
+    RatingGraph *ratingGraph_;
+    QFrame *noteBox_;
+    QLabel *note_;
+    bool byRatingChosen_ = false;
     std::array<std::array<QLabel *, 4>, 4> phaseCells_;
     struct Preview {
         bool reply;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QWidget>
+#include <array>
 #include <optional>
 #include <vector>
 
@@ -85,4 +86,58 @@ private:
 
     std::vector<Bar> bars_;
     int current_ = 0;
+};
+
+// How often players of each rating play some moves in a position: a line per move over the ratings from 400 to
+// 2800, in the move's colour, the move played thicker and drawn last, with the move's name at its end in a smaller
+// font, moved up or down where names would overlap. A rating can have a vertical line with a caption. Hovering
+// shows each move's chance at the nearest rating. It is at least as high as its names.
+class RatingGraph : public QWidget {
+    Q_OBJECT
+
+public:
+    static constexpr int ratingCount = 13; // 400 to 2800 in steps of 200
+    struct Line {
+        QString move;
+        std::array<double, ratingCount> chances{}; // 0 to 1
+        QColor color;
+        bool played = false;
+    };
+
+    explicit RatingGraph(QWidget *parent = nullptr);
+    void setLines(std::vector<Line> lines);
+    const std::vector<Line> &lines() const { return lines_; }
+    // the rating with a line, 0 for none, and its caption
+    void setMarker(int rating, const QString &caption);
+    int marker() const { return marker_; }
+    const QString &markerCaption() const { return markerCaption_; }
+    // piece images in the moves' names in place of their letters
+    void setPieceIcons(bool on);
+    // the chance in percent at the top: the smallest of 20, 40, 60, 80 and 100 that no line goes over
+    int top() const;
+    // where a line is at the k-th rating, where its name is drawn, and the marker's x
+    QPointF pointAt(size_t line, size_t k) const;
+    QRectF nameRect(size_t line) const;
+    qreal markerX() const;
+    // the chances at the rating nearest a point, as in "1200: Bxf3 39%, Nd7 20%", the likeliest first
+    QString textAt(QPointF point) const;
+    QSize sizeHint() const override { return {280, 130}; }
+    QSize minimumSizeHint() const override;
+
+protected:
+    bool event(QEvent *event) override;
+    void paintEvent(QPaintEvent *event) override;
+
+private:
+    QFont smallFont() const;
+    QFont nameFont(const Line &line) const;
+    qreal nameWidth(const Line &line) const;
+    QRectF plot() const;
+    qreal xOf(double k) const;
+    qreal yOf(double chance) const;
+    std::vector<qreal> nameMiddles() const;
+    std::vector<Line> lines_;
+    int marker_ = 0;
+    QString markerCaption_;
+    bool pieceIcons_ = false;
 };

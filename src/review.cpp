@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
+#include <set>
 
 namespace chess {
 
@@ -662,6 +664,215 @@ std::optional<double> practicalChances(const MoveChances &chances, int rating, c
         weight += chance;
     }
     return weight > 0 ? std::optional(sum / weight) : std::nullopt;
+}
+
+namespace {
+
+// each move's highest chance at any rating
+std::map<std::string, double> peakChances(const MoveChances &chances)
+{
+    std::map<std::string, double> peak;
+    for (const auto &atRating : chances)
+        for (const auto &[name, chance] : atRating)
+            peak[name] = std::max(peak[name], chance);
+    return peak;
+}
+
+// the moves by their highest chance at any rating, then by name
+std::vector<std::string> byPeak(const std::map<std::string, double> &peak)
+{
+    std::vector<std::string> out;
+    for (const auto &entry : peak)
+        out.push_back(entry.first);
+    std::stable_sort(out.begin(), out.end(), [&](const std::string &a, const std::string &b) { return peak.at(a) > peak.at(b); });
+    return out;
+}
+
+const ScoredMove *findScored(const std::vector<ScoredMove> &scored, const std::string &move)
+{
+    const auto it = std::find_if(scored.begin(), scored.end(), [&](const ScoredMove &m) { return m.move == move; });
+    return it == scored.end() ? nullptr : &*it;
+}
+
+bool isMistake(const std::vector<ScoredMove> &scored, const std::string &move)
+{
+    const ScoredMove *m = findScored(scored, move);
+    return m && m->lost > mistakeLoss;
+}
+
+} // namespace
+
+std::vector<std::string> ratingMoves(const MoveChances &chances)
+{
+    const std::map<std::string, double> peak = peakChances(chances);
+    std::set<std::string> wanted;
+    for (const auto &atRating : chances) {
+        std::vector<std::pair<std::string, double>> sorted = atRating;
+        std::stable_sort(sorted.begin(), sorted.end(), [](const auto &a, const auto &b) { return a.second > b.second; });
+        for (size_t k = 0; k < sorted.size() && k < size_t(noteTop); ++k)
+            wanted.insert(sorted[k].first);
+    }
+    std::vector<std::string> out;
+    for (const std::string &name : byPeak(peak))
+        if (wanted.count(name) || peak.at(name) >= chartMistakeShare)
+            out.push_back(name);
+    return out;
+}
+
+std::vector<ScoredMove> scoredMoves(const Evaluation &lines, const std::vector<const Evaluation *> &extra, Move played, Score after)
+{
+    // the move played for the mover: a mate against the opponent as one for the mover
+    std::vector<ScoredMove> out{{uciName(played), after.mate ? Score{true, after.value <= 0 ? 1 - after.value : -after.value} : Score{false, -after.value}}};
+    std::vector<const Evaluation *> all{&lines};
+    all.insert(all.end(), extra.begin(), extra.end());
+    for (const Evaluation *scored : all)
+        for (const EngineLine &line : *scored)
+            if (!line.moves.empty() && !findScored(out, uciName(line.moves.front())))
+                out.push_back({uciName(line.moves.front()), line.score});
+    std::stable_sort(out.begin(), out.end(), [](const ScoredMove &a, const ScoredMove &b) { return winPercent(a.score) > winPercent(b.score); });
+    for (ScoredMove &m : out)
+        m.lost = std::max(0.0, winPercent(out.front().score) - winPercent(m.score)) / 100;
+    return out;
+}
+
+std::vector<std::string> chartMoves(const MoveChances &chances, const std::vector<ScoredMove> &scored, const std::string &played)
+{
+    const std::map<std::string, double> peak = peakChances(chances);
+    const std::vector<std::string> likely = byPeak(peak);
+    std::vector<std::string> out;
+    if (!scored.empty())
+        out.push_back(scored.front().move);
+    for (size_t k = 0; k < likely.size() && int(out.size()) < chartMost; ++k)
+        if ((k == 0 || peak.at(likely[k]) >= chartShare) && std::find(out.begin(), out.end(), likely[k]) == out.end())
+            out.push_back(likely[k]);
+    if (std::find(out.begin(), out.end(), played) == out.end()) {
+        if (int(out.size()) == chartMost)
+            out.back() = played;
+        else
+            out.push_back(played);
+    }
+    // a likely mistake where none is drawn
+    if (int(out.size()) < chartMost && std::none_of(out.begin(), out.end(), [&](const std::string &m) { return isMistake(scored, m); }))
+        for (const std::string &name : likely)
+            if (peak.at(name) >= chartMistakeShare && isMistake(scored, name)) {
+                out.push_back(name);
+                break;
+            }
+    return out;
+}
+
+std::optional<PositionNote> positionNote(const MoveChances &chances, const std::vector<ScoredMove> &scored)
+{
+    if (scored.empty())
+        return std::nullopt;
+    using Finding = PositionNote::Finding;
+    PositionNote note;
+    const std::string &best = scored.front().move;
+    const auto isGood = [&](const std::string &move) {
+        const ScoredMove *m = findScored(scored, move);
+        return m && m->lost <= goodLoss;
+    };
+
+    // the good moves and their mean score in pawns, a mate as 100
+    double sum = 0;
+    for (const ScoredMove &m : scored)
+        if (m.lost <= goodLoss && note.good.size() < 3) {
+            note.good.push_back(m.move);
+            sum += m.score.mate ? (m.score.value > 0 ? 100 : -100) : m.score.value / 100.0;
+        }
+    const double mean = sum / double(note.good.size());
+    using Outcome = PositionNote::Outcome;
+    note.outcome = mean > 3      ? Outcome::Decisive
+                   : mean > 1.5  ? Outcome::Winning
+                   : mean > 0.35 ? Outcome::Advantage
+                   : mean >= -0.35 ? Outcome::Equal
+                   : mean >= -1.5  ? Outcome::Defending
+                                   : Outcome::Resisting;
+
+    // at each rating the scored moves by their chances there: whether the likeliest is good or the best, the
+    // chances of the noteTop likeliest added up, and the moves that are not good but played nearly as often
+    const size_t ratings = chances.size();
+    std::vector<bool> goodFirst(ratings), bestFirst(ratings);
+    int nearTop = 0;
+    double otherTop = 0;
+    std::map<std::string, double> weight;
+    std::map<std::string, int> near;
+    for (size_t r = 0; r < ratings; ++r) {
+        std::vector<std::pair<std::string, double>> sorted;
+        for (const auto &entry : chances[r])
+            if (findScored(scored, entry.first))
+                sorted.push_back(entry);
+        std::stable_sort(sorted.begin(), sorted.end(), [](const auto &a, const auto &b) { return a.second > b.second; });
+        if (sorted.empty())
+            continue;
+        const auto &[top, topChance] = sorted.front();
+        goodFirst[r] = isGood(top);
+        bestFirst[r] = top == best;
+        if (top != best)
+            otherTop = std::max(otherTop, topChance);
+        for (size_t k = 0; k < sorted.size() && k < size_t(noteTop); ++k)
+            weight[sorted[k].first] += sorted[k].second;
+        for (size_t k = 1; k < sorted.size() && k < 3; ++k)
+            if (!isGood(sorted[k].first) && topChance - sorted[k].second <= 0.08) {
+                ++near[sorted[k].first];
+                ++nearTop;
+                break;
+            }
+    }
+    const auto finders = [&](const std::vector<bool> &first) {
+        size_t from = ratings;
+        while (from > 0 && first[from - 1])
+            --from;
+        if (from == 0)
+            return PositionNote::Finders{Finding::All};
+        if (from < ratings)
+            return PositionNote::Finders{Finding::From, ratingGrid[from]};
+        return PositionNote::Finders{std::count(first.begin(), first.end(), true) ? Finding::Some : Finding::None};
+    };
+    note.found = finders(goodFirst);
+    const bool closeSecond = note.good.size() >= 2 && findScored(scored, note.good[1])->lost <= 0.02;
+    if (std::count(bestFirst.begin(), bestFirst.end(), true) < std::count(goodFirst.begin(), goodFirst.end(), true) && !closeSecond)
+        note.best = finders(bestFirst);
+
+    // a likely mistake, the moves by their added chances
+    std::vector<std::pair<std::string, double>> weighed(weight.begin(), weight.end());
+    std::stable_sort(weighed.begin(), weighed.end(), [](const auto &a, const auto &b) { return a.second > b.second; });
+    const double likely = 0.5 / 9 * double(ratings);
+    const auto firstNotGood = std::find_if(weighed.begin(), weighed.end(), [&](const auto &w) { return !isGood(w.first); });
+    if (firstNotGood != weighed.end() && isMistake(scored, firstNotGood->first) && firstNotGood->second > likely) {
+        note.mistake = firstNotGood->first;
+    } else {
+        for (size_t k = 0; k < weighed.size() && k < size_t(noteTop); ++k)
+            if (weighed[k].second > likely && isMistake(scored, weighed[k].first)) {
+                note.mistake = weighed[k].first;
+                break;
+            }
+    }
+    double total = 0, mistakes = 0;
+    int count = 0;
+    for (const auto &[name, w] : weighed) {
+        total += w;
+        if (isMistake(scored, name)) {
+            mistakes += w;
+            ++count;
+        }
+    }
+    note.manyMistakes = count >= 2 && mistakes / total > 0.4;
+    note.mistakeFirst = !weighed.empty() && isMistake(scored, weighed.front().first);
+
+    // else a likely alternative that is not good
+    if (note.mistake.empty() &&
+        ((note.found.who != Finding::All && otherTop > 0.1) || (note.found.who == Finding::All && double(nearTop) / double(ratings) > 4.0 / 9))) {
+        int most = 0;
+        for (const auto &[name, count] : near)
+            if (count > most) {
+                most = count;
+                note.alternative = name;
+            }
+        if (note.alternative.empty() && firstNotGood != weighed.end())
+            note.alternative = firstNotGood->first;
+    }
+    return note;
 }
 
 Score scoreOfWinPercent(double win)

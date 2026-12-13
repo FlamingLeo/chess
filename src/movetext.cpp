@@ -19,6 +19,13 @@ namespace {
 constexpr QChar moveStart(0xe000), moveEnd(0xe001), labelStart(0xe002), labelEnd(0xe003);
 constexpr char16_t labelBase = 0xe010;
 
+// the label a mark's character names, if it names one
+std::optional<Label> markedLabel(QChar c)
+{
+    const int k = c.unicode() - labelBase;
+    return k >= 0 && k < chess::labelCount ? std::optional(Label(k)) : std::nullopt;
+}
+
 bool hasPiece(const QString &moves)
 {
     static const QString letters = QStringLiteral("NBRQK");
@@ -77,7 +84,8 @@ double contrast(const QColor &a, const QColor &b)
     return (std::max(x, y) + 0.05) / (std::min(x, y) + 0.05);
 }
 
-// the colour, or the first of its mixes with the text's colour that reads on the background at 4.5:1
+} // namespace
+
 QColor readable(const QColor &color, const QColor &background, const QColor &text)
 {
     for (int step = 0; step <= 20; ++step) {
@@ -89,11 +97,9 @@ QColor readable(const QColor &color, const QColor &background, const QColor &tex
     return text;
 }
 
-} // namespace
-
-QString markMove(const QString &move)
+QString markMove(const QString &move, std::optional<Label> label)
 {
-    return moveStart + move + moveEnd;
+    return moveStart + (label ? QString(QChar(char16_t(labelBase + int(*label)))) : QString()) + move + moveEnd;
 }
 
 QString markLabel(Label label, const QString &word)
@@ -112,15 +118,23 @@ QString richText(const QString &marked, const TextLook &look)
         if (marked[i] == moveStart) {
             flush();
             const qsizetype end = marked.indexOf(moveEnd, i);
-            // the number with its move
-            const QString move = marked.mid(i + 1, end - i - 1).replace(' ', QChar(0xa0));
+            // the number with its move, in its label's colour
+            const std::optional<Label> label = markedLabel(marked[i + 1]);
+            const qsizetype from = label ? i + 2 : i + 1;
+            const QString move = marked.mid(from, end - from).replace(' ', QChar(0xa0));
+            const QColor ink = label ? readable(labelColor(*label), look.background, look.text) : look.text;
             QFont bold = look.font;
             bold.setBold(true);
-            html += look.pieceIcons && hasPiece(move) ? movesImage(move, bold, look.text, look.ratio) : QStringLiteral("<b>%1</b>").arg(move.toHtmlEscaped());
+            if (look.pieceIcons && hasPiece(move))
+                html += movesImage(move, bold, ink, look.ratio);
+            else if (label)
+                html += QStringLiteral("<b><span style=\"color: %1\">%2</span></b>").arg(ink.name(), move.toHtmlEscaped());
+            else
+                html += QStringLiteral("<b>%1</b>").arg(move.toHtmlEscaped());
             i = end;
         } else if (marked[i] == labelStart) {
             flush();
-            const Label label = Label(marked[i + 1].unicode() - labelBase);
+            const Label label = *markedLabel(marked[i + 1]);
             const qsizetype end = marked.indexOf(labelEnd, i);
             html += QStringLiteral("<span style=\"color: %1\">%2</span>")
                         .arg(readable(labelColor(label), look.background, look.text).name(), marked.mid(i + 2, end - i - 2).toHtmlEscaped());

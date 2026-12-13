@@ -45,10 +45,12 @@
 #include <QTableWidget>
 #include <QTimer>
 #include <QToolButton>
+#include <QToolTip>
 #include <QVBoxLayout>
 #include <QWidgetAction>
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <random>
 #include <utility>
@@ -82,6 +84,17 @@ constexpr int sectionPad = 3;
 constexpr int sectionGap = 4;
 constexpr int rowGap = 2;
 
+// tabs as high as a line of text and a little more
+class CompactTabs : public QTabBar {
+protected:
+    QSize tabSizeHint(int index) const override
+    {
+        QSize size = QTabBar::tabSizeHint(index);
+        size.setHeight(fontMetrics().height() + 6);
+        return size;
+    }
+};
+
 // a label of one line that ends in "…" where its text does not fit
 class ElidedLabel : public QLabel {
 public:
@@ -103,6 +116,7 @@ constexpr int practicalIds = 1 << 20;
 constexpr int threatIds = 1 << 21;
 constexpr int branchIds = 1 << 22;
 constexpr int liveThreatIds = 1 << 23;
+constexpr int chartIds = 1 << 24;
 
 // shortest time from the start of Maia-3's turn until its move appears
 const struct {
@@ -916,6 +930,8 @@ MainWindow::MainWindow()
     moves_->setFocusPolicy(Qt::NoFocus);
     auto *moveDelegate = new MoveDelegate(moves_);
     moves_->setItemDelegate(moveDelegate);
+    // as low as its header and a row where the window is full, below its scroll bar's own height
+    moves_->setMinimumHeight(moves_->horizontalHeader()->sizeHint().height() + moves_->verticalHeader()->defaultSectionSize() + 2 * moves_->frameWidth());
 
     maiaInstalled_ = !Maia::program().isEmpty();
 
@@ -1058,7 +1074,7 @@ MainWindow::MainWindow()
     graphs_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     graphs_->addWidget(graph_);
     graphs_->addWidget(timeGraph_);
-    graphTabs_ = new QTabBar;
+    graphTabs_ = new CompactTabs;
     graphTabs_->setObjectName("graphTabs");
     graphTabs_->setDocumentMode(true);
     graphTabs_->setExpanding(false);
@@ -1247,12 +1263,58 @@ MainWindow::MainWindow()
     phaseCells_[0][3]->setText(tr("Black"));
     phases->setColumnStretch(1, 1);
 
+    // in a review with Maia-3, tabs for the move's page and the moves by rating: the chart, and the note under it
+    commentTabs_ = new CompactTabs;
+    commentTabs_->setObjectName("commentTabs");
+    commentTabs_->setDocumentMode(true);
+    commentTabs_->setExpanding(false);
+    commentTabs_->setDrawBase(false);
+    commentTabs_->addTab(tr("Move"));
+    commentTabs_->addTab(tr("By rating"));
+    commentTabs_->setTabToolTip(1, tr("How often players of each rating play the likely moves here, by Maia-3"));
+    commentTabs_->hide();
+    connect(commentTabs_, &QTabBar::currentChanged, this, [this](int index) {
+        byRatingChosen_ = index == 1;
+        refresh();
+    });
+    ratingBox_ = section("ratingBox");
+    auto *ratingLayout = new QVBoxLayout(ratingBox_);
+    ratingLayout->setContentsMargins(4, sectionPad, 4, sectionPad);
+    ratingGraph_ = new RatingGraph;
+    ratingGraph_->setObjectName("ratingGraph");
+    ratingLayout->addWidget(ratingGraph_);
+    noteBox_ = section("noteBox");
+    auto *noteLayout = new QHBoxLayout(noteBox_);
+    noteLayout->setContentsMargins(6, sectionPad, 6, sectionPad);
+    note_ = text("note", font());
+    note_->setTextFormat(Qt::RichText);
+    note_->setWordWrap(true);
+    note_->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    note_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    noteLayout->addWidget(note_);
+    byRatingPage_ = new QWidget;
+    byRatingPage_->setObjectName("byRatingPage");
+    auto *byRatingLayout = new QVBoxLayout(byRatingPage_);
+    byRatingLayout->setContentsMargins(0, 0, 0, 0);
+    byRatingLayout->setSpacing(sectionGap);
+    byRatingLayout->addWidget(ratingBox_, 1);
+    byRatingLayout->addWidget(noteBox_);
+    byRatingPage_->hide();
+
     auto *commentLayout = new QVBoxLayout(commentBox_);
     commentLayout->setContentsMargins(6, 4, 6, 6);
     commentLayout->setSpacing(sectionGap);
     commentLayout->addLayout(commentHead);
-    for (QFrame *part : {factsBox_, whyBox_, bestBox_, phasesBox_})
-        commentLayout->addWidget(part);
+    // the tabs on the sections under them
+    auto *tabbed = new QVBoxLayout;
+    tabbed->setSpacing(0);
+    tabbed->addWidget(commentTabs_);
+    auto *sections = new QVBoxLayout;
+    sections->setSpacing(sectionGap);
+    for (QWidget *part : std::initializer_list<QWidget *>{factsBox_, whyBox_, bestBox_, phasesBox_, byRatingPage_})
+        sections->addWidget(part);
+    tabbed->addLayout(sections);
+    commentLayout->addLayout(tabbed);
     commentLayout->addStretch(1);
     // the sections' heights, with as many rows as the review or game shows: two lines of why
     const int sectionFrame = 2 * (sectionPad + sectionBorder);
@@ -1262,7 +1324,7 @@ MainWindow::MainWindow()
     commentRowHeight_ = rowHeight;
     commentHeadHeight_ = std::max(badgeSize_, boldMetrics.height());
     phasesBox_->hide();
-    sizeComment(4);
+    sizeComment(4, false);
 
     reviewBox_ = new QWidget;
     reviewBox_->setObjectName("reviewBox");
@@ -1668,6 +1730,7 @@ MainWindow::MainWindow()
         moves_->viewport()->update();
         bestLine_->setPieceIcons(on);
         replyLine_->setPieceIcons(on);
+        ratingGraph_->setPieceIcons(on);
         refresh();
     });
     connect(takeBack_, &QPushButton::clicked, this, &MainWindow::takeBack);
@@ -1761,6 +1824,11 @@ MainWindow::MainWindow()
                 liveThreatEval_ = toEvaluation(passed, lines);
                 refresh();
             }
+        } else if (id >= chartIds) {
+            if (reviewing_ && id - chartIds < int(chartEvals_.size())) {
+                chartEvals_[id - chartIds] = toEvaluation(positionAt(id - chartIds), lines);
+                refresh();
+            }
         } else if (id >= branchIds) {
             // none for moves since cut from the branch
             for (size_t k = 0; k < branch_.size(); ++k) {
@@ -1795,10 +1863,14 @@ MainWindow::MainWindow()
             if (sideMoves_[side] >= ratingMinMoves)
                 ratings_[side] = estimatedRating(side == White ? scores.white : scores.black);
         showRating();
-        // Stockfish scores the likely moves it has not yet, where it has evaluated the position
+        // Stockfish scores the likely moves it has not yet, where it has evaluated the position: those for the
+        // practical chances first
         practicalEvals_.assign(scores.chances.size(), std::nullopt);
+        chartEvals_.assign(scores.chances.size(), std::nullopt);
         for (int i = 0; i < int(practicalEvals_.size()); ++i)
             askPractical(i);
+        for (int i = 0; i < int(chartEvals_.size()); ++i)
+            askChart(i);
         updateReview();
         refresh();
     });
@@ -4037,6 +4109,7 @@ void MainWindow::stopReview()
     maiaScoring_ = false;
     maiaScores_.reset();
     practicalEvals_.clear();
+    chartEvals_.clear();
     ratings_ = {};
     maiaReviewError_.clear();
     reviewing_ = false;
@@ -4188,6 +4261,7 @@ void MainWindow::evaluated(int id, const std::vector<EngineLine> &lines)
     if (id >= 0) {
         evals_[id] = lines;
         askPractical(id);
+        askChart(id);
         updateReview();
     } else {
         // what the move tried again is worth, from the opponent's best reply
@@ -4252,9 +4326,42 @@ void MainWindow::askPractical(int ply)
     stockfish_->evaluateMoves(practicalIds + ply, QString::fromStdString(fen), uci, search);
 }
 
+// Asks Stockfish for the moves ratingMoves gives in the position after `ply` moves that it has not scored and
+// practicalMoves does not add, once Maia-3 has scored the game and Stockfish has evaluated the position
+void MainWindow::askChart(int ply)
+{
+    if (ply >= int(chartEvals_.size()) || chartEvals_[ply] || !evals_[ply])
+        return;
+    Board board = positionAt(ply);
+    const Move played = positionAt(ply + 1).lastMove();
+    const MoveChances &chances = maiaScores_->chances[size_t(ply)];
+    std::vector<std::string> asked = practicalMoves(chances, chanceRating(sideAt(ply)), *evals_[ply], played);
+    asked.push_back(uciName(played));
+    for (const EngineLine &line : *evals_[ply])
+        if (!line.moves.empty())
+            asked.push_back(uciName(line.moves.front()));
+    std::vector<std::string> legal;
+    for (Move m : board.legalMoves())
+        legal.push_back(uciName(m));
+    QStringList search;
+    for (const std::string &m : ratingMoves(chances))
+        if (std::find(asked.begin(), asked.end(), m) == asked.end() && std::find(legal.begin(), legal.end(), m) != legal.end())
+            search << QString::fromStdString(m);
+    if (search.isEmpty()) {
+        chartEvals_[ply] = Evaluation{};
+        return;
+    }
+    std::string fen;
+    QStringList uci;
+    for (Move m : movesFromStart(board, fen))
+        uci << QString::fromStdString(uciName(m));
+    stockfish_->evaluateMoves(chartIds + ply, QString::fromStdString(fen), uci, search);
+}
+
 bool MainWindow::practicalScoring() const
 {
-    return std::any_of(practicalEvals_.begin(), practicalEvals_.end(), [](const auto &e) { return !e.has_value(); });
+    const auto unknown = [](const auto &e) { return !e.has_value(); };
+    return std::any_of(practicalEvals_.begin(), practicalEvals_.end(), unknown) || std::any_of(chartEvals_.begin(), chartEvals_.end(), unknown);
 }
 
 // Asks Stockfish what the move after `ply` moves threatens, a good move's. A capture's threats are not told, so
@@ -4423,12 +4530,13 @@ MainWindow::Comment MainWindow::moveComment(int ply) const
     }
     const int i = ply - 1;
     if (i >= int(labels_.size()) || !labels_[i])
-        return {.title = markMove(moveName(i)), .move = true, .why = tr("Stockfish has not got to this move yet.")};
+        return {.title = markMove(moveName(i)), .move = true, .why = tr("Stockfish has not got to this move yet."), .chart = i};
     const Label label = *labels_[i];
     const Move played = positionAt(ply).lastMove();
     const EngineLine &best = evals_[i]->front();
     const Evaluation *threat = i < int(threatEvals_.size()) && threatEvals_[i] ? &*threatEvals_[i] : nullptr;
     Comment comment = judgedComment(moveName(i), positionAt(i), played, label, *evals_[i], *evals_[ply], threat);
+    comment.chart = i;
     // the clock after the move, and the time it took from the mover's clock after their move before
     if (i < int(clocks_.size()) && clocks_[i] >= 0) {
         const QString left = clockText(clocks_[i]);
@@ -4491,13 +4599,15 @@ MainWindow::Comment MainWindow::judgedComment(const QString &name, const Board &
     return comment;
 }
 
-// the comment's box with that many rows in its first section
-void MainWindow::sizeComment(int rows)
+// the comment's box with that many rows in its first section, and the tabs if it has them; the moves by rating
+// take the sections' place
+void MainWindow::sizeComment(int rows, bool tabs)
 {
     factsBox_->setFixedHeight(rows * commentRowHeight_ + (rows - 1) * rowGap + 2 * (sectionPad + sectionBorder));
+    byRatingPage_->setFixedHeight(factsBox_->height() + whyBox_->height() + bestBox_->height() + 2 * sectionGap);
     const QMargins margins = commentBox_->layout()->contentsMargins();
     commentBox_->setFixedHeight(2 * commentBorder + margins.top() + margins.bottom() + commentHeadHeight_ + 3 * sectionGap + factsBox_->height() +
-                                whyBox_->height() + bestBox_->height());
+                                whyBox_->height() + bestBox_->height() + (tabs ? commentTabs_->sizeHint().height() : 0));
 }
 
 MainWindow::Chip MainWindow::scoreChip(Score score, Color side)
@@ -4529,13 +4639,33 @@ void MainWindow::showComment(const Comment &comment)
     const bool phases = !comment.phases.empty();
     const bool maiaRows = reviewing_ && maiaReviewInstalled_;
     const bool timeRow = replay_ || reviewing_ ? !clocks_.empty() : baseMs_ > 0;
-    sizeComment(1 + (maiaRows ? 2 : 0) + (timeRow ? 1 : 0));
+    // the tabs in a review with Maia-3, the moves by rating for the game's moves where chosen
+    const bool chart = maiaRows && comment.chart >= 0;
+    {
+        const QSignalBlocker blocker(commentTabs_);
+        commentTabs_->setTabEnabled(1, chart);
+        commentTabs_->setCurrentIndex(chart && byRatingChosen_ ? 1 : 0);
+    }
+    const bool byRating = commentTabs_->currentIndex() == 1;
+    sizeComment(1 + (maiaRows ? 2 : 0) + (timeRow ? 1 : 0), maiaRows);
     if (phases)
         factsBox_->setFixedHeight(commentRowHeight_ + 2 * (sectionPad + sectionBorder));
-    const std::pair<QWidget *, bool> parts[] = {{maiaRow_, maiaRows && !phases}, {practicalRow_, maiaRows && !phases}, {timeRow_, timeRow && !phases},
-                                                {whyBox_, !phases},             {bestBox_, !phases},                  {phasesBox_, phases}};
+    const std::pair<QWidget *, bool> parts[] = {{commentTabs_, maiaRows},
+                                                {maiaRow_, maiaRows && !phases},
+                                                {practicalRow_, maiaRows && !phases},
+                                                {timeRow_, timeRow && !phases},
+                                                {factsBox_, !byRating},
+                                                {whyBox_, !phases && !byRating},
+                                                {bestBox_, !phases && !byRating},
+                                                {phasesBox_, phases},
+                                                {byRatingPage_, byRating}};
+    // hidden first, so the window does not grow
     for (auto [part, shown] : parts)
-        part->setVisible(shown);
+        if (!shown)
+            part->setVisible(false);
+    for (auto [part, shown] : parts)
+        if (shown)
+            part->setVisible(true);
 
     const QColor base = palette().color(QPalette::Base);
     const QColor edge = comment.label ? labelColor(*comment.label) : mix(base, palette().color(QPalette::Text), 0.4);
@@ -4588,9 +4718,12 @@ void MainWindow::showComment(const Comment &comment)
     }
     for (size_t r = 0; r < 4; ++r)
         phaseCells_[r][1]->setVisible(needed <= phasesBox_->width());
+    if (byRating)
+        showByRating(comment.chart, base);
 
     const QString sheet = QStringLiteral("#commentBox { border: %1px solid %2; border-radius: 6px; background-color: %3; } "
-                                         "#factsBox, #whyBox, #bestBox, #phasesBox { border: %4px solid %5; border-radius: 4px; background-color: %6; }")
+                                         "#factsBox, #whyBox, #bestBox, #phasesBox, #ratingBox, #noteBox { border: %4px solid %5; border-radius: 4px; "
+                                         "background-color: %6; }")
                               .arg(commentBorder)
                               .arg(edge.name(), mix(base, edge, 0.15).name())
                               .arg(sectionBorder)
@@ -4598,6 +4731,141 @@ void MainWindow::showComment(const Comment &comment)
                           (comment.why.isEmpty() ? QStringLiteral(" #whyBox { border-color: transparent; background-color: transparent; }") : QString());
     if (commentBox_->styleSheet() != sheet)
         commentBox_->setStyleSheet(sheet);
+}
+
+namespace {
+
+// The note on what a position asks of players, `move` marking each move: the good moves, what they get and who finds
+// one; who finds the best move where fewer do; then a likely mistake, or else a likely move that is not as good. The
+// mistake comes first where it is the likeliest move. `kept` is how many of the sentences after the first to keep,
+// the one on the best move left out first.
+QString noteText(const PositionNote &note, const std::function<QString(const std::string &)> &move, int kept)
+{
+    using Finding = PositionNote::Finding;
+    const bool one = note.good.size() == 1;
+    const QString subject = one                      ? translated("Only %1").arg(move(note.good[0]))
+                            : note.good.size() == 2 ? translated("%1 and %2").arg(move(note.good[0]), move(note.good[1]))
+                                                     : translated("%1, %2 and %3").arg(move(note.good[0]), move(note.good[1]), move(note.good[2]));
+    static const char *const outcomes[][2] = {
+        {QT_TRANSLATE_NOOP("MainWindow", "gives a decisive advantage"), QT_TRANSLATE_NOOP("MainWindow", "give a decisive advantage")},
+        {QT_TRANSLATE_NOOP("MainWindow", "gives a winning advantage"), QT_TRANSLATE_NOOP("MainWindow", "give a winning advantage")},
+        {QT_TRANSLATE_NOOP("MainWindow", "gives an advantage"), QT_TRANSLATE_NOOP("MainWindow", "give an advantage")},
+        {QT_TRANSLATE_NOOP("MainWindow", "holds equality"), QT_TRANSLATE_NOOP("MainWindow", "hold equality")},
+        {QT_TRANSLATE_NOOP("MainWindow", "defends the position"), QT_TRANSLATE_NOOP("MainWindow", "defend the position")},
+        {QT_TRANSLATE_NOOP("MainWindow", "offers the most resistance"), QT_TRANSLATE_NOOP("MainWindow", "offer the most resistance")}};
+    QString finders;
+    switch (note.found.who) {
+    case Finding::All:
+        finders = one ? translated("players of all ratings find it") : translated("players of all ratings find one of them");
+        break;
+    case Finding::From:
+        finders = (one ? translated("players rated %1 and above find it") : translated("players rated %1 and above find one of them")).arg(note.found.from);
+        break;
+    case Finding::Some:
+        finders = one ? translated("some players find it") : translated("some players find one of them");
+        break;
+    case Finding::None:
+        finders = one ? translated("few players find it") : translated("few players find one of them");
+        break;
+    }
+    const QString main = translated("%1 %2, and %3.").arg(subject, translated(outcomes[int(note.outcome)][one ? 0 : 1]), finders);
+    QString best, tail;
+    if (note.best) {
+        const QString name = move(note.good[0]);
+        best = note.best->who == Finding::From ? translated("Only players rated %1 and above find the best move, %2.").arg(note.best->from).arg(name)
+               : note.best->who == Finding::Some ? translated("Only some players find the best move, %1.").arg(name)
+                                                  : translated("Few players find the best move, %1.").arg(name);
+    }
+    if (!note.mistake.empty())
+        tail = note.manyMistakes ? translated("Many likely moves here are mistakes, such as %1.").arg(move(note.mistake))
+                                 : translated("A likely mistake here is %1.").arg(move(note.mistake));
+    else if (!note.alternative.empty())
+        tail = translated("Players also often choose %1, which is not as good.").arg(move(note.alternative));
+    // the sentences after the first, the one on the best move left out first
+    if (!best.isEmpty() && kept < 1 + !tail.isEmpty())
+        best.clear();
+    if (!tail.isEmpty() && kept < 1)
+        tail.clear();
+    QStringList sentences;
+    for (const QString &sentence : note.mistakeFirst ? QStringList{tail, main, best} : QStringList{main, best, tail})
+        if (!sentence.isEmpty())
+            sentences << sentence;
+    return sentences.join(' ');
+}
+
+} // namespace
+
+// The moves by rating in the position before move i, on a page of the given background: how often players of each
+// rating play the likely moves by Maia-3, each in the colour of the label it would get, and the note on them; or why
+// there are none yet
+void MainWindow::showByRating(int i, const QColor &background)
+{
+    std::vector<RatingGraph::Line> lines;
+    QString note, full;
+    if (!maiaScores_ || i >= int(maiaScores_->chances.size())) {
+        note = maiaScoring_ ? tr("Maia-3 is scoring the game…") : tr("Maia-3 could not score the game.");
+    } else if (!evals_[size_t(i)] || !evals_[size_t(i + 1)] || evals_[size_t(i + 1)]->empty()) {
+        note = tr("Stockfish has not got to this move yet.");
+    } else if (!practicalEvals_[size_t(i)] || !chartEvals_[size_t(i)]) {
+        note = tr("Stockfish is scoring these moves…");
+    } else {
+        Board before = positionAt(i);
+        const Move played = positionAt(i + 1).lastMove();
+        // Maia-3's chances of the legal moves, and what Stockfish makes of them
+        std::map<std::string, Move> legal;
+        for (Move m : before.legalMoves())
+            legal.emplace(uciName(m), m);
+        MoveChances chances;
+        for (size_t k = 0; k < chances.size(); ++k)
+            for (const auto &entry : maiaScores_->chances[size_t(i)][k])
+                if (legal.count(entry.first))
+                    chances[k].push_back(entry);
+        const std::vector<ScoredMove> scored =
+            scoredMoves(*evals_[size_t(i)], {&*practicalEvals_[size_t(i)], &*chartEvals_[size_t(i)]}, played, evals_[size_t(i + 1)]->front().score);
+        // a move's label: the move played's own, another's by what it loses; none for a move Stockfish has not scored
+        const auto label = [&](const std::string &uci) -> std::optional<Label> {
+            if (uci == uciName(played))
+                return labels_[size_t(i)];
+            for (const ScoredMove &m : scored)
+                if (m.move == uci)
+                    return classify(m.lost, &m == &scored.front());
+            return std::nullopt;
+        };
+        const QColor text = palette().color(QPalette::Text);
+        const auto name = [&](const std::string &uci) { return QString::fromStdString(before.san(legal.at(uci))); };
+        for (const std::string &uci : chartMoves(chances, scored, uciName(played))) {
+            RatingGraph::Line line{name(uci), {}, text, uci == uciName(played)};
+            for (size_t k = 0; k < chances.size(); ++k)
+                line.chances[k] = moveChance(chances, ratingGrid[k], uci);
+            if (const std::optional<Label> l = label(uci))
+                line.color = readable(labelColor(*l), background, text);
+            lines.push_back(line);
+        }
+        // the note with as many sentences as fit under the chart, all of them in its tooltip
+        if (const std::optional<PositionNote> positionNote = chess::positionNote(chances, scored)) {
+            const auto marked = [&](const std::string &uci) { return markMove(name(uci), label(uci)); };
+            ratingGraph_->setLines(lines);
+            const int frames = 4 * (sectionPad + sectionBorder) + sectionGap;
+            // the page's size as set, as the layout may not have given it yet
+            const int room = byRatingPage_->minimumHeight() - frames - ratingGraph_->minimumSizeHint().height();
+            const int width = commentBox_->layout()->contentsRect().width() - 2 * (6 + sectionBorder);
+            full = noteText(*positionNote, marked, 2);
+            for (int kept = 2; kept >= 0; --kept) {
+                note = noteText(*positionNote, marked, kept);
+                note_->setText(richText(note, textLook(note_, background)));
+                if (note_->heightForWidth(width) <= room)
+                    break;
+            }
+        }
+    }
+    const int rating = chanceRating(sideAt(i));
+    ratingGraph_->setMarker(lines.empty() ? 0 : rating, tr("Maia-3 at %1").arg(rating));
+    ratingGraph_->setLines(std::move(lines));
+    note_->setText(richText(note, textLook(note_, background)));
+    const QPalette tips = QToolTip::palette();
+    note_->setToolTip(note == full ? QString()
+                                   : richText(full, {note_->font(), tips.color(QPalette::ToolTipText), tips.color(QPalette::ToolTipBase), devicePixelRatioF(),
+                                                     pieceIcons_->isChecked()}));
 }
 
 // The time move i took: the mover's clock after their move before, with the increment, less their clock after this
