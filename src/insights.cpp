@@ -80,7 +80,6 @@ std::vector<GamePoint> trend(const std::vector<KeptGame> &games)
         GamePoint point;
         if (game.reviewed()) {
             point.accuracy = accuracyBetween(game.whiteWins, firstMover(game), game.startPly, int(game.moves.size()))[game.user];
-            point.rating = game.ratings[game.user];
         }
         points.push_back(point);
     }

@@ -11,7 +11,6 @@
 #include <QTableWidget>
 #include <QVBoxLayout>
 #include <algorithm>
-#include <cmath>
 
 using namespace chess;
 
@@ -143,14 +142,10 @@ InsightsWindow::InsightsWindow(const OpeningBook &book, QWidget *parent)
 
     accuracy_ = new TrendChart(tr("No reviewed games yet."));
     accuracy_->setObjectName("accuracyChart");
-    rating_ = new TrendChart(tr("No estimates yet: a game needs %1 of your moves.").arg(ratingMinMoves));
-    rating_->setObjectName("ratingChart");
     auto *progress = new QWidget;
     auto *progressLayout = new QVBoxLayout(progress);
     progressLayout->addWidget(heading(tr("Accuracy per reviewed game")));
     progressLayout->addWidget(accuracy_, 1);
-    progressLayout->addWidget(heading(tr("Estimated rating per reviewed game")));
-    progressLayout->addWidget(rating_, 1);
 
     const QStringList resultColumns = {tr("Games"), tr("Won"), tr("Drawn"), tr("Lost"), tr("Score")};
     colours_ = table("resultsByColour", QStringList{tr("Colour")} + resultColumns);
@@ -218,23 +213,13 @@ void InsightsWindow::reload()
     info_->setText(info);
     delete_->setEnabled(!QDir(historyFolder()).entryList({"*.json"}, QDir::Files).isEmpty());
 
-    // accuracy and rating over time
-    std::vector<double> accuracies, ratings;
+    // accuracy over time
+    std::vector<double> accuracies;
     const std::vector<GamePoint> points = trend(games);
-    for (const GamePoint &point : points) {
+    for (const GamePoint &point : points)
         if (point.accuracy)
             accuracies.push_back(*point.accuracy);
-        if (point.rating)
-            ratings.push_back(*point.rating);
-    }
     accuracy_->setValues(accuracies, 0, 100, 25);
-    if (ratings.empty()) {
-        rating_->setValues({}, 0, 1, 1);
-    } else {
-        const auto [least, most] = std::minmax_element(ratings.begin(), ratings.end());
-        const double low = std::floor((*least - 50) / 100) * 100, high = std::ceil((*most + 50) / 100) * 100;
-        rating_->setValues(ratings, low, high, 100 * std::max(1.0, std::ceil((high - low) / 400)));
-    }
 
     // results
     const auto byColour = resultsByColour(games);

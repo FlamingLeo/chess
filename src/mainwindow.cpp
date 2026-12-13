@@ -1116,16 +1116,6 @@ MainWindow::MainWindow()
     }
     summary->setColumnStretch(0, 1);
 
-    // each side's rating as estimated with Maia-3, if it is installed
-    rating_ = new QLabel;
-    rating_->setObjectName("rating");
-    rating_->setTextFormat(Qt::RichText);
-    rating_->setWordWrap(true);
-    QSizePolicy ratingPolicy = rating_->sizePolicy();
-    ratingPolicy.setHorizontalPolicy(QSizePolicy::Ignored);
-    rating_->setSizePolicy(ratingPolicy);
-    rating_->setVisible(maiaReviewInstalled_);
-
     // what the review says about the shown move, in a box of one height coloured by the move's label: the badge
     // and the verdict, then the evaluation and why, the best line and the best reply in a box of their own, and the
     // other lines
@@ -1333,7 +1323,6 @@ MainWindow::MainWindow()
     reviewLayout->setContentsMargins(0, 0, 0, 0);
     reviewLayout->addWidget(graphs_);
     reviewLayout->addLayout(summary);
-    reviewLayout->addWidget(rating_);
 
     color_ = new QComboBox;
     color_->setObjectName("color");
@@ -1889,7 +1878,6 @@ MainWindow::MainWindow()
         for (Color side : {White, Black})
             if (sideMoves_[side] >= ratingMinMoves)
                 ratings_[side] = estimatedRating(side == White ? scores.white : scores.black);
-        showRating();
         // Stockfish scores the likely moves it has not yet, where it has evaluated the position: those for the
         // practical chances first
         practicalEvals_.assign(scores.chances.size(), std::nullopt);
@@ -1904,7 +1892,7 @@ MainWindow::MainWindow()
     connect(maiaReview_, &MaiaReview::failed, this, [this](const QString &message) {
         maiaScoring_ = false;
         maiaReviewError_ = message;
-        showRating();
+        refresh();
         keepReview();
     });
     connect(stockfish_, &Stockfish::failed, this, [this](const QString &message) {
@@ -3820,7 +3808,9 @@ Game MainWindow::gameRecord()
         const double score = userScore();
         result = score == 0.5 ? "1/2-1/2" : (score == 1) == (user_ == White) ? "1-0" : "0-1";
     }
-    const std::string bot = "Maia-3 (" + std::to_string(ratedElo_ > 0 ? ratedElo_ : maiaElo()) + ")";
+    // with the rating Maia-3 played at only where it is the one chosen, not the user's level
+    const int elo = ratedElo_ > 0 ? ratedElo_ : maiaElo();
+    const std::string bot = elo == maiaElo_->currentData().toInt() ? "Maia-3 (" + std::to_string(elo) + ")" : "Maia-3";
     Game game;
     game.tags = {{"Event", "Casual game"},
                  {"Site", "?"},
@@ -4144,7 +4134,6 @@ void MainWindow::reviewClicked()
     maiaScoring_ = maiaReviewInstalled_ && !moves.empty();
     if (maiaScoring_)
         maiaReview_->score(QString::fromStdString(fen), played, std::max(1, QThread::idealThreadCount() - Stockfish::defaultCount()));
-    showRating();
 
     // from the start, as the key moves are found from there
     viewPly_ = moves.empty() ? -1 : 0;
@@ -4604,13 +4593,22 @@ MainWindow::Comment MainWindow::moveComment(int ply) const
         comment.maia = tr("played %1").arg(percent(played));
         if (bestShown(label, best, played))
             comment.maia += tr(", best %1").arg(percent(best.moves.front()));
-        comment.maiaTip = tr("How often players of this rating play these moves.");
-        comment.practicalTip = tr("What players of this rating get from the position on average.");
-        if (const std::optional<double> win = practicalWin(i))
-            comment.practical = scoreChip(scoreOfWinPercent(*win), sideAt(i));
-        if (gameRatings_[sideAt(i)] <= 0 && !ratings_[sideAt(i)])
+        // the rating shown only where it is the game's own
+        comment.ratingShown = gameRatings_[sideAt(i)] > 0;
+        if (comment.ratingShown) {
+            comment.maiaTip = tr("How often players of this rating play these moves.");
+            comment.practicalTip = tr("What players of this rating get from the position on average.");
+        } else if (ratings_[sideAt(i)]) {
+            comment.maiaTip = tr("How often players of this side's estimated rating play these moves.");
+            comment.practicalTip = tr("What players of this side's estimated rating get from the position on average.");
+        } else {
+            comment.maiaTip = tr("How often players of this side's rating play these moves.");
+            comment.practicalTip = tr("What players of this side's rating get from the position on average.");
             for (QString *tip : {&comment.maiaTip, &comment.practicalTip})
                 *tip += ' ' + tr("The player's rating is not known, so 1500 is assumed.");
+        }
+        if (const std::optional<double> win = practicalWin(i))
+            comment.practical = scoreChip(scoreOfWinPercent(*win), sideAt(i));
     }
     return comment;
 }
@@ -4740,7 +4738,7 @@ void MainWindow::showComment(const Comment &comment)
     showChip(evaluationAfter_, comment.evaluation.size() > 1 ? std::optional(comment.evaluation.back()) : std::nullopt, QString());
     evaluationArrow_->setVisible(comment.evaluation.size() > 1);
     evaluationAfter_->setVisible(comment.evaluation.size() > 1);
-    caption(maiaLabel_, comment.rating > 0 ? tr("Maia-3 at %1").arg(comment.rating) : tr("Maia-3"), !comment.maia.isEmpty());
+    caption(maiaLabel_, comment.ratingShown ? tr("Maia-3 at %1").arg(comment.rating) : tr("Maia-3"), !comment.maia.isEmpty());
     maiaText_->setText(comment.maia.isEmpty() ? none : comment.maia);
     caption(practicalLabel_, tr("In practice"), comment.practical.has_value());
     showChip(practical_, comment.practical, none);
@@ -4862,7 +4860,7 @@ void MainWindow::showByRating(int i, const QColor &background)
     std::vector<RatingGraph::Line> lines;
     QString note, full;
     if (!maiaScores_ || i >= int(maiaScores_->chances.size())) {
-        note = maiaScoring_ ? tr("Maia-3 is scoring the game…") : tr("Maia-3 could not score the game.");
+        note = maiaScoring_ ? tr("Maia-3 is scoring the game…") : (tr("Maia-3 could not score the game.") + ' ' + maiaReviewError_).trimmed();
     } else if (!evals_[size_t(i)] || !evals_[size_t(i + 1)] || evals_[size_t(i + 1)]->empty()) {
         note = tr("Stockfish has not got to this move yet.");
     } else if (!practicalEvals_[size_t(i)] || !chartEvals_[size_t(i)]) {
@@ -4917,8 +4915,9 @@ void MainWindow::showByRating(int i, const QColor &background)
             }
         }
     }
-    const int rating = chanceRating(sideAt(i));
-    ratingGraph_->setMarker(lines.empty() ? 0 : rating, tr("Maia-3 at %1").arg(rating));
+    // the game's own rating marked, not an estimate
+    const int rating = gameRatings_[sideAt(i)];
+    ratingGraph_->setMarker(lines.empty() ? 0 : std::max(rating, 0), tr("Maia-3 at %1").arg(rating));
     ratingGraph_->setLines(std::move(lines));
     note_->setText(richText(note, textLook(note_, background)));
     const QPalette tips = QToolTip::palette();
@@ -4941,35 +4940,6 @@ std::optional<double> MainWindow::moveSeconds(int i) const
 int MainWindow::chanceRating(Color side) const
 {
     return gameRatings_[side] > 0 ? gameRatings_[side] : ratings_[side] ? *ratings_[side] : 1500;
-}
-
-// Each side's estimated rating, or why there is none; how far off it typically is
-void MainWindow::showRating()
-{
-    const auto sideText = [this](Color side) { return ratings_[side] ? QString::number(*ratings_[side]) : tr("too few moves"); };
-    QString tip = tr("The lichess rating whose players play most like this side.");
-    const bool tooFew = std::max(sideMoves_[White], sideMoves_[Black]) < ratingMinMoves;
-    const auto show = [this](const QString &value) {
-        rating_->setText(QStringLiteral("<b>%1</b> %2").arg(tr("Estimated rating:").toHtmlEscaped(), value.toHtmlEscaped()));
-    };
-    if (tooFew) {
-        show(tr("too few moves"));
-    } else if (maiaScoring_) {
-        show(QStringLiteral("…"));
-    } else if (!maiaReviewError_.isEmpty()) {
-        show(tr("unavailable"));
-        tip = maiaReviewError_;
-    } else {
-        show(tr("White %1, Black %2").arg(sideText(White), sideText(Black)));
-        int moves = std::max(sideMoves_[White], sideMoves_[Black]);
-        for (Color side : {White, Black})
-            if (ratings_[side])
-                moves = std::min(moves, sideMoves_[side]);
-        tip += ' ' + tr("Typically off by about %1.").arg(ratingError(moves));
-    }
-    if (tooFew || maiaReviewError_.isEmpty())
-        tip += ' ' + tr("It needs at least %1 moves by a side.").arg(ratingMinMoves);
-    rating_->setToolTip(tip);
 }
 
 // the review's graph, summary, comment, evaluation bar, best move arrow, label badge and buttons

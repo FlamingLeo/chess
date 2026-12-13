@@ -73,6 +73,8 @@ public:
     int shownPly() const { return viewPly_ >= 0 ? viewPly_ : board_.plies(); }
     // Maia-3 is scoring the reviewed game's moves
     bool maiaScoring() const { return maiaScoring_; }
+    // the review's estimate of a side's rating, kept with the game and not shown
+    std::optional<int> ratingEstimate(chess::Color side) const { return ratings_[side]; }
     // Stockfish is scoring Maia-3's likely moves for the practical chances and the moves by rating
     bool practicalScoring() const;
     // Stockfish is searching what good moves threaten
@@ -257,6 +259,7 @@ private:
         bool move = false;
         std::vector<Chip> evaluation = {};
         int rating = 0;
+        bool ratingShown = false; // the rating is the game's own, not an estimate
         QString maia = {};
         std::optional<Chip> practical = {};
         QString maiaTip = {};
@@ -276,7 +279,6 @@ private:
     // a style sheet for a section named `name` outside the review's comment: a thin border around the base colour
     QString sectionSheet(const char *name) const;
     void refreshReview(const chess::Board &shown);
-    void showRating();
     int chanceRating(chess::Color side) const;
     std::optional<double> moveSeconds(int i) const;
     std::vector<std::array<QString, 4>> phaseRows() const;
@@ -477,7 +479,7 @@ private:
     TimeGraph *timeGraph_;
     QLabel *accuracyCells_[2];   // by side
     QLabel *countCells_[2][chess::labelCount]; // by side and label
-    QLabel *rating_;    int badgeSize_;              // of the badges beside the review's text
+    int badgeSize_;              // of the badges beside the review's text
     QFrame *commentBox_;
     QLabel *commentBadge_;
     QLabel *commentTitle_;

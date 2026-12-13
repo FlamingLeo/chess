@@ -65,11 +65,9 @@ struct OpeningResults {
 };
 std::vector<OpeningResults> resultsByOpening(const std::vector<KeptGame> &games, const OpeningBook &book);
 
-// The user's accuracy in each game, over the user's moves by accuracyBetween, and Maia-3's estimate of the user's
-// rating; empty where the game was not reviewed or has no estimate.
+// The user's accuracy in each game, over the user's moves by accuracyBetween; empty where the game was not reviewed.
 struct GamePoint {
     std::optional<double> accuracy;
-    std::optional<int> rating;
 };
 std::vector<GamePoint> trend(const std::vector<KeptGame> &games);
 

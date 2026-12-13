@@ -60,7 +60,6 @@ private:
     QPushButton *delete_;
     QLabel *info_;
     TrendChart *accuracy_;
-    TrendChart *rating_;
     QTableWidget *colours_;
     QTableWidget *openings_;
     QTableWidget *phases_;

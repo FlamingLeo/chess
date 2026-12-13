@@ -588,11 +588,6 @@ int estimatedRating(const RatingCurve &scores)
     return int(std::lround((peak - 110) / 10)) * 10;
 }
 
-int ratingError(int moves)
-{
-    return moves >= 30 ? 190 : moves >= 20 ? 220 : 260;
-}
-
 double moveChance(const MoveChances &chances, int rating, const std::string &move)
 {
     const auto at = [&](size_t i) {
