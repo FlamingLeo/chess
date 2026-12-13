@@ -144,6 +144,8 @@ private:
     void showWrongMove(chess::Move m);
     // in a drill, before the end of its lines
     bool drilling() const;
+    // after the end of a drill's lines, before the user's first move after them
+    bool drillJustDone() const;
     // the positions of the drilled opening where the user's move was wrong that are due to come back
     std::set<std::string> duePositions() const;
     void drillAnswer(bool right);
@@ -271,6 +273,8 @@ private:
     void showByRating(int i, const QColor &background);
     void sizeComment(int rows, bool tabs);
     static void showChip(QLabel *label, const std::optional<Chip> &chip, const QString &none);
+    // a style sheet for a section named `name` outside the review's comment: a thin border around the base colour
+    QString sectionSheet(const char *name) const;
     void refreshReview(const chess::Board &shown);
     void showRating();
     int chanceRating(chess::Color side) const;
@@ -547,6 +551,9 @@ private:
     QPushButton *analysisButton_;
     QGroupBox *analysisBox_;
     QLabel *analysisInfo_;
+    // the best lines in a section: each one's evaluation in a chip, then its moves
+    QFrame *analysisLinesBox_;
+    std::array<QLabel *, 3> analysisScoreLabels_;
     std::array<QLabel *, 3> analysisLineLabels_;
     // with Show threat, Stockfish's line where the side that just moved is to move again, from a program of its own
     // (one thread), asked for each position shown as the lines are; unknown until it comes
@@ -615,6 +622,7 @@ private:
     CheckList *puzzleLength_;
     CheckList *puzzlePhase_;
     QComboBox *puzzleOpening_;
+    QFrame *puzzleFacts_; // the section around puzzleInfo_
     QLabel *puzzleInfo_;
     QPushButton *hint_;
     QPushButton *solution_;

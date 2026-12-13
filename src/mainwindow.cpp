@@ -1119,6 +1119,7 @@ MainWindow::MainWindow()
     // each side's rating as estimated with Maia-3, if it is installed
     rating_ = new QLabel;
     rating_->setObjectName("rating");
+    rating_->setTextFormat(Qt::RichText);
     rating_->setWordWrap(true);
     QSizePolicy ratingPolicy = rating_->sizePolicy();
     ratingPolicy.setHorizontalPolicy(QSizePolicy::Ignored);
@@ -1394,12 +1395,22 @@ MainWindow::MainWindow()
         list->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         list->setMinimumContentsLength(8);
     }
+    // the puzzle's facts in a section as high as its rating, ID and two lines of themes, so that most puzzles' facts
+    // take the place of the line shown before the end
     puzzleInfo_ = new QLabel;
     puzzleInfo_->setObjectName("puzzleInfo");
+    puzzleInfo_->setTextFormat(Qt::RichText);
     puzzleInfo_->setWordWrap(true);
+    puzzleInfo_->setAlignment(Qt::AlignLeft | Qt::AlignTop);
     QSizePolicy infoPolicy = puzzleInfo_->sizePolicy();
     infoPolicy.setHorizontalPolicy(QSizePolicy::Ignored);
     puzzleInfo_->setSizePolicy(infoPolicy);
+    puzzleInfo_->setMinimumHeight(4 * puzzleInfo_->fontMetrics().lineSpacing());
+    puzzleFacts_ = new QFrame;
+    puzzleFacts_->setObjectName("puzzleFacts");
+    auto *factsLayout = new QVBoxLayout(puzzleFacts_);
+    factsLayout->setContentsMargins(6, sectionPad, 6, sectionPad);
+    factsLayout->addWidget(puzzleInfo_);
     hint_ = new QPushButton(tr("Hint"));
     hint_->setObjectName("hint");
     hint_->setToolTip(tr("Show the piece to move, then the move. The puzzle counts as missed."));
@@ -1465,7 +1476,7 @@ MainWindow::MainWindow()
     // the puzzle shown, then the lists that pick the next one
     auto *puzzleBox = new QGroupBox(tr("Puzzle"));
     auto *puzzleLayout = new QVBoxLayout(puzzleBox);
-    puzzleLayout->addWidget(puzzleInfo_);
+    puzzleLayout->addWidget(puzzleFacts_);
     auto *puzzleButtons = new QHBoxLayout;
     puzzleButtons->addWidget(hint_);
     puzzleButtons->addWidget(solution_);
@@ -1498,17 +1509,33 @@ MainWindow::MainWindow()
     auto *analysisLayout = new QVBoxLayout(analysisBox);
     analysisInfo_ = new QLabel;
     analysisInfo_->setObjectName("analysisInfo");
+    analysisInfo_->setTextFormat(Qt::RichText);
     analysisInfo_->setWordWrap(true);
     analysisLayout->addWidget(analysisInfo_);
+    // the lines in a section, each a chip's height: the chips in a column, the moves after them
+    analysisLinesBox_ = new QFrame;
+    analysisLinesBox_->setObjectName("analysisLines");
+    auto *analysisLines = new QGridLayout(analysisLinesBox_);
+    analysisLines->setContentsMargins(6, sectionPad, 6, sectionPad);
+    analysisLines->setHorizontalSpacing(commentGap);
+    analysisLines->setVerticalSpacing(rowGap);
+    analysisLines->setColumnStretch(1, 1);
     for (int k = 0; k < 3; ++k) {
+        auto *score = new QLabel;
+        score->setObjectName(QStringLiteral("analysisScore%1").arg(k));
+        score->setTextFormat(Qt::PlainText);
+        analysisScoreLabels_[size_t(k)] = score;
+        analysisLines->addWidget(score, k, 0, Qt::AlignLeft | Qt::AlignVCenter);
         auto *line = new QLabel;
         line->setObjectName(QStringLiteral("analysisLine%1").arg(k));
         line->setTextFormat(Qt::RichText);
         line->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
         line->setMinimumHeight(line->fontMetrics().height());
         analysisLineLabels_[size_t(k)] = line;
-        analysisLayout->addWidget(line);
+        analysisLines->addWidget(line, k, 1);
+        analysisLines->setRowMinimumHeight(k, std::max(fontMetrics().height() + 2, fontMetrics().lineSpacing()));
     }
+    analysisLayout->addWidget(analysisLinesBox_);
     // the threat's line beside its box, while it is ticked
     showThreat_ = new QCheckBox(tr("Show threat"));
     showThreat_->setObjectName("showThreat");
@@ -2519,8 +2546,8 @@ void MainWindow::refreshPuzzle()
     for (QWidget *list : std::initializer_list<QWidget *>{puzzleDifficulty_, puzzleTheme_, puzzleLength_, puzzlePhase_, puzzleOpening_})
         list->setEnabled(!missed);
     nextPuzzle_->setToolTip(missed ? tr("The next missed puzzle that is due") : tr("A puzzle you have not played, picked by the lists"));
-    // what the puzzle was once it is over, as its themes could give it away before
-    QString info = tr("Its rating and themes show when it is over.");
+    // what the puzzle was once it is over, as its themes could give it away before: each fact after its bold caption
+    QString info = tr("Its rating and themes show when it is over.").toHtmlEscaped();
     if (puzzleIndex_ < 0) {
         info.clear();
     } else if (puzzleDone_) {
@@ -2530,9 +2557,16 @@ void MainWindow::refreshPuzzle()
             if (puzzle.themes[t])
                 themes << themeName(puzzleSet().themes()[t]);
         themes.sort(Qt::CaseInsensitive);
-        info = tr("Puzzle %1, rated %2: %3.").arg(QString::fromStdString(puzzle.id)).arg(puzzle.rating).arg(themes.join(QStringLiteral(", ")));
+        const auto fact = [](const QString &caption, const QString &value) {
+            return QStringLiteral("<b>%1</b> %2").arg(caption.toHtmlEscaped(), value.toHtmlEscaped());
+        };
+        info = QStringList{fact(tr("Rating:"), QString::number(puzzle.rating)), fact(tr("Lichess ID:"), QString::fromStdString(puzzle.id)),
+                           fact(tr("Themes:"), themes.join(QStringLiteral(", ")))}
+                   .join(QStringLiteral("<br>"));
     }
     puzzleInfo_->setText(info);
+    if (const QString sheet = sectionSheet("puzzleFacts"); puzzleFacts_->styleSheet() != sheet)
+        puzzleFacts_->setStyleSheet(sheet);
     if (puzzleHint_ > 0 && puzzleTurn()) {
         const Move next = puzzleMoves_[size_t(board_.plies())];
         view_->setHint(next.from, puzzleHint_ >= 2 ? next.to : next.from);
@@ -3045,6 +3079,12 @@ qint64 MainWindow::moveBudgetMs() const
     return clockSide_ && *clockSide_ != user_ ? searchBudgetMs(timeLeft_[*clockSide_], incrementMs_) : std::numeric_limits<qint64>::max();
 }
 
+bool MainWindow::drillJustDone() const
+{
+    const int after = board_.plies() - openingPlies_;
+    return drillTree_ && !drilling() && (after == 0 || (after == 1 && sideAt(openingPlies_) != user_));
+}
+
 bool MainWindow::drilling() const
 {
     return drillTree_ && board_.plies() == openingPlies_ && !drillTree_->moves(board_).empty();
@@ -3168,10 +3208,14 @@ void MainWindow::refresh()
         view_->setPremove(-1, -1);
     // while reviewing, the comment says which move is shown
     Status status = analysis_ ? analysisStatus(shown) : gameStatus(result);
-    if (drillTree_ && board_.plies() == openingPlies_ && !drilling() && !reviewing_)
-        status.details << (drillWrong_ == 0   ? tr("Drill done, without a wrong move.")
-                           : drillWrong_ == 1 ? tr("Drill done, with 1 wrong move.")
-                                              : tr("Drill done, with %1 wrong moves.").arg(drillWrong_));
+    // a drill just done: how it went, then whose move it is
+    if (drillJustDone() && !over && !reviewing_) {
+        QStringList details{drillWrong_ == 0   ? tr("Without a wrong move.")
+                            : drillWrong_ == 1 ? tr("With 1 wrong move.")
+                                               : tr("With %1 wrong moves.").arg(drillWrong_)};
+        details << (board_.sideToMove() == user_ ? tr("Your move.") : status.title) << status.details;
+        status = {drillWrong_ == 0 ? tr("Drill done!") : tr("Drill done"), details, drillWrong_ == 0 ? Tone::Good : Tone::Draw, QStringLiteral("\u2713")};
+    }
     // a draw offered, or the opponent's answer to the user's offer, until the user's next move
     if (!over && !reviewing_ && board_.sideToMove() == user_) {
         if (judging_ == Judging::Offer)
@@ -3537,11 +3581,13 @@ void MainWindow::refreshAnalysis(Board shown)
         }
     }
 
-    analysisInfo_->setText(!stockfishInstalled_        ? tr("Stockfish is not installed, see the README.")
-                           : !analysisError_.isEmpty() ? analysisError_
+    analysisInfo_->setText(!stockfishInstalled_        ? tr("Stockfish is not installed, see the README.").toHtmlEscaped()
+                           : !analysisError_.isEmpty() ? analysisError_.toHtmlEscaped()
                            : over                      ? QString()
-                           : analysisLines_.empty()    ? tr("Stockfish is thinking…")
-                                                       : tr("Stockfish, depth %1").arg(analysisDepth_));
+                           : analysisLines_.empty()    ? tr("Stockfish is thinking…").toHtmlEscaped()
+                                                       : tr("<b>Stockfish</b>, depth %1").arg(analysisDepth_));
+    if (const QString sheet = sectionSheet("analysisLines"); analysisLinesBox_->styleSheet() != sheet)
+        analysisLinesBox_->setStyleSheet(sheet);
     // as many moves of a line as fit in `room` pixels of a label, at least one, as its rich text
     const auto fitted = [this](const QLabel *label, const Board &board, const std::vector<Move> &moves, int room) {
         const TextLook look = textLook(label, palette().color(QPalette::Window));
@@ -3554,19 +3600,18 @@ void MainWindow::refreshAnalysis(Board shown)
         }
         return movesText(text, look);
     };
+    // each line's chip, then its moves in the room the chips leave, laid out at once for them
     const Color side = shown.sideToMove();
-    QFont bold = analysisLineLabels_[0]->font();
-    bold.setBold(true);
+    for (size_t k = 0; k < analysisScoreLabels_.size(); ++k)
+        showChip(analysisScoreLabels_[k], k < analysisLines_.size() ? std::optional(scoreChip(analysisLines_[k].score, side)) : std::nullopt,
+                 QString());
+    analysisLinesBox_->layout()->activate();
     for (size_t k = 0; k < analysisLineLabels_.size(); ++k) {
         QLabel *label = analysisLineLabels_[k];
-        if (k >= analysisLines_.size()) {
+        if (k < analysisLines_.size())
+            label->setText(fitted(label, shown, analysisLines_[k].moves, label->contentsRect().width()));
+        else
             label->clear();
-            continue;
-        }
-        const EngineLine &line = analysisLines_[k];
-        const QString score = scoreText(line.score, side);
-        const int room = label->contentsRect().width() - QFontMetrics(bold).horizontalAdvance(score + ' ');
-        label->setText(QStringLiteral("<b>%1</b> %2").arg(score, fitted(label, shown, line.moves, room)));
     }
 
     // the threat: what the side that just moved would play if it could move again, from a search of the position
@@ -3588,6 +3633,11 @@ void MainWindow::refreshAnalysis(Board shown)
         }
     }
     const bool threatShown = passed && analysisThreat_ && !analysisThreat_->empty() && !analysisThreat_->front().moves.empty();
+    // in the red of the threat's arrow that reads on the window
+    QPalette threatPalette;
+    if (threatShown)
+        threatPalette.setColor(QPalette::WindowText, readable(QColor(200, 40, 40), palette().color(QPalette::Window), palette().color(QPalette::WindowText)));
+    analysisThreatLine_->setPalette(threatPalette);
     analysisThreatLine_->setText(threatShown ? fitted(analysisThreatLine_, *passed, analysisThreat_->front().moves, analysisThreatLine_->contentsRect().width())
                                  : threatAsked && shown.inCheck() ? tr("none in check")
                                                                   : QString());
@@ -4630,6 +4680,15 @@ void MainWindow::showChip(QLabel *label, const std::optional<Chip> &chip, const 
         label->setStyleSheet(sheet);
 }
 
+QString MainWindow::sectionSheet(const char *name) const
+{
+    const QColor base = palette().color(QPalette::Base);
+    return QStringLiteral("#%1 { border: %2px solid %3; border-radius: 4px; background-color: %4; }")
+        .arg(QLatin1String(name))
+        .arg(sectionBorder)
+        .arg(mix(base, palette().color(QPalette::Text), 0.2).name(), base.name());
+}
+
 // The comment in its box: the label's badge, and the box in the label's colour around a tint of it, its sections on
 // the base colour; the rows that can never apply in this review or game left out, the others in their places
 void MainWindow::showComment(const Comment &comment)
@@ -4890,15 +4949,18 @@ void MainWindow::showRating()
     const auto sideText = [this](Color side) { return ratings_[side] ? QString::number(*ratings_[side]) : tr("too few moves"); };
     QString tip = tr("The lichess rating whose players play most like this side.");
     const bool tooFew = std::max(sideMoves_[White], sideMoves_[Black]) < ratingMinMoves;
+    const auto show = [this](const QString &value) {
+        rating_->setText(QStringLiteral("<b>%1</b> %2").arg(tr("Estimated rating:").toHtmlEscaped(), value.toHtmlEscaped()));
+    };
     if (tooFew) {
-        rating_->setText(tr("Estimated rating: too few moves"));
+        show(tr("too few moves"));
     } else if (maiaScoring_) {
-        rating_->setText(tr("Estimated rating: …"));
+        show(QStringLiteral("…"));
     } else if (!maiaReviewError_.isEmpty()) {
-        rating_->setText(tr("Estimated rating: unavailable"));
+        show(tr("unavailable"));
         tip = maiaReviewError_;
     } else {
-        rating_->setText(tr("Estimated rating: White %1, Black %2").arg(sideText(White), sideText(Black)));
+        show(tr("White %1, Black %2").arg(sideText(White), sideText(Black)));
         int moves = std::max(sideMoves_[White], sideMoves_[Black]);
         for (Color side : {White, Black})
             if (ratings_[side])
