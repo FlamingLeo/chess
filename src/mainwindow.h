@@ -22,6 +22,7 @@ class Maia;
 class MoveLine;
 class Stockfish;
 class TimeGraph;
+struct TextLook;
 class QAction;
 class QActionGroup;
 class QButtonGroup;
@@ -110,6 +111,7 @@ private:
         chess::Color king = chess::White;
     };
     void showStatus(const Status &status, bool review);
+    TextLook textLook(const QLabel *label, const QColor &background) const;
 
     void startClicked(bool drill = false);
     // a new game from the settings, waiting or started

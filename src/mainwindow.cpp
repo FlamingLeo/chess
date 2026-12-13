@@ -32,7 +32,6 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QRandomGenerator>
-#include <QRegularExpression>
 #include <QSaveFile>
 #include <QScrollBar>
 #include <QSettings>
@@ -63,6 +62,7 @@
 #include "insightswindow.h"
 #include "maia.h"
 #include "moveline.h"
+#include "movetext.h"
 #include "openings.h"
 #include "pgn.h"
 #include "pieces.h"
@@ -103,13 +103,6 @@ constexpr int practicalIds = 1 << 20;
 constexpr int threatIds = 1 << 21;
 constexpr int branchIds = 1 << 22;
 constexpr int liveThreatIds = 1 << 23;
-
-// the text with each move number joined to its move by a no-break space, so a wrapped line keeps them together
-QString keepMoveNumbers(const QString &text)
-{
-    static const QRegularExpression number(QStringLiteral("(\\d+\\.+) "));
-    return QString(text).replace(number, QStringLiteral("\\1\u00a0"));
-}
 
 // shortest time from the start of Maia-3's turn until its move appears
 const struct {
@@ -883,6 +876,7 @@ MainWindow::MainWindow()
     status_->setFont(statusFont);
     statusDetail_ = new QLabel;
     statusDetail_->setObjectName("statusDetail");
+    statusDetail_->setTextFormat(Qt::RichText);
     statusDetail_->setWordWrap(true);
     statusIcon_ = new QLabel;
     statusIcon_->setObjectName("statusIcon");
@@ -1130,7 +1124,7 @@ MainWindow::MainWindow()
     QFont bold = commentTitle_->font();
     bold.setBold(true);
     commentTitle_->setFont(bold);
-    commentTitle_->setTextFormat(Qt::PlainText);
+    commentTitle_->setTextFormat(Qt::RichText);
     commentTitle_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     auto *commentHead = new QHBoxLayout;
     commentHead->setSpacing(commentGap);
@@ -1219,6 +1213,7 @@ MainWindow::MainWindow()
     whyIcon_->setObjectName("whyIcon");
     whyIcon_->setFixedSize(fontMetrics().height(), fontMetrics().height());
     why_ = text("why", font());
+    why_->setTextFormat(Qt::RichText);
     why_->setWordWrap(true);
     why_->setAlignment(Qt::AlignLeft | Qt::AlignTop);
     why_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
@@ -1243,6 +1238,8 @@ MainWindow::MainWindow()
     for (int r = 0; r < 4; ++r)
         for (int c = 0; c < 4; ++c) {
             phaseCells_[r][c] = text("", r > 0 && c == 0 ? bold : font());
+            if (c == 1)
+                phaseCells_[r][c]->setTextFormat(Qt::RichText);
             phases->addWidget(phaseCells_[r][c], r, c, c >= 2 ? Qt::AlignRight : Qt::AlignLeft);
         }
     phaseCells_[0][1]->setText(tr("From"));
@@ -1671,8 +1668,7 @@ MainWindow::MainWindow()
         moves_->viewport()->update();
         bestLine_->setPieceIcons(on);
         replyLine_->setPieceIcons(on);
-        if (reviewing_)
-            refresh();
+        refresh();
     });
     connect(takeBack_, &QPushButton::clicked, this, &MainWindow::takeBack);
     connect(resign_, &QPushButton::clicked, this, &MainWindow::resign);
@@ -3025,6 +3021,12 @@ int MainWindow::userMoves() const
     return count;
 }
 
+// how a label shows marked texts and moves, on that background
+TextLook MainWindow::textLook(const QLabel *label, const QColor &background) const
+{
+    return {label->font(), label->palette().color(label->foregroundRole()), background, devicePixelRatioF(), pieceIcons_->isChecked()};
+}
+
 // The status in its card: the border in the tone's colour over a tint of it, neutral in a review, and the mark in a
 // circle of the tone's colour, or the king on a round light square.
 void MainWindow::showStatus(const Status &status, bool review)
@@ -3054,7 +3056,7 @@ void MainWindow::showStatus(const Status &status, bool review)
     statusIcon_->setPixmap(status.mark.isEmpty() ? BoardView::circlePixmap(makePiece(status.king, King), size, devicePixelRatioF())
                                                  : markPixmap(status.mark, color(status.tone), Qt::white, size, devicePixelRatioF()));
     status_->setText(status.title);
-    statusDetail_->setText(status.details.join('\n'));
+    statusDetail_->setText(richText(status.details.join('\n'), textLook(statusDetail_, mix(base, edge, 0.15))));
     statusDetail_->setVisible(!status.details.isEmpty());
 }
 
@@ -3112,7 +3114,7 @@ void MainWindow::refresh()
     if (!reviewing_ && !analysis_ && viewPly_ == 0)
         status.details << tr("Showing the start position.");
     else if (!reviewing_ && !analysis_ && viewPly_ > 0)
-        status.details << tr("Showing the position after %1.").arg(moveName(viewPly_ - 1));
+        status.details << tr("Showing the position after %1.").arg(markMove(moveName(viewPly_ - 1)));
     if (reviewing_ && !stockfishError_.isEmpty()) {
         status.details << stockfishError_;
     } else if (reviewing_ && !reviewFinished()) {
@@ -3468,16 +3470,17 @@ void MainWindow::refreshAnalysis(Board shown)
                            : over                      ? QString()
                            : analysisLines_.empty()    ? tr("Stockfish is thinking…")
                                                        : tr("Stockfish, depth %1").arg(analysisDepth_));
-    // as many moves of a line as fit in `room` pixels of a label, at least one
-    const auto fitted = [](const QLabel *label, const Board &board, const std::vector<Move> &moves, int room) {
+    // as many moves of a line as fit in `room` pixels of a label, at least one, as its rich text
+    const auto fitted = [this](const QLabel *label, const Board &board, const std::vector<Move> &moves, int room) {
+        const TextLook look = textLook(label, palette().color(QPalette::Window));
         QString text = lineText(board, moves, 1);
         for (int count = 2; count <= int(moves.size()); ++count) {
             const QString longer = lineText(board, moves, count);
-            if (label->fontMetrics().horizontalAdvance(longer) > room)
+            if (movesWidth(longer, look) > room)
                 break;
             text = longer;
         }
-        return text;
+        return movesText(text, look);
     };
     const Color side = shown.sideToMove();
     QFont bold = analysisLineLabels_[0]->font();
@@ -4287,13 +4290,26 @@ std::optional<double> MainWindow::practicalWin(int ply) const
 
 namespace {
 
-// what a move is, by its label
-const char *const verdicts[] = {QT_TRANSLATE_NOOP("MainWindow", "%1 is a book move"),    QT_TRANSLATE_NOOP("MainWindow", "%1 is brilliant"),
-                                QT_TRANSLATE_NOOP("MainWindow", "%1 is a great move"),   QT_TRANSLATE_NOOP("MainWindow", "%1 is the best move"),
-                                QT_TRANSLATE_NOOP("MainWindow", "%1 is excellent"),      QT_TRANSLATE_NOOP("MainWindow", "%1 is good"),
-                                QT_TRANSLATE_NOOP("MainWindow", "%1 is an inaccuracy"), QT_TRANSLATE_NOOP("MainWindow", "%1 is a mistake"),
-                                QT_TRANSLATE_NOOP("MainWindow", "%1 is a miss"),         QT_TRANSLATE_NOOP("MainWindow", "%1 is a blunder")};
+// what a move is, by its label: the sentence, and the label's word in it
+const struct {
+    const char *sentence, *word;
+} verdicts[] = {{QT_TRANSLATE_NOOP("MainWindow", "%1 is a %2"), QT_TRANSLATE_NOOP("MainWindow", "book move")},
+                {QT_TRANSLATE_NOOP("MainWindow", "%1 is %2"), QT_TRANSLATE_NOOP("MainWindow", "brilliant")},
+                {QT_TRANSLATE_NOOP("MainWindow", "%1 is a %2"), QT_TRANSLATE_NOOP("MainWindow", "great move")},
+                {QT_TRANSLATE_NOOP("MainWindow", "%1 is the %2"), QT_TRANSLATE_NOOP("MainWindow", "best move")},
+                {QT_TRANSLATE_NOOP("MainWindow", "%1 is %2"), QT_TRANSLATE_NOOP("MainWindow", "excellent")},
+                {QT_TRANSLATE_NOOP("MainWindow", "%1 is %2"), QT_TRANSLATE_NOOP("MainWindow", "good")},
+                {QT_TRANSLATE_NOOP("MainWindow", "%1 is an %2"), QT_TRANSLATE_NOOP("MainWindow", "inaccuracy")},
+                {QT_TRANSLATE_NOOP("MainWindow", "%1 is a %2"), QT_TRANSLATE_NOOP("MainWindow", "mistake")},
+                {QT_TRANSLATE_NOOP("MainWindow", "%1 is a %2"), QT_TRANSLATE_NOOP("MainWindow", "miss")},
+                {QT_TRANSLATE_NOOP("MainWindow", "%1 is a %2"), QT_TRANSLATE_NOOP("MainWindow", "blunder")}};
 static_assert(std::size(verdicts) == labelCount);
+
+// the verdict on a move, the move and the label's word marked
+QString verdict(Label label, const QString &move)
+{
+    return translated(verdicts[int(label)].sentence).arg(markMove(move), markLabel(label, translated(verdicts[int(label)].word)));
+}
 
 const char *const phaseNames[] = {QT_TRANSLATE_NOOP("MainWindow", "Opening"), QT_TRANSLATE_NOOP("MainWindow", "Middlegame"),
                                   QT_TRANSLATE_NOOP("MainWindow", "Endgame")};
@@ -4351,7 +4367,7 @@ QString materialText(const Reason &reason)
 QString reasonText(const Reason &reason, Color mover)
 {
     using Kind = Reason::Kind;
-    const QString move = QString::fromStdString(reason.move);
+    const QString move = markMove(QString::fromStdString(reason.move));
     switch (reason.kind) {
     case Kind::None:
         return {};
@@ -4407,7 +4423,7 @@ MainWindow::Comment MainWindow::moveComment(int ply) const
     }
     const int i = ply - 1;
     if (i >= int(labels_.size()) || !labels_[i])
-        return {.title = moveName(i), .move = true, .why = tr("Stockfish has not got to this move yet.")};
+        return {.title = markMove(moveName(i)), .move = true, .why = tr("Stockfish has not got to this move yet.")};
     const Label label = *labels_[i];
     const Move played = positionAt(ply).lastMove();
     const EngineLine &best = evals_[i]->front();
@@ -4450,7 +4466,7 @@ MainWindow::Comment MainWindow::branchComment() const
     const Board before = branchPosition(int(k));
     const QString name = lineText(before, {b.move}, 1);
     if (!b.label)
-        return {.title = name, .move = true, .why = tr("Stockfish has not got to this move yet.")};
+        return {.title = markMove(name), .move = true, .why = tr("Stockfish has not got to this move yet.")};
     const Evaluation &evalBefore = k == 0 ? *evals_[size_t(branchPly_)] : *branch_[k - 1].eval;
     return judgedComment(name, before, b.move, *b.label, evalBefore, *b.eval, b.threat ? &*b.threat : nullptr);
 }
@@ -4464,7 +4480,7 @@ MainWindow::Comment MainWindow::judgedComment(const QString &name, const Board &
     after.makeMove(move);
     const EngineLine &best = evalBefore.front(), &reply = evalAfter.front();
     Comment comment{.label = label,
-                    .title = tr(verdicts[int(label)]).arg(name),
+                    .title = verdict(label, name),
                     .move = true,
                     .evaluation = {scoreChip(best.score, before.sideToMove()), scoreChip(reply.score, after.sideToMove())},
                     .why = reasonText(explainMove(before, move, label, evalBefore, evalAfter, threat), before.sideToMove())};
@@ -4521,10 +4537,12 @@ void MainWindow::showComment(const Comment &comment)
     for (auto [part, shown] : parts)
         part->setVisible(shown);
 
+    const QColor base = palette().color(QPalette::Base);
+    const QColor edge = comment.label ? labelColor(*comment.label) : mix(base, palette().color(QPalette::Text), 0.4);
     if (comment.label)
         commentBadge_->setPixmap(badgePixmap(*comment.label, badgeSize_, devicePixelRatioF()));
     commentBadge_->setVisible(comment.label.has_value());
-    commentTitle_->setText(keepMoveNumbers(comment.title));
+    commentTitle_->setText(richText(comment.title, textLook(commentTitle_, mix(base, edge, 0.15))));
     // each row's caption where it has a value or is a move's, a dash for a move's without one
     const QString none = comment.move ? QStringLiteral("\u2013") : QString();
     const auto caption = [&](QLabel *label, const QString &text, bool value) { label->setText(comment.move || value ? text : QString()); };
@@ -4543,7 +4561,7 @@ void MainWindow::showComment(const Comment &comment)
         label->setToolTip(comment.practicalTip);
     caption(timeLabel_, tr("Time"), !comment.time.isEmpty());
     timeText_->setText(comment.time.isEmpty() ? none : comment.time);
-    why_->setText(keepMoveNumbers(comment.why));
+    why_->setText(richText(comment.why, textLook(why_, base)));
     whyIcon_->setVisible(!comment.why.isEmpty());
     if (!comment.why.isEmpty())
         whyIcon_->setPixmap(infoPixmap(whyIcon_->width(), devicePixelRatioF(), palette()));
@@ -4556,7 +4574,9 @@ void MainWindow::showComment(const Comment &comment)
     }
     for (size_t r = 0; r < 3; ++r)
         for (size_t c = 0; c < 4; ++c)
-            phaseCells_[r + 1][c]->setText(r < comment.phases.size() ? comment.phases[r][c] : QString());
+            phaseCells_[r + 1][c]->setText(r >= comment.phases.size() ? QString()
+                                           : c == 1                    ? movesText(comment.phases[r][c], textLook(phaseCells_[r + 1][c], base))
+                                                                       : comment.phases[r][c]);
     // the column of the moves the phases start with where there is room for it
     const auto *grid = static_cast<QGridLayout *>(phasesBox_->layout());
     int needed = grid->contentsMargins().left() + grid->contentsMargins().right() + 2 * sectionBorder + 3 * grid->horizontalSpacing();
@@ -4569,8 +4589,6 @@ void MainWindow::showComment(const Comment &comment)
     for (size_t r = 0; r < 4; ++r)
         phaseCells_[r][1]->setVisible(needed <= phasesBox_->width());
 
-    const QColor base = palette().color(QPalette::Base);
-    const QColor edge = comment.label ? labelColor(*comment.label) : mix(base, palette().color(QPalette::Text), 0.4);
     const QString sheet = QStringLiteral("#commentBox { border: %1px solid %2; border-radius: 6px; background-color: %3; } "
                                          "#factsBox, #whyBox, #bestBox, #phasesBox { border: %4px solid %5; border-radius: 4px; background-color: %6; }")
                               .arg(commentBorder)
@@ -4724,14 +4742,14 @@ void MainWindow::refreshReview(const Board &shown)
     if (retryPly_ >= 0) {
         const QString move = lineText(positionAt(retryPly_), {retryMove_}, 1);
         if (retryMove_.isNull()) {
-            showComment({.title = tr("Find a better move than %1").arg(moveName(retryPly_))});
+            showComment({.title = tr("Find a better move than %1").arg(markMove(moveName(retryPly_)))});
         } else if (!retryLabel_) {
-            showComment({.title = tr("Stockfish is looking at %1…").arg(move)});
+            showComment({.title = tr("Stockfish is looking at %1…").arg(markMove(move))});
         } else {
             view_->setBadge(retryMove_.to, *retryLabel_);
             const Label label = *retryLabel_;
             showComment({.label = label,
-                         .title = tr(verdicts[int(label)]).arg(move) + (label == Label::Best ? QStringLiteral("!") : QString()),
+                         .title = verdict(label, move) + (label == Label::Best ? QStringLiteral("!") : QString()),
                          .why = label >= Label::Inaccuracy ? tr("Try again.") : QString()});
         }
         retry_->setText(tr("Try again"));
