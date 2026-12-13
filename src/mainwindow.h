@@ -99,6 +99,18 @@ public:
     std::optional<qint64> thinkingMs() const { return thinkingMs_; }
 
 private:
+    // What the status card shows: a colour for what is happening, a mark ("✓", "×", "½", "!" or "i") or else the
+    // king of the side it is about, a bold title and the lines under it.
+    enum class Tone { Neutral, Good, Busy, Bad, Draw };
+    struct Status {
+        QString title;
+        QStringList details = {};
+        Tone tone = Tone::Neutral;
+        QString mark = {};
+        chess::Color king = chess::White;
+    };
+    void showStatus(const Status &status, bool review);
+
     void startClicked(bool drill = false);
     // a new game from the settings, waiting or started
     void setUpGame(bool drill, bool wait);
@@ -116,7 +128,7 @@ private:
     void stopPuzzles();
     // whether the user can make a move in the puzzle now
     bool puzzleTurn() const;
-    QString puzzleStatus() const;
+    Status puzzleStatus() const;
     void refreshPuzzle();
     void moveChosen(int from, int to);
     int askPromotion(int to, chess::Color side);
@@ -154,7 +166,7 @@ private:
     void stopAnalysis();
     void analysisMove(chess::Move m);
     void refreshAnalysis(chess::Board shown);
-    QString analysisStatus(chess::Board shown) const;
+    Status analysisStatus(chess::Board shown) const;
     // the position editor of the analysis board: pieces placed on the squares, the side to move and castling
     void editClicked();
     void setEditPosition(const chess::Board &board);
@@ -294,7 +306,7 @@ private:
     QString moveName(int index) const;
     int userMoves() const;
     void refresh();
-    QString statusText(chess::Result result) const;
+    Status gameStatus(chess::Result result) const;
 
     chess::Board board_;
     chess::Color user_ = chess::White;
@@ -324,7 +336,8 @@ private:
     int viewPly_ = -1;     // the position looked back at, in moves from the start; -1 for the latest
     bool waiting_ = false; // set up, waiting for New game, the user's first move or a premove
     bool replay_ = false;  // an opened saved game: its moves can be looked at, not played on
-    QString replayStatus_; // what the status says during a replay
+    Status replayStatus_;                 // what the status says during a replay
+    std::array<QString, 2> replayNames_; // the replayed game's players, by colour
     std::vector<double> clocks_; // the game's clock times after each move, as in chess::Game
     double increment_ = 0;       // seconds added to a clock after each move
     // the clocks: each side's time at the start and the time added after each of its moves in ms, 0 for a game
@@ -403,7 +416,10 @@ private:
     int branchRequests_ = 0;
 
     BoardView *view_;
+    QFrame *statusCard_;
+    QLabel *statusIcon_;
     QLabel *status_;
+    QLabel *statusDetail_;
     QLabel *opening_;
     QTableWidget *moves_;
     QComboBox *maiaElo_; // the user's level first, then the ratings

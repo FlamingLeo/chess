@@ -20,3 +20,5 @@ void drawBadge(QPainter &painter, const QRectF &circle, chess::Label label);
 QPixmap badgePixmap(chess::Label label, int size, qreal ratio);
 // the same for the mark of an explanation: an "i" in a circle of the palette's highlight colour
 QPixmap infoPixmap(int size, qreal ratio, const QPalette &palette);
+// a symbol in `ink` in a circle of `fill`, as an image of `size` pixels square: "×" as a drawn cross, others as text
+QPixmap markPixmap(const QString &symbol, const QColor &fill, const QColor &ink, int size, qreal ratio);

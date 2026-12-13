@@ -130,6 +130,20 @@ QPixmap BoardView::squarePixmap(int piece, int size, qreal devicePixelRatio, boo
     return pixmap;
 }
 
+QPixmap BoardView::circlePixmap(int piece, int size, qreal devicePixelRatio)
+{
+    QPixmap pixmap(QSize(size, size) * devicePixelRatio);
+    pixmap.setDevicePixelRatio(devicePixelRatio);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(lightSquare);
+    painter.drawEllipse(QRectF(0.5, 0.5, size - 1, size - 1));
+    drawPiece(painter, QRectF(size * 0.12, size * 0.12, size * 0.76, size * 0.76), piece);
+    return pixmap;
+}
+
 void BoardView::setMovable(std::vector<Move> moves, std::vector<Move> premoves)
 {
     movable_ = std::move(moves);
@@ -193,6 +207,15 @@ void BoardView::setClocks(std::optional<std::array<qint64, 2>> left, std::option
     if (changed)
         for (bool above : {true, false})
             update(clockRect(takenRow(above)).toAlignedRect().adjusted(-1, -1, 1, 1));
+}
+
+void BoardView::setPlayers(const std::array<QString, 2> &names, std::optional<Color> turn)
+{
+    if (names == names_ && turn == turn_)
+        return;
+    names_ = names;
+    turn_ = turn;
+    update();
 }
 
 void BoardView::setFlipped(bool flipped)
@@ -286,19 +309,75 @@ void BoardView::drawClock(QPainter &p, const QRectF &row, Color side) const
     p.drawText(box, Qt::AlignCenter, QString::fromStdString(clockFace(left)));
 }
 
-void BoardView::drawTaken(QPainter &p, const QRectF &row, Color side) const
+// the name's box, like a clock's, at the left end of the side's row, leaving room for the taken pieces, the lead
+// and the clock, but at least two row heights wide
+QRectF BoardView::nameRect(Color side) const
+{
+    if (names_[side].isEmpty())
+        return {};
+    const QRectF row = takenRow(side == (flipped_ ? White : Black));
+    const QFontMetricsF metrics(clockFont());
+    const qreal gap = row.height() * 0.24;
+    qreal room = row.width() - takenWidth(side) - gap;
+    if (clocks_ && (*clocks_)[side] >= 0)
+        room -= clockRect(row).width() + gap;
+    const qreal width = std::min({metrics.horizontalAdvance(names_[side]) + metrics.height(), row.width() * 0.4, std::max(room, row.height() * 2)});
+    const qreal margin = row.height() * 0.07;
+    return QRectF(row.left(), row.top() + margin, width, row.height() - 2 * margin);
+}
+
+// the width of the taken pieces, a kind's overlapping, and the lead after them
+qreal BoardView::takenWidth(Color side) const
 {
     const Material m = material(side);
+    const qreal icon = takenRowHeight() * 0.8;
+    qreal width = 0;
+    for (size_t i = 0; i < m.taken.size(); ++i)
+        width += i == 0 ? icon : m.taken[i] == m.taken[i - 1] ? icon * 0.4 : icon * 0.85;
+    if (m.ahead > 0)
+        width += (m.taken.empty() ? 0 : icon * 0.05) + QFontMetricsF(font()).horizontalAdvance(QStringLiteral("+%1").arg(m.ahead));
+    return width;
+}
+
+QRectF BoardView::takenRect(Color side) const
+{
+    const QRectF row = takenRow(side == (flipped_ ? White : Black));
+    const QRectF name = nameRect(side);
+    const qreal left = name.isEmpty() ? row.left() : name.right() + row.height() * 0.24;
+    return QRectF(left, row.top(), takenWidth(side), row.height());
+}
+
+// the name in its box, highlighted on the side's turn, cut with "…" where it does not fit
+void BoardView::drawName(QPainter &p, Color side) const
+{
+    const QRectF box = nameRect(side);
+    if (box.isEmpty())
+        return;
+    const bool turn = turn_ == side;
+    p.setPen(turn ? Qt::NoPen : QPen(palette().color(QPalette::Mid), 1));
+    p.setBrush(palette().color(turn ? QPalette::Highlight : QPalette::Button));
+    p.drawRoundedRect(box.adjusted(0.5, 0.5, -0.5, -0.5), 3, 3);
+    const QFontMetricsF metrics(clockFont());
+    p.setFont(clockFont());
+    p.setPen(palette().color(turn ? QPalette::HighlightedText : QPalette::ButtonText));
+    p.drawText(box, Qt::AlignCenter, metrics.elidedText(names_[side], Qt::ElideRight, box.width() - metrics.height() / 2));
+}
+
+void BoardView::drawTaken(QPainter &p, Color side) const
+{
+    const Material m = material(side);
+    const QRectF row = takenRect(side);
     const QRectF band = row.adjusted(0, row.height() * 0.1, 0, -row.height() * 0.1);
     const qreal icon = band.height();
+    const qreal left = band.left();
     std::vector<qreal> xs;
     for (size_t i = 0; i < m.taken.size(); ++i)
-        xs.push_back(i == 0 ? band.left() : xs.back() + (m.taken[i] == m.taken[i - 1] ? icon * 0.4 : icon * 0.85));
+        xs.push_back(i == 0 ? left : xs.back() + (m.taken[i] == m.taken[i - 1] ? icon * 0.4 : icon * 0.85));
     for (size_t i = 0; i < xs.size(); ++i)
         drawPiece(p, QRectF(xs[i], band.top(), icon, icon), m.taken[i]);
     if (m.ahead == 0)
         return;
-    const qreal textX = xs.empty() ? band.left() : xs.back() + icon * 1.05;
+    const qreal textX = xs.empty() ? left : xs.back() + icon * 1.05;
     p.setFont(font());
     p.setPen(palette().color(QPalette::WindowText));
     p.drawText(QRectF(textX, row.top(), row.right() - textX, row.height()), Qt::AlignLeft | Qt::AlignVCenter,
@@ -389,10 +468,12 @@ void BoardView::paintEvent(QPaintEvent *)
         p.drawText(rr, Qt::AlignLeft | Qt::AlignTop, QString(QChar('1' + i)));
     }
 
-    // taken pieces and clocks: the side at the top of the board above it, the other below
+    // names, taken pieces and clocks: the side at the top of the board above it, the other below
     const Color top = flipped_ ? White : Black;
-    drawTaken(p, takenRow(true), top);
-    drawTaken(p, takenRow(false), opposite(top));
+    drawName(p, top);
+    drawName(p, opposite(top));
+    drawTaken(p, top);
+    drawTaken(p, opposite(top));
     drawClock(p, takenRow(true), top);
     drawClock(p, takenRow(false), opposite(top));
 

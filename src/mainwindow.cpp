@@ -841,6 +841,27 @@ protected:
     }
 };
 
+// the colour a share `t` of the way from `a` to `b`
+QColor mix(const QColor &a, const QColor &b, double t)
+{
+    return QColor::fromRgbF(a.redF() * (1 - t) + b.redF() * t, a.greenF() * (1 - t) + b.greenF() * t, a.blueF() * (1 - t) + b.blueF() * t);
+}
+
+// the reason for a draw by the rules, as a line under "Draw"
+QString drawReason(Result result)
+{
+    switch (result) {
+    case Result::Stalemate:
+        return translated("By stalemate.");
+    case Result::FiftyMoves:
+        return translated("By the 50-move rule.");
+    case Result::Repetition:
+        return translated("By threefold repetition.");
+    default:
+        return translated("By insufficient material.");
+    }
+}
+
 } // namespace
 
 MainWindow::MainWindow()
@@ -850,6 +871,9 @@ MainWindow::MainWindow()
     view_ = new BoardView;
     view_->setObjectName("board");
 
+    // the status card: an icon two lines high, then the bold title over the lines under it, in the middle of the card
+    statusCard_ = new QFrame;
+    statusCard_->setObjectName("statusCard");
     status_ = new QLabel;
     status_->setObjectName("status");
     status_->setWordWrap(true);
@@ -857,6 +881,24 @@ MainWindow::MainWindow()
     statusFont.setBold(true);
     statusFont.setPointSizeF(statusFont.pointSizeF() * 1.2);
     status_->setFont(statusFont);
+    statusDetail_ = new QLabel;
+    statusDetail_->setObjectName("statusDetail");
+    statusDetail_->setWordWrap(true);
+    statusIcon_ = new QLabel;
+    statusIcon_->setObjectName("statusIcon");
+    const int iconSize = status_->fontMetrics().lineSpacing() + statusDetail_->fontMetrics().lineSpacing();
+    statusIcon_->setFixedSize(iconSize, iconSize);
+    auto *statusTexts = new QVBoxLayout;
+    statusTexts->setSpacing(0);
+    statusTexts->addStretch();
+    statusTexts->addWidget(status_);
+    statusTexts->addWidget(statusDetail_);
+    statusTexts->addStretch();
+    auto *cardLayout = new QHBoxLayout(statusCard_);
+    cardLayout->setContentsMargins(8, 6, 8, 6);
+    cardLayout->setSpacing(8);
+    cardLayout->addWidget(statusIcon_, 0, Qt::AlignVCenter);
+    cardLayout->addLayout(statusTexts, 1);
 
     opening_ = new QLabel;
     opening_->setObjectName("opening");
@@ -865,7 +907,7 @@ MainWindow::MainWindow()
     opening_->setMinimumHeight(opening_->fontMetrics().lineSpacing());
 
     // long texts wrap instead of widening the side panel
-    for (QLabel *label : {status_, opening_}) {
+    for (QLabel *label : {status_, statusDetail_, opening_}) {
         QSizePolicy policy = label->sizePolicy();
         policy.setHorizontalPolicy(QSizePolicy::Ignored);
         label->setSizePolicy(policy);
@@ -1516,7 +1558,7 @@ MainWindow::MainWindow()
     side->setContentsMargins(0, 0, 0, 0);
     side->addLayout(modeBar);
     side->addSpacing(4);
-    side->addWidget(status_);
+    side->addWidget(statusCard_);
     // in a review, the graphs' tabs at the end of the opening's line, over the graph
     auto *openingRow = new QHBoxLayout;
     openingRow->addWidget(opening_, 1);
@@ -1788,6 +1830,8 @@ MainWindow::MainWindow()
             list->setCurrentIndex(i);
         connect(list, &QComboBox::currentIndexChanged, this, [list, key] { QSettings().setValue(key, list->currentData()); });
     }
+    // Maia-3's name beside the board
+    connect(maiaElo_, &QComboBox::currentIndexChanged, this, &MainWindow::refresh);
     for (auto [choices, key] : {std::pair{delay_, "botDelayMs"}, std::pair{animation_, "animationMs"}}) {
         for (QAction *choice : choices->actions())
             if (saved.contains(key) && choice->data().toInt() == saved.value(key).toInt())
@@ -2360,32 +2404,36 @@ bool MainWindow::puzzleTurn() const
            board_.sideToMove() == user_;
 }
 
-QString MainWindow::puzzleStatus() const
+MainWindow::Status MainWindow::puzzleStatus() const
 {
     if (puzzleMoves_.empty())
-        return tr("No puzzle fits the choices.");
+        return {tr("No puzzle fits the choices"), {}, Tone::Neutral, QStringLiteral("i")};
     if (!puzzleDone_) {
         if (showingSolution_)
-            return tr("The solution…");
+            return {tr("The solution…"), {}, Tone::Busy, {}, user_};
         if (lastMoveWrong_)
-            return tr("Wrong move. Try something else.");
+            return {tr("Wrong move"), {tr("Try something else.")}, Tone::Bad, QStringLiteral("\u00d7")};
         if (board_.plies() >= 2)
-            return tr("Best move! Keep going…");
-        const QString find = tr("Find the best move for %1.").arg(user_ == White ? tr("White") : tr("Black"));
-        return noneMissed_     ? tr("No other missed puzzle is due.") + ' ' + find
-               : puzzleReview_ ? tr("A puzzle you missed is back.") + ' ' + find
-                               : find;
+            return {tr("Best move!"), {tr("Keep going…")}, Tone::Good, QStringLiteral("\u2713")};
+        QStringList details{tr("Find the best move for %1.").arg(user_ == White ? tr("White") : tr("Black"))};
+        if (noneMissed_)
+            details << tr("No other missed puzzle is due.");
+        else if (puzzleReview_)
+            details << tr("A puzzle you missed is back.");
+        return {tr("Your move"), details, Tone::Good, {}, user_};
     }
-    const QString text = showingSolution_ ? tr("The solution.")
-                         : puzzleHinted_  ? tr("Solved, with a hint.")
-                         : puzzleFailed_  ? tr("Solved, after a wrong move.")
-                                          : tr("Solved!");
+    Status status = showingSolution_ ? Status{tr("The solution"), {}, Tone::Bad, QStringLiteral("\u00d7")}
+                    : puzzleHinted_  ? Status{tr("Solved with a hint"), {}, Tone::Draw, QStringLiteral("\u2713")}
+                    : puzzleFailed_  ? Status{tr("Solved after a wrong move"), {}, Tone::Draw, QStringLiteral("\u2713")}
+                                     : Status{tr("Solved!"), {}, Tone::Good, QStringLiteral("\u2713")};
     // then when the puzzle comes back if it was missed now or before
     if (const auto review = puzzleReviews_.find(puzzleSet()[size_t(puzzleIndex_)].id); review != puzzleReviews_.end()) {
         const long long days = review->second.due - today();
-        return text + ' ' + (days <= 1 ? tr("It comes back tomorrow.") : tr("It comes back in %1 days.").arg(days));
+        status.details << (days <= 1 ? tr("It comes back tomorrow.") : tr("It comes back in %1 days.").arg(days));
+    } else if (puzzleReview_) {
+        status.details << tr("It will not come back.");
     }
-    return puzzleReview_ ? text + ' ' + tr("It will not come back.") : text;
+    return status;
 }
 
 // the puzzle box, and on the board the hint and the last try: a wrong move crossed out, a right one with a star
@@ -2977,6 +3025,39 @@ int MainWindow::userMoves() const
     return count;
 }
 
+// The status in its card: the border in the tone's colour over a tint of it, neutral in a review, and the mark in a
+// circle of the tone's colour, or the king on a round light square.
+void MainWindow::showStatus(const Status &status, bool review)
+{
+    const QColor base = palette().color(QPalette::Base);
+    const auto color = [&](Tone tone) {
+        switch (tone) {
+        case Tone::Good:
+            return QColor(61, 154, 70);
+        case Tone::Busy:
+            return QColor(92, 139, 176);
+        case Tone::Bad:
+            return QColor(211, 58, 58);
+        case Tone::Draw:
+            return QColor(140, 140, 140);
+        default:
+            return mix(base, palette().color(QPalette::Text), 0.4);
+        }
+    };
+    const QColor edge = color(review ? Tone::Neutral : status.tone);
+    const QString sheet = QStringLiteral("#statusCard { border: %1px solid %2; border-radius: 6px; background-color: %3; }")
+                              .arg(commentBorder)
+                              .arg(edge.name(), mix(base, edge, 0.15).name());
+    if (statusCard_->styleSheet() != sheet)
+        statusCard_->setStyleSheet(sheet);
+    const int size = statusIcon_->width();
+    statusIcon_->setPixmap(status.mark.isEmpty() ? BoardView::circlePixmap(makePiece(status.king, King), size, devicePixelRatioF())
+                                                 : markPixmap(status.mark, color(status.tone), Qt::white, size, devicePixelRatioF()));
+    status_->setText(status.title);
+    statusDetail_->setText(status.details.join('\n'));
+    statusDetail_->setVisible(!status.details.isEmpty());
+}
+
 void MainWindow::refresh()
 {
     // the board at the shown move, the later moves taken back, or the position of a move tried again, or a wrong move
@@ -3012,35 +3093,50 @@ void MainWindow::refresh()
     if (!premoveTurn)
         view_->setPremove(-1, -1);
     // while reviewing, the comment says which move is shown
-    QString text = analysis_ ? analysisStatus(shown) : statusText(result);
+    Status status = analysis_ ? analysisStatus(shown) : gameStatus(result);
     if (drillTree_ && board_.plies() == openingPlies_ && !drilling() && !reviewing_)
-        text += '\n' + (drillWrong_ == 0   ? tr("Drill done, without a wrong move.")
-                         : drillWrong_ == 1 ? tr("Drill done, with 1 wrong move.")
-                                            : tr("Drill done, with %1 wrong moves.").arg(drillWrong_));
+        status.details << (drillWrong_ == 0   ? tr("Drill done, without a wrong move.")
+                           : drillWrong_ == 1 ? tr("Drill done, with 1 wrong move.")
+                                              : tr("Drill done, with %1 wrong moves.").arg(drillWrong_));
     // a draw offered, or the opponent's answer to the user's offer, until the user's next move
     if (!over && !reviewing_ && board_.sideToMove() == user_) {
         if (judging_ == Judging::Offer)
-            text += '\n' + tr("You offer a draw…");
+            status.details << tr("You offer a draw…");
         else if (opponentOffer_)
-            text += '\n' + tr("Maia-3 offers a draw.");
+            status.details << tr("Maia-3 offers a draw.");
         else if (userOffered_)
-            text += '\n' + tr("Maia-3 declines the draw.");
+            status.details << tr("Maia-3 declines the draw.");
     }
     if (!historyError_.isEmpty())
-        text += '\n' + historyError_;
+        status.details << historyError_;
     if (!reviewing_ && !analysis_ && viewPly_ == 0)
-        text += '\n' + tr("Showing the start position.");
+        status.details << tr("Showing the start position.");
     else if (!reviewing_ && !analysis_ && viewPly_ > 0)
-        text += '\n' + tr("Showing the position after %1.").arg(moveName(viewPly_ - 1));
+        status.details << tr("Showing the position after %1.").arg(moveName(viewPly_ - 1));
     if (reviewing_ && !stockfishError_.isEmpty()) {
-        text += '\n' + stockfishError_;
+        status.details << stockfishError_;
     } else if (reviewing_ && !reviewFinished()) {
         const auto done = std::count_if(evals_.begin(), evals_.end(), [](const auto &e) { return e.has_value(); });
-        text += '\n' + tr("Reviewing: %1 of %2 positions.").arg(done).arg(evals_.size());
+        status.details << tr("Reviewing: %1 of %2 positions.").arg(done).arg(evals_.size());
     } else if (helping() && !stockfishError_.isEmpty()) {
-        text += '\n' + stockfishError_;
+        status.details << stockfishError_;
     }
-    status_->setText(text);
+    showStatus(status, reviewing_);
+    // the players beside the board in games; the side to move highlighted in a game going on, and in a replayed or
+    // reviewed one up to its last position
+    std::array<QString, 2> names{};
+    if (replay_) {
+        names = replayNames_;
+    } else if (!puzzles_ && !analysis_) {
+        const int chosen = maiaElo_->currentData().toInt();
+        names[user_] = tr("You");
+        names[opposite(user_)] = chosen > 0 ? tr("Maia-3 (%1)").arg(chosen) : QStringLiteral("Maia-3");
+    }
+    const bool live = !replay_ && !reviewing_;
+    std::optional<Color> turn;
+    if (!names[White].isEmpty() && (live ? !over : shown.result() == Result::Ongoing && !(over && shownPly() == board_.plies())))
+        turn = live ? board_.sideToMove() : shown.sideToMove();
+    view_->setPlayers(names, turn);
     // the opening of the shown position, or the last named one before it, without a wrong move shown; in the puzzles
     // the opening of the game the puzzle comes from
     const Opening *opening = puzzles_ || editing_ ? nullptr : openingBook().find(wrongMove_.isNull() ? shown : board_);
@@ -3437,18 +3533,21 @@ void MainWindow::refreshAnalysis(Board shown)
     view_->setHint(best.moves.front().from, best.moves.front().to);
 }
 
-QString MainWindow::analysisStatus(Board shown) const
+MainWindow::Status MainWindow::analysisStatus(Board shown) const
 {
     if (editing_)
-        return editError_.isEmpty() ? tr("Left click places the chosen piece, right click empties a square.") : editError_;
-    const QString side = shown.sideToMove() == White ? tr("White") : tr("Black");
+        return editError_.isEmpty() ? Status{tr("Set up a position"), {tr("Left click places the chosen piece, right click empties a square.")}, Tone::Neutral,
+                                             QStringLiteral("i")}
+                                    : Status{tr("Set up a position"), {editError_}, Tone::Bad, QStringLiteral("!")};
+    const Color side = shown.sideToMove();
+    const QString name = side == White ? tr("White") : tr("Black");
     switch (shown.result()) {
     case Result::Checkmate:
-        return tr("Checkmate. %1 wins.").arg(shown.sideToMove() == White ? tr("Black") : tr("White"));
+        return {tr("%1 wins").arg(side == White ? tr("Black") : tr("White")), {tr("Checkmate.")}, Tone::Neutral, {}, opposite(side)};
     case Result::Ongoing:
-        return shown.inCheck() ? tr("Check. %1 to move.").arg(side) : tr("%1 to move.").arg(side);
+        return {tr("%1 to move").arg(name), shown.inCheck() ? QStringList{tr("%1 is in check.").arg(name)} : QStringList{}, Tone::Neutral, {}, side};
     default:
-        return statusText(shown.result());
+        return {tr("Draw"), {drawReason(shown.result())}, Tone::Neutral, QStringLiteral("\u00bd")};
     }
 }
 
@@ -3707,10 +3806,9 @@ QString MainWindow::openText(const std::string &marked, const QString &source, c
                             : result == "0-1" ? tr("Black won.")
                             : result == "1/2-1/2" ? tr("Draw.")
                                                   : tr("Unfinished.");
-    if (fen)
-        replayStatus_ = tr("%1: a position with %2 to move.").arg(kind, board_.sideToMove() == White ? tr("White") : tr("Black"));
-    else
-        replayStatus_ = tr("%1: %2 vs %3. %4").arg(kind, playerName(game, "White"), playerName(game, "Black"), outcome);
+    const QString start = tr("A position with %1 to move.").arg(board_.sideToMove() == White ? tr("White") : tr("Black"));
+    replayStatus_ = {kind, {fen ? start : outcome}, Tone::Neutral, QStringLiteral("i")};
+    replayNames_ = fen ? std::array<QString, 2>{} : std::array<QString, 2>{playerName(game, "White"), playerName(game, "Black")};
     refresh();
     if (analysing)
         startAnalysis();
@@ -3824,60 +3922,48 @@ void MainWindow::openClicked()
         QMessageBox::warning(this, tr("Open game"), error);
 }
 
-QString MainWindow::statusText(Result result) const
+MainWindow::Status MainWindow::gameStatus(Result result) const
 {
     if (puzzles_)
         return puzzleStatus();
     if (replay_)
         return replayStatus_;
     const QString opponent = QStringLiteral("Maia-3");
+    const Color maia = opposite(user_);
+    const auto win = [](const QString &why) { return Status{tr("You win"), {why}, Tone::Good, QStringLiteral("\u2713")}; };
+    const auto loss = [&](const QString &why) { return Status{tr("%1 wins").arg(opponent), {why}, Tone::Bad, QStringLiteral("\u00d7")}; };
+    const auto draw = [](const QString &why) { return Status{tr("Draw"), {why}, Tone::Draw, QStringLiteral("\u00bd")}; };
     if (resigned_)
-        return *resigned_ == user_ ? tr("You resigned. %1 wins.").arg(opponent) : tr("%1 resigns. You win.").arg(opponent);
+        return *resigned_ == user_ ? loss(tr("You resigned.")) : win(tr("%1 resigned.").arg(opponent));
     if (drawAgreed_)
-        return tr("Draw by agreement.");
+        return draw(tr("By agreement."));
     if (flagged_) {
-        if (*flagged_ == user_)
-            return board_.canMate(opposite(user_)) ? tr("Your time ran out. %1 wins.").arg(opponent)
-                                                   : tr("Draw: time out, no mate possible.");
-        return board_.canMate(user_) ? tr("%1's time ran out. You win.").arg(opponent)
-                                     : tr("Draw: time out, no mate possible.");
+        if (!board_.canMate(opposite(*flagged_)))
+            return draw(tr("Time ran out, with no mate possible."));
+        return *flagged_ == user_ ? loss(tr("Your time ran out.")) : win(tr("%1's time ran out.").arg(opponent));
     }
-    switch (result) {
-    case Result::Checkmate:
-        return board_.sideToMove() == user_ ? tr("Checkmate. %1 wins.").arg(opponent) : tr("Checkmate. You win.");
-    case Result::Stalemate:
-        return tr("Draw by stalemate.");
-    case Result::FiftyMoves:
-        return tr("Draw by the 50-move rule.");
-    case Result::Repetition:
-        return tr("Draw by threefold repetition.");
-    case Result::InsufficientMaterial:
-        return tr("Draw by insufficient material.");
-    case Result::Ongoing:
-        break;
-    }
+    if (result == Result::Checkmate)
+        return board_.sideToMove() == user_ ? loss(tr("Checkmate.")) : win(tr("Checkmate."));
+    if (result != Result::Ongoing)
+        return draw(drawReason(result));
     if (drilling()) {
         if (board_.sideToMove() != user_)
-            return tr("%1 plays the book move…").arg(opponent);
-        if (drillTries_ == 1)
-            return tr("Wrong move. Its piece is circled.");
-        if (drillTries_ >= 2)
-            return tr("Wrong move. The arrow shows it.");
-        return tr("Play the book move for %1.").arg(user_ == White ? tr("White") : tr("Black"));
+            return {tr("%1 plays the book move…").arg(opponent), {}, Tone::Busy, {}, maia};
+        if (drillTries_ >= 1)
+            return {tr("Wrong move"), {drillTries_ == 1 ? tr("Its piece is circled.") : tr("The arrow shows it.")}, Tone::Bad, QStringLiteral("\u00d7")};
+        return {tr("Play the book move"), {}, Tone::Good, {}, user_};
     }
     const QString color = user_ == White ? tr("White") : tr("Black");
     if (waiting_ && !maiaInstalled_)
-        return tr("Maia-3 is missing, see the README.");
+        return {tr("Maia-3 is missing"), {tr("See the README.")}, Tone::Bad, QStringLiteral("!")};
     if (waiting_)
-        return board_.sideToMove() == user_ ? tr("Press Start or move (%1).").arg(color) : tr("Press Start or premove (%1).").arg(color);
+        return {board_.sideToMove() == user_ ? tr("Press Start or move") : tr("Press Start or premove"), {tr("You play %1.").arg(color)}, Tone::Neutral, {}, user_};
     if (board_.sideToMove() != user_) {
         if (!maiaError_.isEmpty())
-            return maiaError_;
-        if (maia_->loading())
-            return tr("Maia-3 is starting…");
-        return tr("%1 is thinking…").arg(opponent);
+            return {tr("Maia-3 is not working"), {maiaError_}, Tone::Bad, QStringLiteral("!")};
+        return {maia_->loading() ? tr("Maia-3 is starting…") : tr("%1 is thinking…").arg(opponent), {}, Tone::Busy, {}, maia};
     }
-    return board_.inCheck() ? tr("Check. Your move (%1).").arg(color) : tr("Your move (%1).").arg(color);
+    return {tr("Your move"), board_.inCheck() ? QStringList{tr("You are in check.")} : QStringList{}, Tone::Good, {}, user_};
 }
 
 bool MainWindow::reviewFinished() const
@@ -4483,9 +4569,6 @@ void MainWindow::showComment(const Comment &comment)
     for (size_t r = 0; r < 4; ++r)
         phaseCells_[r][1]->setVisible(needed <= phasesBox_->width());
 
-    const auto mix = [](const QColor &a, const QColor &b, double t) {
-        return QColor::fromRgbF(a.redF() * (1 - t) + b.redF() * t, a.greenF() * (1 - t) + b.greenF() * t, a.blueF() * (1 - t) + b.blueF() * t);
-    };
     const QColor base = palette().color(QPalette::Base);
     const QColor edge = comment.label ? labelColor(*comment.label) : mix(base, palette().color(QPalette::Text), 0.4);
     const QString sheet = QStringLiteral("#commentBox { border: %1px solid %2; border-radius: 6px; background-color: %3; } "

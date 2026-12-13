@@ -43,12 +43,12 @@ void drawThumbsUp(QPainter &painter, const QRectF &circle)
     painter.drawRect(QRectF(at(2.5, 10), at(6, 20.5)));
 }
 
-// A cross in white in the middle of `circle`, for a miss
-void drawCross(QPainter &painter, const QRectF &circle)
+// A cross in the middle of `circle`, for a miss
+void drawCross(QPainter &painter, const QRectF &circle, const QColor &ink = Qt::white)
 {
     const qreal half = circle.width() * 0.2;
     const QPointF c = circle.center();
-    painter.setPen(QPen(Qt::white, circle.width() * 0.13, Qt::SolidLine, Qt::RoundCap));
+    painter.setPen(QPen(ink, circle.width() * 0.13, Qt::SolidLine, Qt::RoundCap));
     painter.drawLine(c + QPointF(-half, -half), c + QPointF(half, half));
     painter.drawLine(c + QPointF(-half, half), c + QPointF(half, -half));
 }
@@ -99,6 +99,11 @@ QPixmap badgePixmap(Label label, int size, qreal ratio)
 
 QPixmap infoPixmap(int size, qreal ratio, const QPalette &palette)
 {
+    return markPixmap(QStringLiteral("i"), palette.color(QPalette::Highlight), palette.color(QPalette::HighlightedText), size, ratio);
+}
+
+QPixmap markPixmap(const QString &symbol, const QColor &fill, const QColor &ink, int size, qreal ratio)
+{
     QPixmap pixmap(QSize(size, size) * ratio);
     pixmap.setDevicePixelRatio(ratio);
     pixmap.fill(Qt::transparent);
@@ -106,13 +111,17 @@ QPixmap infoPixmap(int size, qreal ratio, const QPalette &palette)
     painter.setRenderHint(QPainter::Antialiasing);
     const QRectF circle(0.5, 0.5, size - 1, size - 1);
     painter.setPen(Qt::NoPen);
-    painter.setBrush(palette.color(QPalette::Highlight));
+    painter.setBrush(fill);
     painter.drawEllipse(circle);
+    if (symbol == QStringLiteral("\u00d7")) {
+        drawCross(painter, circle, ink);
+        return pixmap;
+    }
     QFont font = painter.font();
     font.setBold(true);
     font.setPixelSize(std::max(6, int(size * 0.7)));
     painter.setFont(font);
-    painter.setPen(palette.color(QPalette::HighlightedText));
-    painter.drawText(circle, Qt::AlignCenter, QStringLiteral("i"));
+    painter.setPen(ink);
+    painter.drawText(circle, Qt::AlignCenter, symbol);
     return pixmap;
 }

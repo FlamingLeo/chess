@@ -40,6 +40,8 @@ public:
     bool lighter() const { return lighter_; }
     // a piece on a light square, or on a selected one, as the board draws them
     static QPixmap squarePixmap(int piece, int size, qreal devicePixelRatio, bool selected);
+    // the same on a round light square
+    static QPixmap circlePixmap(int piece, int size, qreal devicePixelRatio);
     // Moves the user may make now; an empty list locks the board. While unlocked, the side to move
     // can pick up any of its pieces, also ones that cannot move. While it is locked, `premoves` are the moves the
     // other side may premove, picking up its pieces the same way.
@@ -89,6 +91,16 @@ public:
     void setClocks(std::optional<std::array<qint64, 2>> left, std::optional<chess::Color> running = std::nullopt);
     const std::optional<std::array<qint64, 2>> &clocks() const { return clocks_; }
     std::optional<chess::Color> runningClock() const { return runningClock_; }
+    // The players' names, by colour, at the left end of the same rows, in boxes like the clocks': the side to move's
+    // highlighted as a running clock, if `turn` names it. An empty name leaves its row to the taken pieces.
+    void setPlayers(const std::array<QString, 2> &names, std::optional<chess::Color> turn);
+    QString playerName(chess::Color side) const { return names_[side]; }
+    std::optional<chess::Color> turn() const { return turn_; }
+    // the box of a side's name, at most 40% of the row wide and narrower where the taken pieces and the clock need
+    // the room; empty without a name
+    QRectF nameRect(chess::Color side) const;
+    // where the pieces a side has taken and its lead are drawn, after its name
+    QRectF takenRect(chess::Color side) const;
 
     QSize sizeHint() const override { return {640, 640}; }
     QSize minimumSizeHint() const override { return {240, 240}; }
@@ -110,12 +122,14 @@ protected:
 private:
     QRectF boardRect() const;
     int takenRowHeight() const;
-    void drawTaken(QPainter &painter, const QRectF &row, chess::Color side) const;
+    void drawTaken(QPainter &painter, chess::Color side) const;
+    qreal takenWidth(chess::Color side) const;
     // the row of taken pieces above the board or below it
     QRectF takenRow(bool above) const;
     QFont clockFont() const;
     QRectF clockRect(const QRectF &row) const;
     void drawClock(QPainter &painter, const QRectF &row, chess::Color side) const;
+    void drawName(QPainter &painter, chess::Color side) const;
     int squareAt(QPointF pos) const;
     bool canPickUp(int sq) const;
     bool canMove(int from, int to) const;
@@ -157,6 +171,8 @@ private:
     QString score_;
     std::optional<std::array<qint64, 2>> clocks_;
     std::optional<chess::Color> runningClock_;
+    std::array<QString, 2> names_;
+    std::optional<chess::Color> turn_;
     int animationMs_ = 200;
     int animationDuration_ = 0;    // of the slides in flight
     QElapsedTimer animationClock_; // since they started
