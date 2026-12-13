@@ -493,6 +493,7 @@ private:
     QLabel *evaluationArrow_;
     QLabel *evaluationAfter_;
     QWidget *maiaRow_;
+    QWidget *replyRow_;
     QLabel *maiaLabel_;
     QLabel *maiaText_;
     QWidget *practicalRow_;
@@ -530,6 +531,7 @@ private:
     std::optional<Preview> preview_;
     bool previewShown_ = false; // the board shows a move under the mouse
     int commentRowHeight_;
+    int sectionsHeight_ = 0; // the comment's sections together, under the title and tabs
     int commentHeadHeight_;
     QComboBox *color_;
     QComboBox *time_;

@@ -1238,7 +1238,7 @@ MainWindow::MainWindow()
     replyLine_ = new MoveLine;
     replyLine_->setObjectName("replyLine");
     addRow(lines, "best", bestLabel_, bestLine_);
-    addRow(lines, "reply", replyLabel_, replyLine_);
+    replyRow_ = addRow(lines, "reply", replyLabel_, replyLine_);
 
     // the phases: a row of headings, then a row a phase
     phasesBox_ = section("phasesBox");
@@ -1257,6 +1257,7 @@ MainWindow::MainWindow()
     phaseCells_[0][2]->setText(tr("White"));
     phaseCells_[0][3]->setText(tr("Black"));
     phases->setColumnStretch(1, 1);
+    phases->setAlignment(Qt::AlignVCenter);
 
     // in a review with Maia-3, tabs for the move's page and the moves by rating: the chart, and the note under it
     commentTabs_ = new CompactTabs;
@@ -1314,16 +1315,11 @@ MainWindow::MainWindow()
     tabbed->addWidget(commentTabs_);
     auto *sections = new QVBoxLayout;
     sections->setSpacing(sectionGap);
-    for (QWidget *part : std::initializer_list<QWidget *>{factsBox_, whyBox_, bestBox_, phasesBox_, byRatingPage_, loadingBox_})
+    for (QWidget *part : std::initializer_list<QWidget *>{factsBox_, whyBox_, phasesBox_, bestBox_, byRatingPage_, loadingBox_})
         sections->addWidget(part);
     tabbed->addLayout(sections);
     commentLayout->addLayout(tabbed);
     commentLayout->addStretch(1);
-    // the sections' heights, with as many rows as the review or game shows: two lines of why
-    const int sectionFrame = 2 * (sectionPad + sectionBorder);
-    whyBox_->setFixedHeight(2 * fontMetrics().lineSpacing() + sectionFrame);
-    bestBox_->setFixedHeight(2 * rowHeight + rowGap + sectionFrame);
-    phasesBox_->setFixedHeight(4 * fontMetrics().lineSpacing() + 3 * rowGap + sectionFrame);
     commentRowHeight_ = rowHeight;
     commentHeadHeight_ = std::max(badgeSize_, boldMetrics.height());
     phasesBox_->hide();
@@ -4587,6 +4583,9 @@ MainWindow::Comment MainWindow::moveComment(int ply) const
         Comment comment{.title = tr("The start position"), .phases = phaseRows()};
         if (whiteWin(0))
             comment.evaluation = {scoreChip(evals_[0]->front().score, sideAt(0))};
+        // Stockfish's best line from it, in a review
+        if (reviewing_ && evals_[0] && !evals_[0]->empty())
+            comment.best = lineText(positionAt(0), evals_[0]->front().moves, int(evals_[0]->front().moves.size()));
         // in a review until the phases are known
         comment.loading = !evals_[0] || (reviewing_ && comment.phases.empty() && !reviewFinished());
         return comment;
@@ -4675,12 +4674,20 @@ MainWindow::Comment MainWindow::judgedComment(const QString &name, const Board &
 // take the sections' place
 void MainWindow::sizeComment(int rows, bool tabs)
 {
-    factsBox_->setFixedHeight(rows * commentRowHeight_ + (rows - 1) * rowGap + 2 * (sectionPad + sectionBorder));
-    byRatingPage_->setFixedHeight(factsBox_->height() + whyBox_->height() + bestBox_->height() + 2 * sectionGap);
-    loadingBox_->setFixedHeight(byRatingPage_->minimumHeight());
+    // the sections' height: a move's with two lines of why, or the start's with the evaluation, three phases and the
+    // best line if that is more; why takes what a move's other sections leave
+    const int frame = 2 * (sectionPad + sectionBorder);
+    const int lines = fontMetrics().lineSpacing();
+    factsBox_->setFixedHeight(rows * commentRowHeight_ + (rows - 1) * rowGap + frame);
+    bestBox_->setFixedHeight(2 * commentRowHeight_ + rowGap + frame);
+    const int start = 2 * (commentRowHeight_ + frame) + 4 * lines + 3 * rowGap + frame + 2 * sectionGap;
+    sectionsHeight_ = std::max(factsBox_->height() + 2 * lines + frame + bestBox_->height() + 2 * sectionGap, start);
+    whyBox_->setFixedHeight(sectionsHeight_ - factsBox_->height() - bestBox_->height() - 2 * sectionGap);
+    byRatingPage_->setFixedHeight(sectionsHeight_);
+    loadingBox_->setFixedHeight(sectionsHeight_);
     const QMargins margins = commentBox_->layout()->contentsMargins();
-    commentBox_->setFixedHeight(2 * commentBorder + margins.top() + margins.bottom() + commentHeadHeight_ + 3 * sectionGap + factsBox_->height() +
-                                whyBox_->height() + bestBox_->height() + (tabs ? commentTabs_->sizeHint().height() : 0));
+    commentBox_->setFixedHeight(2 * commentBorder + margins.top() + margins.bottom() + commentHeadHeight_ + sectionGap + sectionsHeight_ +
+                                (tabs ? commentTabs_->sizeHint().height() : 0));
 }
 
 MainWindow::Chip MainWindow::scoreChip(Score score, Color side)
@@ -4722,8 +4729,7 @@ QString MainWindow::sectionSheet(const char *name) const
 // the base colour; the rows that can never apply in this review or game left out, the others in their places
 void MainWindow::showComment(const Comment &comment)
 {
-    // the heights first, as each show lays out the window at once; at the start only the evaluation's row over the
-    // phases
+    // the heights first, as each show lays out the window at once
     const bool phases = !comment.phases.empty();
     const bool maiaRows = reviewing_ && maiaReviewInstalled_;
     const bool timeRow = replay_ || reviewing_ ? !clocks_.empty() : baseMs_ > 0;
@@ -4738,15 +4744,21 @@ void MainWindow::showComment(const Comment &comment)
     // "Loading…" in the sections' place until the review has got to the shown position
     const bool loading = comment.loading || (byRating && byRatingLoading(comment.chart));
     sizeComment(1 + (maiaRows ? 2 : 0) + (timeRow ? 1 : 0), maiaRows);
-    if (phases)
+    // at the start the evaluation's row, the best line's without its reply where there is one, and the phases between
+    const bool startBest = phases && !comment.best.isEmpty();
+    if (phases) {
         factsBox_->setFixedHeight(commentRowHeight_ + 2 * (sectionPad + sectionBorder));
+        bestBox_->setFixedHeight(commentRowHeight_ + 2 * (sectionPad + sectionBorder));
+        phasesBox_->setFixedHeight(sectionsHeight_ - factsBox_->height() - sectionGap - (startBest ? bestBox_->height() + sectionGap : 0));
+    }
     const std::pair<QWidget *, bool> parts[] = {{commentTabs_, maiaRows},
                                                 {maiaRow_, maiaRows && !phases},
                                                 {practicalRow_, maiaRows && !phases},
                                                 {timeRow_, timeRow && !phases},
                                                 {factsBox_, !byRating && !loading},
                                                 {whyBox_, !phases && !byRating && !loading},
-                                                {bestBox_, !phases && !byRating && !loading},
+                                                {bestBox_, (!phases || startBest) && !byRating && !loading},
+                                                {replyRow_, !phases},
                                                 {phasesBox_, phases && !loading},
                                                 {byRatingPage_, byRating && !loading},
                                                 {loadingBox_, loading}};
@@ -4788,11 +4800,11 @@ void MainWindow::showComment(const Comment &comment)
     whyIcon_->setVisible(!comment.why.isEmpty());
     if (!comment.why.isEmpty())
         whyIcon_->setPixmap(infoPixmap(whyIcon_->width(), devicePixelRatioF(), palette()));
-    caption(bestLabel_, tr("Best"), false);
-    caption(replyLabel_, tr("Best reply"), false);
+    caption(bestLabel_, tr("Best"), !comment.best.isEmpty());
+    caption(replyLabel_, tr("Best reply"), !comment.reply.isEmpty());
     for (auto [line, moves] : {std::pair{bestLine_, comment.best}, std::pair{replyLine_, comment.reply}}) {
         line->setLine(moves);
-        line->setVisible(comment.move);
+        line->setVisible(comment.move || !moves.isEmpty());
         line->setClickable(reviewing_);
     }
     for (size_t r = 0; r < 3; ++r)
@@ -4801,7 +4813,7 @@ void MainWindow::showComment(const Comment &comment)
                                            : c == 1                    ? movesText(comment.phases[r][c], textLook(phaseCells_[r + 1][c], base))
                                                                        : comment.phases[r][c]);
     // the column of the moves the phases start with where there is room for it
-    const auto *grid = static_cast<QGridLayout *>(phasesBox_->layout());
+    auto *grid = static_cast<QGridLayout *>(phasesBox_->layout());
     int needed = grid->contentsMargins().left() + grid->contentsMargins().right() + 2 * sectionBorder + 3 * grid->horizontalSpacing();
     for (size_t c = 0; c < 4; ++c) {
         int column = 0;
@@ -4809,8 +4821,17 @@ void MainWindow::showComment(const Comment &comment)
             column = std::max(column, phaseCells_[r][c]->sizeHint().width());
         needed += column;
     }
-    for (size_t r = 0; r < 4; ++r)
-        phaseCells_[r][1]->setVisible(needed <= phasesBox_->width());
+    // only the game's phases, hidden first, spaced out by up to a line where there is room and in the middle of their
+    // section
+    const size_t rows = comment.phases.size();
+    for (bool show : {false, true})
+        for (size_t r = 0; r < 4; ++r)
+            for (size_t c = 0; c < 4; ++c)
+                if (((r == 0 || r <= rows) && (c != 1 || needed <= phasesBox_->width())) == show)
+                    phaseCells_[r][c]->setVisible(show);
+    const int lines = fontMetrics().lineSpacing();
+    const int room = phasesBox_->height() - 2 * (sectionPad + sectionBorder) - int(rows + 1) * lines - int(rows) * rowGap;
+    grid->setVerticalSpacing(rowGap + std::clamp(room / std::max(int(rows), 1), 0, lines));
     if (byRating && !loading)
         showByRating(comment.chart, base);
 
