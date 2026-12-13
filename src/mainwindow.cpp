@@ -43,6 +43,7 @@
 #include <QStylePainter>
 #include <QTabBar>
 #include <QTableWidget>
+#include <QThread>
 #include <QTimer>
 #include <QToolButton>
 #include <QToolTip>

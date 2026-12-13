@@ -10,7 +10,9 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release)
 endif()
 
-find_package(Qt6 REQUIRED COMPONENTS Multimedia Widgets)
+find_package(Qt6 REQUIRED COMPONENTS Widgets)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(PULSE REQUIRED IMPORTED_TARGET libpulse)
 
 add_executable(chess
     src/main.cpp
@@ -36,7 +38,7 @@ add_executable(chess
     src/movetext.cpp src/movetext.h
     src/sounds.cpp src/sounds.h
 )
-target_link_libraries(chess PRIVATE Qt6::Multimedia Qt6::Widgets)
+target_link_libraries(chess PRIVATE PkgConfig::PULSE Qt6::Widgets)
 
 qt_add_resources(chess pieces PREFIX "/" FILES
     pieces/wp.png pieces/wn.png pieces/wb.png pieces/wr.png pieces/wq.png pieces/wk.png

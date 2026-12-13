@@ -1,16 +1,13 @@
 #pragma once
 
 #include <QObject>
-#include <QThread>
 #include <array>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <vector>
 
 #include "board.h"
-
-class QAudioDevice;
-class QAudioFormat;
 
 enum class Sound { MoveSelf, MoveOpponent, Capture, Castle, Promote, Check, GameStart, GameEnd, Illegal, Premove, TenSeconds };
 
@@ -50,27 +47,28 @@ private:
     std::mutex mutex_; // mix runs on the audio thread
 };
 
-// Writes what `source` produces to an audio output from a thread of its own, keeping about `bufferMs` queued.
-// The stream stays open, so the sound server moves it along when the default output changes; one that takes
-// nothing for a second is opened again.
+// Writes what `source` produces, at SoundRate with SoundChannels, to the sound server's default output through
+// libpulse from a thread of its own, keeping about `bufferMs` queued. The stream follows the default output; one that
+// takes nothing for a second is opened again, and a lost connection to the server is tried again every second.
 class AudioFeed : public QObject {
     Q_OBJECT
 
 public:
-    // fills `count` 16-bit samples, channels interleaved
+    // fills `count` 16-bit samples, channels interleaved; called on the feed's thread
     using Source = std::function<void(qint16 *samples, size_t count)>;
 
-    AudioFeed(const QAudioDevice &device, const QAudioFormat &format, Source source, int bufferMs, QObject *parent = nullptr);
+    // waits up to 3 s for the stream to open
+    AudioFeed(Source source, int bufferMs, QObject *parent = nullptr);
     ~AudioFeed() override;
 
-    bool isRunning() const { return running_; }
+    // the stream is open
+    bool isRunning() const;
+    // from 0 to 1, applied to the samples
     void setVolume(double volume);
 
 private:
     struct Worker;
-    QThread thread_;
-    Worker *worker_ = nullptr;
-    bool running_ = false;
+    std::unique_ptr<Worker> worker_;
 };
 
 // Plays the sounds on the default output.
