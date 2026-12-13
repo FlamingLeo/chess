@@ -231,7 +231,7 @@ void RatingGraph::setLines(std::vector<Line> lines)
 
 QSize RatingGraph::minimumSizeHint() const
 {
-    return {160, std::max(70, int(std::ceil(double(lines_.size()) * QFontMetricsF(smallFont()).height())))};
+    return {160, std::max(100, int(std::ceil(double(lines_.size()) * QFontMetricsF(smallFont()).height())))};
 }
 
 void RatingGraph::setMarker(int rating, const QString &caption)
@@ -290,8 +290,8 @@ QRectF RatingGraph::plot() const
     qreal names = 0;
     for (const Line &line : lines_)
         names = std::max(names, nameWidth(line));
-    const qreal left = small.horizontalAdvance(QStringLiteral("100%")) + 6;
-    return QRectF(QPointF(left, small.height() + 3), QPointF(width() - names - 6, height() - small.height() - 3));
+    const qreal left = small.horizontalAdvance(QStringLiteral("100%")) + 10;
+    return QRectF(QPointF(left, small.height() + 6), QPointF(width() - names - 10, height() - small.height() - 6));
 }
 
 qreal RatingGraph::xOf(double k) const
@@ -340,7 +340,7 @@ std::vector<qreal> RatingGraph::nameMiddles() const
 QRectF RatingGraph::nameRect(size_t line) const
 {
     const qreal height = QFontMetricsF(smallFont()).height();
-    return QRectF(plot().right() + 4, nameMiddles()[line] - height / 2, nameWidth(lines_[line]), height);
+    return QRectF(plot().right() + 8, nameMiddles()[line] - height / 2, nameWidth(lines_[line]), height);
 }
 
 QString RatingGraph::textAt(QPointF point) const
@@ -391,13 +391,13 @@ void RatingGraph::paintEvent(QPaintEvent *)
         p.setPen(QPen(faint, 1));
         p.drawLine(QPointF(r.left(), y), QPointF(r.right(), y));
         p.setPen(text);
-        p.drawText(QRectF(0, y - smallMetrics.height() / 2, r.left() - 4, smallMetrics.height()), Qt::AlignRight | Qt::AlignVCenter, tr("%1%").arg(percent));
+        p.drawText(QRectF(0, y - smallMetrics.height() / 2, r.left() - 8, smallMetrics.height()), Qt::AlignRight | Qt::AlignVCenter, tr("%1%").arg(percent));
     }
     // the last ends at the plot's edge, clear of the names
     for (int k = 0; k < ratingCount; k += 4) {
         const QString rating = QString::number(400 + 200 * k);
         const qreal width = smallMetrics.horizontalAdvance(rating);
-        p.drawText(QRectF(std::clamp(xOf(k) - width / 2, 0.0, r.right() - width), r.bottom() + 3, width, smallMetrics.height()), Qt::AlignCenter, rating);
+        p.drawText(QRectF(std::clamp(xOf(k) - width / 2, 0.0, r.right() - width), r.bottom() + 6, width, smallMetrics.height()), Qt::AlignCenter, rating);
     }
 
     // the marker and its caption, kept clear of the names

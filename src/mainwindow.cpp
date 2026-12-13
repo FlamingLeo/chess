@@ -75,14 +75,17 @@ using namespace chess;
 
 namespace {
 
-// the width of the line around the review's comment, and the gap between its badge and title and its captions and
-// values; its sections' line, the room inside it, and the gaps between the sections and between their rows
+// the width of the line around the review's comment, the room inside it, and the gap between its badge and title and
+// its captions and values; its sections' line, the room inside it above and below and at the sides, and the gaps
+// between the sections and between their rows
 constexpr int commentBorder = 2;
-constexpr int commentGap = 6;
+constexpr int commentPad = 8;
+constexpr int commentGap = 8;
 constexpr int sectionBorder = 1;
-constexpr int sectionPad = 3;
-constexpr int sectionGap = 4;
-constexpr int rowGap = 2;
+constexpr int sectionPad = 6;
+constexpr int sectionSide = 8;
+constexpr int sectionGap = 6;
+constexpr int rowGap = 4;
 
 // tabs as high as a line of text and a little more
 class CompactTabs : public QTabBar {
@@ -1175,7 +1178,7 @@ MainWindow::MainWindow()
     };
     const auto sectionLayout = [](QFrame *frame) {
         auto *layout = new QVBoxLayout(frame);
-        layout->setContentsMargins(6, sectionPad, 6, sectionPad);
+        layout->setContentsMargins(sectionSide, sectionPad, sectionSide, sectionPad);
         layout->setSpacing(rowGap);
         return layout;
     };
@@ -1214,7 +1217,7 @@ MainWindow::MainWindow()
     // why, after a mark, on two lines
     whyBox_ = section("whyBox");
     auto *whyLayout = new QHBoxLayout(whyBox_);
-    whyLayout->setContentsMargins(6, sectionPad, 6, sectionPad);
+    whyLayout->setContentsMargins(sectionSide, sectionPad, sectionSide, sectionPad);
     whyLayout->setSpacing(commentGap);
     whyIcon_ = new QLabel;
     whyIcon_->setObjectName("whyIcon");
@@ -1239,7 +1242,7 @@ MainWindow::MainWindow()
     // the phases: a row of headings, then a row a phase
     phasesBox_ = section("phasesBox");
     auto *phases = new QGridLayout(phasesBox_);
-    phases->setContentsMargins(6, sectionPad, 6, sectionPad);
+    phases->setContentsMargins(sectionSide, sectionPad, sectionSide, sectionPad);
     phases->setVerticalSpacing(rowGap);
     phases->setHorizontalSpacing(2 * commentGap);
     for (int r = 0; r < 4; ++r)
@@ -1270,13 +1273,13 @@ MainWindow::MainWindow()
     });
     ratingBox_ = section("ratingBox");
     auto *ratingLayout = new QVBoxLayout(ratingBox_);
-    ratingLayout->setContentsMargins(4, sectionPad, 4, sectionPad);
+    ratingLayout->setContentsMargins(sectionSide, sectionPad, sectionSide, sectionPad);
     ratingGraph_ = new RatingGraph;
     ratingGraph_->setObjectName("ratingGraph");
     ratingLayout->addWidget(ratingGraph_);
     noteBox_ = section("noteBox");
     auto *noteLayout = new QHBoxLayout(noteBox_);
-    noteLayout->setContentsMargins(6, sectionPad, 6, sectionPad);
+    noteLayout->setContentsMargins(sectionSide, sectionPad, sectionSide, sectionPad);
     note_ = text("note", font());
     note_->setTextFormat(Qt::RichText);
     note_->setWordWrap(true);
@@ -1291,9 +1294,17 @@ MainWindow::MainWindow()
     byRatingLayout->addWidget(ratingBox_, 1);
     byRatingLayout->addWidget(noteBox_);
     byRatingPage_->hide();
+    // "Loading…" in the sections' place
+    loadingBox_ = section("loadingBox");
+    auto *loadingLayout = new QVBoxLayout(loadingBox_);
+    loading_ = text("loading", font());
+    loading_->setTextFormat(Qt::RichText);
+    loading_->setAlignment(Qt::AlignCenter);
+    loadingLayout->addWidget(loading_);
+    loadingBox_->hide();
 
     auto *commentLayout = new QVBoxLayout(commentBox_);
-    commentLayout->setContentsMargins(6, 4, 6, 6);
+    commentLayout->setContentsMargins(commentPad, commentPad, commentPad, commentPad);
     commentLayout->setSpacing(sectionGap);
     commentLayout->addLayout(commentHead);
     // the tabs on the sections under them
@@ -1302,7 +1313,7 @@ MainWindow::MainWindow()
     tabbed->addWidget(commentTabs_);
     auto *sections = new QVBoxLayout;
     sections->setSpacing(sectionGap);
-    for (QWidget *part : std::initializer_list<QWidget *>{factsBox_, whyBox_, bestBox_, phasesBox_, byRatingPage_})
+    for (QWidget *part : std::initializer_list<QWidget *>{factsBox_, whyBox_, bestBox_, phasesBox_, byRatingPage_, loadingBox_})
         sections->addWidget(part);
     tabbed->addLayout(sections);
     commentLayout->addLayout(tabbed);
@@ -1398,7 +1409,7 @@ MainWindow::MainWindow()
     puzzleFacts_ = new QFrame;
     puzzleFacts_->setObjectName("puzzleFacts");
     auto *factsLayout = new QVBoxLayout(puzzleFacts_);
-    factsLayout->setContentsMargins(6, sectionPad, 6, sectionPad);
+    factsLayout->setContentsMargins(sectionSide, sectionPad, sectionSide, sectionPad);
     factsLayout->addWidget(puzzleInfo_);
     hint_ = new QPushButton(tr("Hint"));
     hint_->setObjectName("hint");
@@ -1505,7 +1516,7 @@ MainWindow::MainWindow()
     analysisLinesBox_ = new QFrame;
     analysisLinesBox_->setObjectName("analysisLines");
     auto *analysisLines = new QGridLayout(analysisLinesBox_);
-    analysisLines->setContentsMargins(6, sectionPad, 6, sectionPad);
+    analysisLines->setContentsMargins(sectionSide, sectionPad, sectionSide, sectionPad);
     analysisLines->setHorizontalSpacing(commentGap);
     analysisLines->setVerticalSpacing(rowGap);
     analysisLines->setColumnStretch(1, 1);
@@ -1627,8 +1638,8 @@ MainWindow::MainWindow()
 
     auto *panel = new QWidget;
     panel->setObjectName("panel");
-    panel->setMinimumWidth(220);
-    panel->setMaximumWidth(300);
+    panel->setMinimumWidth(320);
+    panel->setMaximumWidth(340);
     auto *side = new QVBoxLayout(panel);
     side->setContentsMargins(0, 0, 0, 0);
     side->addLayout(modeBar);
@@ -1683,7 +1694,7 @@ MainWindow::MainWindow()
     layout->setMenuBar(menuBar);
     layout->addWidget(view_, 1);
     layout->addWidget(panel);
-    resize(1040, 812);
+    resize(1100, 860);
 
     sounds_ = new Sounds(this);
     botDelay_ = new QTimer(this);
@@ -3175,11 +3186,23 @@ void MainWindow::refresh()
     const bool waits = waiting_ && !gameOver();
     start_->setText(waits ? tr("Start") : tr("New game"));
     start_->setToolTip((waits ? tr("Start the game (%1)") : tr("Start a new game (%1)")).arg(newGame_->shortcut().toString(QKeySequence::NativeText)));
-    const std::optional<Board> preview = previewBoard();
-    if (editing_)
+    const std::optional<std::pair<Board, Board>> preview = previewBoards();
+    if (editing_) {
         view_->setPieces(editSquares_);
-    else
-        view_->setPosition(preview ? *preview : shown);
+    } else if (preview) {
+        // only the move under the mouse slides: the position before it first, at once, where the board does not show
+        // the move yet
+        bool shows = true;
+        for (int sq = 0; sq < 64; ++sq)
+            shows = shows && view_->pieceAt(sq) == preview->second.at(sq);
+        if (!shows)
+            view_->setPosition(preview->first, false);
+        view_->setPosition(preview->second);
+    } else {
+        // back from the move under the mouse at once
+        view_->setPosition(shown, !previewShown_);
+    }
+    previewShown_ = preview.has_value();
     view_->setLighter(branchShown_ > 0 || preview);
     showClocks();
     const Result result = board_.result();
@@ -4563,13 +4586,13 @@ MainWindow::Comment MainWindow::moveComment(int ply) const
         Comment comment{.title = tr("The start position"), .phases = phaseRows()};
         if (whiteWin(0))
             comment.evaluation = {scoreChip(evals_[0]->front().score, sideAt(0))};
-        else
-            comment.why = tr("Stockfish has not got to this position yet.");
+        // in a review until the phases are known
+        comment.loading = !evals_[0] || (reviewing_ && comment.phases.empty() && !reviewFinished());
         return comment;
     }
     const int i = ply - 1;
     if (i >= int(labels_.size()) || !labels_[i])
-        return {.title = markMove(moveName(i)), .move = true, .why = tr("Stockfish has not got to this move yet."), .chart = i};
+        return {.title = markMove(moveName(i)), .move = true, .chart = i, .loading = !evals_[size_t(i)] || !evals_[size_t(ply)]};
     const Label label = *labels_[i];
     const Move played = positionAt(ply).lastMove();
     const EngineLine &best = evals_[i]->front();
@@ -4622,7 +4645,7 @@ MainWindow::Comment MainWindow::branchComment() const
     const Board before = branchPosition(int(k));
     const QString name = lineText(before, {b.move}, 1);
     if (!b.label)
-        return {.title = markMove(name), .move = true, .why = tr("Stockfish has not got to this move yet.")};
+        return {.title = markMove(name), .move = true, .loading = !b.eval || !(k == 0 ? evals_[size_t(branchPly_)] : branch_[k - 1].eval)};
     const Evaluation &evalBefore = k == 0 ? *evals_[size_t(branchPly_)] : *branch_[k - 1].eval;
     return judgedComment(name, before, b.move, *b.label, evalBefore, *b.eval, b.threat ? &*b.threat : nullptr);
 }
@@ -4653,6 +4676,7 @@ void MainWindow::sizeComment(int rows, bool tabs)
 {
     factsBox_->setFixedHeight(rows * commentRowHeight_ + (rows - 1) * rowGap + 2 * (sectionPad + sectionBorder));
     byRatingPage_->setFixedHeight(factsBox_->height() + whyBox_->height() + bestBox_->height() + 2 * sectionGap);
+    loadingBox_->setFixedHeight(byRatingPage_->minimumHeight());
     const QMargins margins = commentBox_->layout()->contentsMargins();
     commentBox_->setFixedHeight(2 * commentBorder + margins.top() + margins.bottom() + commentHeadHeight_ + 3 * sectionGap + factsBox_->height() +
                                 whyBox_->height() + bestBox_->height() + (tabs ? commentTabs_->sizeHint().height() : 0));
@@ -4676,6 +4700,12 @@ void MainWindow::showChip(QLabel *label, const std::optional<Chip> &chip, const 
                                   : QString();
     if (label->styleSheet() != sheet)
         label->setStyleSheet(sheet);
+}
+
+QString MainWindow::dimText(const QString &text) const
+{
+    const QColor base = palette().color(QPalette::Base), ink = palette().color(QPalette::Text);
+    return QStringLiteral("<i><span style=\"color: %1\">%2</span></i>").arg(readable(mix(base, ink, 0.5), base, ink).name(), text.toHtmlEscaped());
 }
 
 QString MainWindow::sectionSheet(const char *name) const
@@ -4704,6 +4734,8 @@ void MainWindow::showComment(const Comment &comment)
         commentTabs_->setCurrentIndex(chart && byRatingChosen_ ? 1 : 0);
     }
     const bool byRating = commentTabs_->currentIndex() == 1;
+    // "Loading…" in the sections' place until the review has got to the shown position
+    const bool loading = comment.loading || (byRating && byRatingLoading(comment.chart));
     sizeComment(1 + (maiaRows ? 2 : 0) + (timeRow ? 1 : 0), maiaRows);
     if (phases)
         factsBox_->setFixedHeight(commentRowHeight_ + 2 * (sectionPad + sectionBorder));
@@ -4711,11 +4743,12 @@ void MainWindow::showComment(const Comment &comment)
                                                 {maiaRow_, maiaRows && !phases},
                                                 {practicalRow_, maiaRows && !phases},
                                                 {timeRow_, timeRow && !phases},
-                                                {factsBox_, !byRating},
-                                                {whyBox_, !phases && !byRating},
-                                                {bestBox_, !phases && !byRating},
-                                                {phasesBox_, phases},
-                                                {byRatingPage_, byRating}};
+                                                {factsBox_, !byRating && !loading},
+                                                {whyBox_, !phases && !byRating && !loading},
+                                                {bestBox_, !phases && !byRating && !loading},
+                                                {phasesBox_, phases && !loading},
+                                                {byRatingPage_, byRating && !loading},
+                                                {loadingBox_, loading}};
     // hidden first, so the window does not grow
     for (auto [part, shown] : parts)
         if (!shown)
@@ -4748,7 +4781,9 @@ void MainWindow::showComment(const Comment &comment)
         label->setToolTip(comment.practicalTip);
     caption(timeLabel_, tr("Time"), !comment.time.isEmpty());
     timeText_->setText(comment.time.isEmpty() ? none : comment.time);
-    why_->setText(richText(comment.why, textLook(why_, base)));
+    // why, or a dim line saying there is none
+    why_->setText(comment.why.isEmpty() ? dimText(tr("No information available")) : richText(comment.why, textLook(why_, base)));
+    loading_->setText(dimText(tr("Loading…")));
     whyIcon_->setVisible(!comment.why.isEmpty());
     if (!comment.why.isEmpty())
         whyIcon_->setPixmap(infoPixmap(whyIcon_->width(), devicePixelRatioF(), palette()));
@@ -4775,17 +4810,16 @@ void MainWindow::showComment(const Comment &comment)
     }
     for (size_t r = 0; r < 4; ++r)
         phaseCells_[r][1]->setVisible(needed <= phasesBox_->width());
-    if (byRating)
+    if (byRating && !loading)
         showByRating(comment.chart, base);
 
     const QString sheet = QStringLiteral("#commentBox { border: %1px solid %2; border-radius: 6px; background-color: %3; } "
-                                         "#factsBox, #whyBox, #bestBox, #phasesBox, #ratingBox, #noteBox { border: %4px solid %5; border-radius: 4px; "
-                                         "background-color: %6; }")
+                                         "#factsBox, #whyBox, #bestBox, #phasesBox, #ratingBox, #noteBox, #loadingBox { border: %4px solid %5; "
+                                         "border-radius: 4px; background-color: %6; }")
                               .arg(commentBorder)
                               .arg(edge.name(), mix(base, edge, 0.15).name())
                               .arg(sectionBorder)
-                              .arg(mix(base, edge, 0.5).name(), base.name()) +
-                          (comment.why.isEmpty() ? QStringLiteral(" #whyBox { border-color: transparent; background-color: transparent; }") : QString());
+                              .arg(mix(base, edge, 0.5).name(), base.name());
     if (commentBox_->styleSheet() != sheet)
         commentBox_->setStyleSheet(sheet);
 }
@@ -4852,19 +4886,28 @@ QString noteText(const PositionNote &note, const std::function<QString(const std
 
 } // namespace
 
-// The moves by rating in the position before move i, on a page of the given background: how often players of each
-// rating play the likely moves by Maia-3, each in the colour of the label it would get, and the note on them; or why
-// there are none yet
+// the moves by rating before move i wait for Maia-3 to score the game, or for Stockfish to score them
+bool MainWindow::byRatingLoading(int i) const
+{
+    if (!maiaScores_ || i >= int(maiaScores_->chances.size()))
+        return maiaScoring_;
+    if (!evals_[size_t(i)] || !evals_[size_t(i + 1)])
+        return true;
+    return !evals_[size_t(i + 1)]->empty() && (!practicalEvals_[size_t(i)] || !chartEvals_[size_t(i)]);
+}
+
+// The moves by rating in the position before move i, once they no longer wait, on a page of the given background: how
+// often players of each rating play the likely moves by Maia-3, each in the colour of the label it would get, and the
+// note on them; or why there are none
 void MainWindow::showByRating(int i, const QColor &background)
 {
     std::vector<RatingGraph::Line> lines;
     QString note, full;
+    bool none = false;
     if (!maiaScores_ || i >= int(maiaScores_->chances.size())) {
-        note = maiaScoring_ ? tr("Maia-3 is scoring the game…") : (tr("Maia-3 could not score the game.") + ' ' + maiaReviewError_).trimmed();
-    } else if (!evals_[size_t(i)] || !evals_[size_t(i + 1)] || evals_[size_t(i + 1)]->empty()) {
-        note = tr("Stockfish has not got to this move yet.");
-    } else if (!practicalEvals_[size_t(i)] || !chartEvals_[size_t(i)]) {
-        note = tr("Stockfish is scoring these moves…");
+        note = (tr("Maia-3 could not score the game.") + ' ' + maiaReviewError_).trimmed();
+    } else if (evals_[size_t(i + 1)]->empty()) {
+        none = true;
     } else {
         Board before = positionAt(i);
         const Move played = positionAt(i + 1).lastMove();
@@ -4905,7 +4948,8 @@ void MainWindow::showByRating(int i, const QColor &background)
             const int frames = 4 * (sectionPad + sectionBorder) + sectionGap;
             // the page's size as set, as the layout may not have given it yet
             const int room = byRatingPage_->minimumHeight() - frames - ratingGraph_->minimumSizeHint().height();
-            const int width = commentBox_->layout()->contentsRect().width() - 2 * (6 + sectionBorder);
+            const QMargins margins = commentBox_->layout()->contentsMargins();
+            const int width = commentBox_->width() - 2 * commentBorder - margins.left() - margins.right() - 2 * (sectionSide + sectionBorder);
             full = noteText(*positionNote, marked, 2);
             for (int kept = 2; kept >= 0; --kept) {
                 note = noteText(*positionNote, marked, kept);
@@ -4919,7 +4963,7 @@ void MainWindow::showByRating(int i, const QColor &background)
     const int rating = gameRatings_[sideAt(i)];
     ratingGraph_->setMarker(lines.empty() ? 0 : std::max(rating, 0), tr("Maia-3 at %1").arg(rating));
     ratingGraph_->setLines(std::move(lines));
-    note_->setText(richText(note, textLook(note_, background)));
+    note_->setText(none ? dimText(tr("No information available")) : richText(note, textLook(note_, background)));
     const QPalette tips = QToolTip::palette();
     note_->setToolTip(note == full ? QString()
                                    : richText(full, {note_->font(), tips.color(QPalette::ToolTipText), tips.color(QPalette::ToolTipBase), devicePixelRatioF(),
@@ -5044,7 +5088,7 @@ void MainWindow::refreshReview(const Board &shown)
         if (retryMove_.isNull()) {
             showComment({.title = tr("Find a better move than %1").arg(markMove(moveName(retryPly_)))});
         } else if (!retryLabel_) {
-            showComment({.title = tr("Stockfish is looking at %1…").arg(markMove(move))});
+            showComment({.title = tr("Stockfish is looking at %1…").arg(markMove(move)), .loading = true});
         } else {
             view_->setBadge(retryMove_.to, *retryLabel_);
             const Label label = *retryLabel_;
@@ -5290,18 +5334,23 @@ void MainWindow::lineHovered(bool reply, int index)
     refresh();
 }
 
-// the position after the move under the mouse, while the comment shows the line it was in
-std::optional<Board> MainWindow::previewBoard() const
+// the positions before and after the move under the mouse, while the comment shows the line it was in
+std::optional<std::pair<Board, Board>> MainWindow::previewBoards() const
 {
     if (!preview_ || retryPly_ >= 0 || !(reviewing_ || (helping() && liveFeedback_->isChecked())))
         return std::nullopt;
     const auto line = shownLine(preview_->reply);
     if (!line || lineText(line->first, line->second, int(line->second.size())) != preview_->line)
         return std::nullopt;
-    Board board = line->first;
-    for (int n = 0; n <= preview_->index && n < int(line->second.size()); ++n)
-        board.makeMove(line->second[size_t(n)]);
-    return board;
+    const int last = std::min(preview_->index, int(line->second.size()) - 1);
+    if (last < 0)
+        return std::nullopt;
+    Board before = line->first;
+    for (int n = 0; n < last; ++n)
+        before.makeMove(line->second[size_t(n)]);
+    Board after = before;
+    after.makeMove(line->second[size_t(last)]);
+    return std::pair{before, after};
 }
 
 // Shows the branch after its first `shown` moves, 0 for the game's position it starts from.

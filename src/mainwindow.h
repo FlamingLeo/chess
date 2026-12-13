@@ -270,6 +270,7 @@ private:
         QString reply = {};
         std::vector<std::array<QString, 4>> phases = {};
         int chart = -1; // the game's move whose position the moves by rating are for, -1 for none
+        bool loading = false; // the review has not got to it yet
     };
     Comment moveComment(int ply) const;
     void showComment(const Comment &comment);
@@ -278,6 +279,9 @@ private:
     static void showChip(QLabel *label, const std::optional<Chip> &chip, const QString &none);
     // a style sheet for a section named `name` outside the review's comment: a thin border around the base colour
     QString sectionSheet(const char *name) const;
+    // text in a dim colour that can still be read on the base colour, in italics, as rich text
+    QString dimText(const QString &text) const;
+    bool byRatingLoading(int i) const;
     void refreshReview(const chess::Board &shown);
     int chanceRating(chess::Color side) const;
     std::optional<double> moveSeconds(int i) const;
@@ -296,7 +300,7 @@ private:
     // moves (`preview_`, with the line's text then) the board shows the position after it.
     std::optional<std::pair<chess::Board, std::vector<chess::Move>>> shownLine(bool reply) const;
     void lineHovered(bool reply, int index);
-    std::optional<chess::Board> previewBoard() const;
+    std::optional<std::pair<chess::Board, chess::Board>> previewBoards() const;
     void showBranch(int shown);
     // the position after the branch's first `count` moves
     chess::Board branchPosition(int count) const;
@@ -510,6 +514,8 @@ private:
     // whether the user chose the latter
     QTabBar *commentTabs_;
     QWidget *byRatingPage_;
+    QFrame *loadingBox_;
+    QLabel *loading_;
     QFrame *ratingBox_;
     RatingGraph *ratingGraph_;
     QFrame *noteBox_;
@@ -522,6 +528,7 @@ private:
         QString line;
     };
     std::optional<Preview> preview_;
+    bool previewShown_ = false; // the board shows a move under the mouse
     int commentRowHeight_;
     int commentHeadHeight_;
     QComboBox *color_;

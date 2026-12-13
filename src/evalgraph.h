@@ -28,8 +28,8 @@ public:
     // where a position's point is drawn, at the middle height
     QPointF pointAt(int position) const;
 
-    QSize sizeHint() const override { return {200, 56}; }
-    QSize minimumSizeHint() const override { return {100, 48}; }
+    QSize sizeHint() const override { return {200, 76}; }
+    QSize minimumSizeHint() const override { return {100, 64}; }
 
 signals:
     void positionClicked(int position);
@@ -71,8 +71,8 @@ public:
     // where move i's bar is drawn; empty where it has none
     QRectF barRect(int move) const;
 
-    QSize sizeHint() const override { return {200, 56}; }
-    QSize minimumSizeHint() const override { return {100, 48}; }
+    QSize sizeHint() const override { return {200, 76}; }
+    QSize minimumSizeHint() const override { return {100, 64}; }
 
 signals:
     void positionClicked(int position);
