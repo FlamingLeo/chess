@@ -272,7 +272,9 @@ Score scoreOfWinPercent(double win);
 // from September 2025. Rounded to 10.
 int estimatedRating(const RatingCurve &scores);
 
-// fewest moves a side needs for an estimate
+// fewest moves a side needs for an estimate, and how far off an estimate from one game typically is (the mean
+// error on those players) for a side with that many moves or more
 inline constexpr int ratingMinMoves = 15;
+int ratingError(int moves);
 
 } // namespace chess
