@@ -2,7 +2,6 @@
 #include <QIcon>
 
 #include "mainwindow.h"
-#include "pieces.h"
 
 int main(int argc, char **argv)
 {
@@ -10,10 +9,7 @@ int main(int argc, char **argv)
     QApplication::setOrganizationName("chess");
     QApplication::setApplicationName("chess");
 
-    QIcon icon;
-    for (int size : {16, 32, 48, 64, 128})
-        icon.addPixmap(chess::piecePixmap(chess::makePiece(chess::White, chess::Knight), size, 1));
-    QApplication::setWindowIcon(icon);
+    QApplication::setWindowIcon(QIcon(":/icons/icon.png"));
 
     MainWindow window;
     window.show();

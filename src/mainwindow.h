@@ -322,6 +322,11 @@ private:
     QString moveName(int index) const;
     int userMoves() const;
     void refresh();
+    // after the piece set or the squares changed: everything showing them drawn again, the board and move list by
+    // refresh()
+    void boardLookChanged();
+    // the editor's buttons' pieces, on a light square, the chosen one on a selected one
+    void paletteIcons();
     Status gameStatus(chess::Result result) const;
 
     chess::Board board_;
@@ -449,6 +454,7 @@ private:
     QAction *drawsResign_;
     QAction *sound_;
     QAction *pieceIcons_;
+    QAction *boardLook_;
     QAction *keepGames_;
     QAction *liveBar_;
     QAction *liveFeedback_;

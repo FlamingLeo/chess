@@ -1,6 +1,7 @@
 #include "boardview.h"
 
 #include <QApplication>
+#include <QDir>
 #include <QEasingCurve>
 #include <QMouseEvent>
 #include <QPainter>
@@ -9,6 +10,7 @@
 #include <QTimer>
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 
 #include "badges.h"
 #include "clock.h"
@@ -18,11 +20,26 @@ using namespace chess;
 
 namespace {
 
-const QColor lightSquare(240, 217, 181);
-const QColor darkSquare(181, 136, 99);
+// the squares of every board, and the image scaled to the board's size last drawn
+struct Squares {
+    QString image;
+    QImage source;
+    QColor light, dark;
+    QPixmap scaled;
+};
+
+Squares &squares()
+{
+    static Squares s{{}, {}, BoardView::colorPresets()[0].light, BoardView::colorPresets()[0].dark, {}};
+    return s;
+}
+
 // a fifth of the way to white
-const QColor lighterLightSquare(243, 225, 196);
-const QColor lighterDarkSquare(196, 160, 130);
+QColor towardWhite(const QColor &c)
+{
+    const auto channel = [](int v) { return v + qRound((255 - v) * 0.2); };
+    return QColor(channel(c.red()), channel(c.green()), channel(c.blue()));
+}
 const QColor lastMoveColor(155, 199, 0, 105);
 const QColor selectedColor(20, 85, 30, 128);
 const QColor targetColor(20, 85, 30, 80);
@@ -118,11 +135,81 @@ void BoardView::setEditing(bool editing)
     update();
 }
 
+const std::vector<BoardView::Colors> &BoardView::colorPresets()
+{
+    static const std::vector<Colors> presets = {
+        {QT_TRANSLATE_NOOP("BoardView", "Brown"), QColor(240, 217, 181), QColor(181, 136, 99)},
+        {QT_TRANSLATE_NOOP("BoardView", "Blue"), QColor(0xea, 0xe9, 0xd2), QColor(0x4b, 0x73, 0x99)},
+        {QT_TRANSLATE_NOOP("BoardView", "Gray"), QColor(0xd8, 0xd9, 0xd8), QColor(0xa8, 0xa9, 0xa8)},
+        {QT_TRANSLATE_NOOP("BoardView", "Green"), QColor(0xee, 0xee, 0xd2), QColor(0x76, 0x96, 0x56)},
+        {QT_TRANSLATE_NOOP("BoardView", "Orange"), QColor(0xfa, 0xe4, 0xae), QColor(0xd1, 0x88, 0x15)},
+        {QT_TRANSLATE_NOOP("BoardView", "Pink"), QColor(0xfe, 0xff, 0xfe), QColor(0xfb, 0xd9, 0xe1)},
+        {QT_TRANSLATE_NOOP("BoardView", "Purple"), QColor(0xf0, 0xf1, 0xf0), QColor(0x84, 0x76, 0xba)},
+        {QT_TRANSLATE_NOOP("BoardView", "Red"), QColor(0xf5, 0xdb, 0xc3), QColor(0xbb, 0x57, 0x46)},
+        {QT_TRANSLATE_NOOP("BoardView", "Sky"), QColor(0xf0, 0xf1, 0xf0), QColor(0xc4, 0xd8, 0xe4)},
+        {QT_TRANSLATE_NOOP("BoardView", "Tan"), QColor(0xed, 0xcb, 0xa5), QColor(0xd8, 0xa4, 0x6d)},
+    };
+    return presets;
+}
+
+QStringList BoardView::boardImages()
+{
+    QStringList names;
+    for (const QString &file : QDir(QStringLiteral(":/boards")).entryList({QStringLiteral("*.webp")}, QDir::Files, QDir::Name))
+        names << file.chopped(5);
+    return names;
+}
+
+QString BoardView::boardImage()
+{
+    return squares().image;
+}
+
+bool BoardView::setBoardImage(const QString &name)
+{
+    const QImage source = QImage(QStringLiteral(":/boards/%1.webp").arg(name)).convertToFormat(QImage::Format_RGB32);
+    if (source.isNull())
+        return false;
+    // the average colours of its light squares and of its dark ones, from every other pixel
+    qint64 sums[2][3] = {};
+    qint64 counts[2] = {};
+    const qreal square = source.width() / 8.0, high = source.height() / 8.0;
+    for (int y = 0; y < source.height(); y += 2)
+        for (int x = 0; x < source.width(); x += 2) {
+            const int dark = (int(x / square) + int(y / high)) % 2;
+            const QRgb c = source.pixel(x, y);
+            sums[dark][0] += qRed(c);
+            sums[dark][1] += qGreen(c);
+            sums[dark][2] += qBlue(c);
+            ++counts[dark];
+        }
+    const auto average = [&](int dark) {
+        return QColor(int(sums[dark][0] / counts[dark]), int(sums[dark][1] / counts[dark]), int(sums[dark][2] / counts[dark]));
+    };
+    squares() = {name, source, average(0), average(1), {}};
+    return true;
+}
+
+void BoardView::setBoardColors(const QColor &light, const QColor &dark)
+{
+    squares() = {{}, {}, light, dark, {}};
+}
+
+QColor BoardView::lightSquares()
+{
+    return squares().light;
+}
+
+QColor BoardView::darkSquares()
+{
+    return squares().dark;
+}
+
 QPixmap BoardView::squarePixmap(int piece, int size, qreal devicePixelRatio, bool selected)
 {
     QPixmap pixmap(QSize(size, size) * devicePixelRatio);
     pixmap.setDevicePixelRatio(devicePixelRatio);
-    pixmap.fill(lightSquare);
+    pixmap.fill(lightSquares());
     QPainter painter(&pixmap);
     if (selected)
         painter.fillRect(QRectF(0, 0, size, size), selectedColor);
@@ -138,7 +225,7 @@ QPixmap BoardView::circlePixmap(int piece, int size, qreal devicePixelRatio)
     QPainter painter(&pixmap);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setPen(Qt::NoPen);
-    painter.setBrush(lightSquare);
+    painter.setBrush(lightSquares());
     painter.drawEllipse(QRectF(0.5, 0.5, size - 1, size - 1));
     drawPiece(painter, QRectF(size * 0.12, size * 0.12, size * 0.76, size * 0.76), piece);
     return pixmap;
@@ -428,11 +515,24 @@ void BoardView::paintEvent(QPaintEvent *)
     const QRectF board = boardRect();
     const qreal s = board.width() / 8;
 
-    // squares and highlights
-    const QColor light = lighter_ ? lighterLightSquare : lightSquare, dark = lighter_ ? lighterDarkSquare : darkSquare;
+    // squares: the image scaled to the board, or the colours; then highlights
+    Squares &look = squares();
+    const QColor light = lighter_ ? towardWhite(look.light) : look.light, dark = lighter_ ? towardWhite(look.dark) : look.dark;
+    if (!look.source.isNull()) {
+        const qreal ratio = devicePixelRatioF();
+        const int pixels = qRound(board.width() * ratio);
+        if (look.scaled.width() != pixels || look.scaled.devicePixelRatio() != ratio) {
+            look.scaled = QPixmap::fromImage(look.source.scaled(pixels, pixels, Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
+            look.scaled.setDevicePixelRatio(ratio);
+        }
+        p.drawPixmap(board.topLeft(), look.scaled);
+        if (lighter_)
+            p.fillRect(board, QColor(255, 255, 255, 51));
+    }
     for (int sq = 0; sq < 64; ++sq) {
         const QRectF r = squareRect(sq);
-        p.fillRect(r, (fileOf(sq) + rankOf(sq)) % 2 == 0 ? dark : light);
+        if (look.source.isNull())
+            p.fillRect(r, (fileOf(sq) + rankOf(sq)) % 2 == 0 ? dark : light);
         if (!lastMove_.isNull() && (sq == lastMove_.from || sq == lastMove_.to))
             p.fillRect(r, lastMoveColor);
         if (sq == premove_.first || sq == premove_.second)
@@ -468,15 +568,6 @@ void BoardView::paintEvent(QPaintEvent *)
         p.drawText(rr, Qt::AlignLeft | Qt::AlignTop, QString(QChar('1' + i)));
     }
 
-    // names, taken pieces and clocks: the side at the top of the board above it, the other below
-    const Color top = flipped_ ? White : Black;
-    drawName(p, top);
-    drawName(p, opposite(top));
-    drawTaken(p, top);
-    drawTaken(p, opposite(top));
-    drawClock(p, takenRow(true), top);
-    drawClock(p, takenRow(false), opposite(top));
-
     // where the selected piece can go: a dot on empty squares, a ring around pieces; in another colour for premoves
     if (selected_ >= 0) {
         const int hovered = pressed_ ? squareAt(mousePos_) : -1;
@@ -502,23 +593,27 @@ void BoardView::paintEvent(QPaintEvent *)
     }
 
     // leaving pieces fading out under pieces at rest (one dropped on a piece it takes), pieces in flight, then marks,
-    // then the held piece under the mouse
+    // then the names and clocks, then the held piece under the mouse
     // how far the slides are, read from the clock when painting, eased in and out
     static const QEasingCurve easing(QEasingCurve::InOutCubic);
     const qreal t = animating() ? easing.valueForProgress(std::min(1.0, animationClock_.nsecsElapsed() / 1e6 / animationDuration_)) : 1;
     auto inFlight = [this](int sq) {
         return std::any_of(slides_.begin(), slides_.end(), [sq](const Slide &s) { return s.to == sq; });
     };
+    // pieces at rest from the top row down, so that one taller than its square is in front of the one above it
     p.setOpacity(1 - t);
     for (auto [sq, piece] : fading_)
-        drawPiece(p, squareRect(sq), piece);
+        drawPiece(p, squareRect(sq), piece, true);
     p.setOpacity(1);
-    for (int sq = 0; sq < 64; ++sq)
+    std::array<int, 64> order;
+    std::iota(order.begin(), order.end(), 0);
+    std::stable_sort(order.begin(), order.end(), [this](int a, int b) { return squareRect(a).top() < squareRect(b).top(); });
+    for (int sq : order)
         if (squares_[sq] && !(pressed_ && sq == selected_) && !inFlight(sq))
-            drawPiece(p, squareRect(sq), squares_[sq]);
+            drawPiece(p, squareRect(sq), squares_[sq], true);
     for (const Slide &slide : slides_) {
         const QRectF a = squareRect(slide.from), b = squareRect(slide.to);
-        drawPiece(p, a.translated((b.topLeft() - a.topLeft()) * t), slide.piece);
+        drawPiece(p, a.translated((b.topLeft() - a.topLeft()) * t), slide.piece, true);
     }
     if (badgeSquare_ >= 0) {
         const QRectF r = squareRect(badgeSquare_);
@@ -533,10 +628,19 @@ void BoardView::paintEvent(QPaintEvent *)
         drawMark(p, from, to, markColor);
     if (const int to = squareAt(mousePos_); markFrom_ >= 0 && to >= 0 && to != markFrom_)
         drawMark(p, markFrom_, to, markColor);
+    // names, taken pieces and clocks, over pieces of the top row taller than their squares: the side at the top of
+    // the board above it, the other below
+    const Color top = flipped_ ? White : Black;
+    drawName(p, top);
+    drawName(p, opposite(top));
+    drawTaken(p, top);
+    drawTaken(p, opposite(top));
+    drawClock(p, takenRow(true), top);
+    drawClock(p, takenRow(false), opposite(top));
     if (barShown_)
         drawEvaluationBar(p);
     if (pressed_ && selected_ >= 0)
-        drawPiece(p, QRectF(mousePos_.x() - s / 2, mousePos_.y() - s / 2, s, s), squares_[selected_]);
+        drawPiece(p, QRectF(mousePos_.x() - s / 2, mousePos_.y() - s / 2, s, s), squares_[selected_], true);
 }
 
 bool BoardView::animating() const

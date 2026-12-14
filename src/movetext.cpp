@@ -10,6 +10,7 @@
 
 #include "badges.h"
 #include "moveline.h"
+#include "pieces.h"
 
 using chess::Label;
 
@@ -44,7 +45,7 @@ int lineHeight(const QFont &font)
 QString movesImage(const QString &moves, const QFont &font, const QColor &ink, qreal ratio)
 {
     static QHash<QString, QString> cache;
-    const QString key = moves + QChar(0) + font.key() + QChar(0) + ink.name() + QChar(0) + QString::number(ratio);
+    const QString key = moves + QChar(0) + font.key() + QChar(0) + ink.name() + QChar(0) + QString::number(ratio) + QChar(0) + chess::pieceSet();
     if (const auto it = cache.constFind(key); it != cache.cend())
         return *it;
     const QFontMetricsF metrics(font);

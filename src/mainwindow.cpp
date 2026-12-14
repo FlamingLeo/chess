@@ -57,6 +57,7 @@
 #include <utility>
 
 #include "badges.h"
+#include "boardlook.h"
 #include "boardview.h"
 #include "checklist.h"
 #include "clock.h"
@@ -878,6 +879,7 @@ QString drawReason(Result result)
 MainWindow::MainWindow()
 {
     setWindowTitle(tr("Chess"));
+    loadBoardLook();
 
     view_ = new BoardView;
     view_->setObjectName("board");
@@ -968,6 +970,8 @@ MainWindow::MainWindow()
     sound_ = newSwitch(tr("Sound"), "sound", true);
     pieceIcons_ = newSwitch(tr("Piece icons in moves"), "pieceIcons", false);
     pieceIcons_->setToolTip(tr("Show pieces as images instead of letters"));
+    boardLook_ = new QAction(tr("Board and pieces…"), this);
+    boardLook_->setObjectName("boardLook");
     humanTime_ = newSwitch(tr("Human-like thinking time"), "humanTime", false);
     humanTime_->setToolTip(tr("With a clock, Maia-3 takes as long as a player of its rating"));
     drawsResign_ = newSwitch(tr("Draw offers and resigning"), "drawsResign", false);
@@ -1571,15 +1575,11 @@ MainWindow::MainWindow()
             button->setCheckable(true);
             button->setFixedSize(34, 34);
             button->setIconSize(QSize(28, 28));
-            // on a light square, the chosen one on a selected square, so that both colours show in a dark look
-            QIcon icon;
-            for (bool chosen : {false, true})
-                icon.addPixmap(BoardView::squarePixmap(piece, 28, devicePixelRatioF(), chosen), QIcon::Normal, chosen ? QIcon::On : QIcon::Off);
-            button->setIcon(icon);
             button->setToolTip((side == White ? tr("White %1") : tr("Black %1")).arg(tr(pieceNames[type])));
             editPieces_->addButton(button, piece);
             palette->addWidget(button, side == White ? 0 : 1, King - type);
         }
+    paletteIcons();
     editPieces_->button(makePiece(White, Pawn))->setChecked(true);
     editorLayout->addLayout(palette);
     editSide_ = new QComboBox;
@@ -1671,7 +1671,7 @@ MainWindow::MainWindow()
     quit->setShortcut(QKeySequence::Quit);
     QMenu *settingsMenu = menuBar->addMenu(tr("&Settings"));
     settingsMenu->setToolTipsVisible(true);
-    settingsMenu->addActions({sound_, pieceIcons_});
+    settingsMenu->addActions({boardLook_, sound_, pieceIcons_});
     QMenu *animationMenu = settingsMenu->addMenu(tr("Animation"));
     animationMenu->addActions(animation_->actions());
     animationMenu->menuAction()->setToolTip(tr("How fast pieces slide"));
@@ -1756,6 +1756,16 @@ MainWindow::MainWindow()
         replyLine_->setPieceIcons(on);
         ratingGraph_->setPieceIcons(on);
         refresh();
+    });
+    connect(boardLook_, &QAction::triggered, this, [this] {
+        auto *dialog = findChild<BoardLookDialog *>();
+        if (!dialog) {
+            dialog = new BoardLookDialog(this);
+            connect(dialog, &BoardLookDialog::changed, this, &MainWindow::boardLookChanged);
+        }
+        dialog->show();
+        dialog->raise();
+        dialog->activateWindow();
     });
     connect(takeBack_, &QPushButton::clicked, this, &MainWindow::takeBack);
     connect(resign_, &QPushButton::clicked, this, &MainWindow::resign);
@@ -3166,6 +3176,26 @@ void MainWindow::showStatus(const Status &status, bool review)
     status_->setText(status.title);
     statusDetail_->setText(richText(status.details.join('\n'), textLook(statusDetail_, mix(base, edge, 0.15))));
     statusDetail_->setVisible(!status.details.isEmpty());
+}
+
+void MainWindow::boardLookChanged()
+{
+    paletteIcons();
+    bestLine_->update();
+    replyLine_->update();
+    ratingGraph_->update();
+    refresh();
+}
+
+void MainWindow::paletteIcons()
+{
+    // so that both colours show in a dark look
+    for (QAbstractButton *button : editPieces_->buttons()) {
+        QIcon icon;
+        for (bool chosen : {false, true})
+            icon.addPixmap(BoardView::squarePixmap(editPieces_->id(button), 28, devicePixelRatioF(), chosen), QIcon::Normal, chosen ? QIcon::On : QIcon::Off);
+        button->setIcon(icon);
+    }
 }
 
 void MainWindow::refresh()

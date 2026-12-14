@@ -4,7 +4,7 @@ Chess against Maia-3, which plays like a person of a chosen rating. Games, also 
 
 ## Build
 
-Needs CMake 3.16 or newer, a C++20 compiler, `pkg-config`, the Qt 6 Widgets and PulseAudio client development files (`qt6-base-dev` and `libpulse-dev` on Debian, Ubuntu and Mint; PipeWire serves PulseAudio clients too) and `ffmpeg`, which decodes the MP3 files in `sounds/` during the build.
+Needs CMake 3.16 or newer, a C++20 compiler, `pkg-config`, the Qt 6 Widgets and PulseAudio client development files (`qt6-base-dev` and `libpulse-dev` on Debian, Ubuntu and Mint; PipeWire serves PulseAudio clients too) and `ffmpeg`, which decodes the MP3 files in `sounds/` and turns the boards in `boards/` into WebP files during the build. The game reads those with Qt's WebP plugin (`qt6-image-formats-plugins`).
 
 ```sh
 cmake -S . -B build
@@ -16,7 +16,7 @@ The build defaults to Release.
 
 ## Install
 
-`./install.sh` builds the game and installs it for your user: the program as `~/.local/bin/chess`, and Chess in the applications menu under Games, with the white knight as its icon. Run it again after changes to reinstall, also while the game is open. `./install.sh --uninstall` removes the program, the menu entry and the icon, and keeps the settings in `~/.config/chess`.
+`./install.sh` builds the game and installs it for your user: the program as `~/.local/bin/chess`, and Chess in the applications menu under Games, with `icons/icon.png` as its icon. Run it again after changes to reinstall, also while the game is open. `./install.sh --uninstall` removes the program, the menu entry and the icon, and keeps the settings in `~/.config/chess`.
 
 ## Maia-3
 
@@ -80,12 +80,13 @@ The buttons at the top of the column choose what the board is for: **Play** (gam
 - **Animation** (Settings menu) sets how fast moved pieces slide to their squares: Off, Fast (0.1 s), Normal (0.2 s, the default) or Slow (0.4 s). A piece you drag stays where you drop it.
 - **Sound** (Settings menu) turns the sounds on or off: your moves, Maia-3's moves, captures, castling, promotion, check, the start and end of a game, dropping a piece where it cannot go, making a premove, stepping through moves, and your time dropping under 10 s. The sounds play on the default output and move with it when it changes. If the output takes nothing for a second, the game opens it again, and if the sound server goes away, the game tries to connect again every second.
 - **Piece icons in moves** (Settings menu) shows moves with piece images instead of letters, e.g. a knight instead of N: in the move list, the review's lines and texts, the status and the analysis board's lines.
+- **Board and pieces…** (Settings menu) chooses the piece set, one of the folders in `pieces/` (Neo at first), and the board: an image from `boards/`, or colors for the light and dark squares, from ten presets (Brown, the first, then Blue, Gray, Green, Orange, Pink, Purple, Red, Sky and Tan) or picked with **Light squares** and **Dark squares**. Each choice shows at once. A color picked while the board is an image starts from the image's average light or dark square, and the other kind of square keeps its average. Pieces taller than a square, as in the 3D sets, stand on their square and reach into the one above. Squares turn lighter for positions off the game's moves as before, also on an image.
 
-The settings (Maia rating, human-like thinking time, reply delay, draw offers and resigning, animation, sound, piece icons, the color to play, the time, the opening and whether finished games are kept) are kept in `~/.config/chess/chess.conf` and restored at the next start; the first game uses the saved color. The puzzle rating, the puzzles played, the puzzle filters, your rating against Maia-3, and the puzzles and drill positions you got wrong with the days they come back are kept there too.
+The settings (Maia rating, human-like thinking time, reply delay, draw offers and resigning, animation, sound, piece icons, the piece set and board, the color to play, the time, the opening and whether finished games are kept) are kept in `~/.config/chess/chess.conf` and restored at the next start; the first game uses the saved color. The puzzle rating, the puzzles played, the puzzle filters, your rating against Maia-3, and the puzzles and drill positions you got wrong with the days they come back are kept there too.
 
 All rules are supported, including castling, en passant and promotion. Checkmate, stalemate, threefold repetition, the 50-move rule and positions where neither side can mate end the game automatically.
 
-The piece images in `pieces/`, the sounds in `sounds/`, the opening names in `openings/` and the puzzles in `puzzles/` are built into the program. The opening names come from [lichess's chess-openings](https://github.com/lichess-org/chess-openings), which is in the public domain (CC0).
+The piece sets in `pieces/`, the boards in `boards/` (as WebP files of about a fifth of the size), the label and program icons in `icons/`, the sounds in `sounds/`, the opening names in `openings/` and the puzzles in `puzzles/` are built into the program. The opening names come from [lichess's chess-openings](https://github.com/lichess-org/chess-openings), which is in the public domain (CC0).
 
 ## Puzzles
 
@@ -119,7 +120,7 @@ python3 puzzles/select.py lichess_db_puzzle.csv.zst puzzles/puzzles.qz
 
 | Label | Chances lost |
 |---|---|
-| Book (≡) | a move of a named opening: the moves up to the last position with an opening name |
+| Book (open book) | a move of a named opening: the moves up to the last position with an opening name |
 | Best (★) | none, or Stockfish's own choice |
 | Excellent (thumbs up) | up to 2% |
 | Good (✓) | up to 5% |
@@ -195,7 +196,8 @@ python3 puzzles/select.py lichess_db_puzzle.csv.zst puzzles/puzzles.qz
 - `src/moveline.*`: drawing moves with piece images, for the move list and the review's lines
 - `src/movetext.*`: moves and label words in texts, bold, colored and with piece images
 - `src/checklist.*`: the lists with boxes to tick, for picking puzzles
-- `src/boardview.*`, `src/pieces.*`: the board widget, its animations, the taken pieces, the clocks and piece drawing
+- `src/boardview.*`, `src/pieces.*`: the board widget, its squares, its animations, the taken pieces, the clocks, and the piece sets and piece drawing
+- `src/boardlook.*`: the Board and pieces dialog
 - `src/clock.*`: the clock's face, the longest reply delay and the human-like thinking time
 - `src/mainwindow.*`: the window, game flow, opening drills, looking back, reviewing, puzzles, the analysis board and its position editor, saving, opening, keeping games and settings
 - `src/sounds.*`: which sounds a move gets, mixing them, and the audio output

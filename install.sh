@@ -32,7 +32,7 @@ cp "$src/build/chess" "$bin/.chess.new"
 mv -f "$bin/.chess.new" "$bin/chess"
 
 # menu entry and icon
-cp "$src/pieces/wn.png" "$icon"
+cp "$src/icons/icon.png" "$icon"
 cat > "$desktop" <<END
 [Desktop Entry]
 Type=Application

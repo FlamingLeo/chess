@@ -9,12 +9,12 @@
 class QPainter;
 class QRectF;
 
-// How a review shows a move's label: a symbol in a coloured circle (a thumbs up for Excellent), and the label's
-// name.
+// How a review shows a move's label: its icon from icons/, a symbol in a coloured disc, and the label's name and
+// colour.
 QColor labelColor(chess::Label label);
 QString labelName(chess::Label label);
 
-// Draws the label's symbol in a circle filling `circle`.
+// Draws the label's icon, its disc and rim as high as `circle`.
 void drawBadge(QPainter &painter, const QRectF &circle, chess::Label label);
 // the badge as an image of `size` pixels square, for a screen with that device pixel ratio
 QPixmap badgePixmap(chess::Label label, int size, qreal ratio);

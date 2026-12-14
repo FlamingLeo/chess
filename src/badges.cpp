@@ -1,10 +1,11 @@
 #include "badges.h"
 
 #include <QCoreApplication>
+#include <QHash>
 #include <QPainter>
 #include <QPalette>
-#include <QPolygonF>
 #include <algorithm>
+#include <array>
 #include <iterator>
 
 using chess::Label;
@@ -12,36 +13,25 @@ using chess::Label;
 namespace {
 
 const struct {
-    const char *symbol;
+    const char *icon; // in icons/
     QColor color;
     const char *name;
 } looks[] = {
-    {"≡", QColor(165, 131, 90), QT_TRANSLATE_NOOP("Review", "Book")},
-    {"!!", QColor(31, 165, 160), QT_TRANSLATE_NOOP("Review", "Brilliant")},
-    {"!", QColor(92, 139, 176), QT_TRANSLATE_NOOP("Review", "Great")},
-    {"★", QColor(61, 154, 70), QT_TRANSLATE_NOOP("Review", "Best")},
-    {"", QColor(95, 174, 73), QT_TRANSLATE_NOOP("Review", "Excellent")},
-    {"✓", QColor(138, 166, 115), QT_TRANSLATE_NOOP("Review", "Good")},
-    {"?!", QColor(214, 162, 30), QT_TRANSLATE_NOOP("Review", "Inaccuracy")},
-    {"?", QColor(229, 131, 44), QT_TRANSLATE_NOOP("Review", "Mistake")},
-    {"", QColor(230, 104, 88), QT_TRANSLATE_NOOP("Review", "Miss")},
-    {"??", QColor(211, 58, 58), QT_TRANSLATE_NOOP("Review", "Blunder")},
+    {"book", QColor(165, 131, 90), QT_TRANSLATE_NOOP("Review", "Book")},
+    {"brilliant", QColor(31, 165, 160), QT_TRANSLATE_NOOP("Review", "Brilliant")},
+    {"great", QColor(92, 139, 176), QT_TRANSLATE_NOOP("Review", "Great")},
+    {"best", QColor(61, 154, 70), QT_TRANSLATE_NOOP("Review", "Best")},
+    {"excellent", QColor(95, 174, 73), QT_TRANSLATE_NOOP("Review", "Excellent")},
+    {"good", QColor(138, 166, 115), QT_TRANSLATE_NOOP("Review", "Good")},
+    {"inaccuracy", QColor(214, 162, 30), QT_TRANSLATE_NOOP("Review", "Inaccuracy")},
+    {"mistake", QColor(229, 131, 44), QT_TRANSLATE_NOOP("Review", "Mistake")},
+    {"miss", QColor(230, 104, 88), QT_TRANSLATE_NOOP("Review", "Miss")},
+    {"blunder", QColor(211, 58, 58), QT_TRANSLATE_NOOP("Review", "Blunder")},
 };
 static_assert(std::size(looks) == chess::labelCount);
 
-// A thumbs up in white filling the middle of `circle`: a cuff, then the hand with the thumb raised, drawn on a
-// grid of 24 by 24
-void drawThumbsUp(QPainter &painter, const QRectF &circle)
-{
-    const qreal unit = circle.width() * 0.7 / 24;
-    const QPointF origin = circle.center() - QPointF(12, 12) * unit;
-    const auto at = [&](qreal x, qreal y) { return origin + QPointF(x, y) * unit; };
-    const QPolygonF hand{at(8, 10), at(11.5, 3), at(13, 2.5), at(14.5, 4), at(14, 9), at(20, 9), at(21.5, 10.5), at(19.5, 19.5), at(18, 20.5), at(8, 20.5)};
-    painter.setPen(QPen(Qt::white, unit * 1.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-    painter.setBrush(Qt::white);
-    painter.drawPolygon(hand);
-    painter.drawRect(QRectF(at(2.5, 10), at(6, 20.5)));
-}
+// the icons, 512 pixels square: a disc 478 wide at (17, 17) and its rim under it, together 495 high
+const QRect iconPart(17, 17, 478, 495);
 
 // A cross in the middle of `circle`, for a miss
 void drawCross(QPainter &painter, const QRectF &circle, const QColor &ink = Qt::white)
@@ -67,24 +57,27 @@ QString labelName(Label label)
 
 void drawBadge(QPainter &painter, const QRectF &circle, Label label)
 {
-    painter.save();
-    painter.setRenderHint(QPainter::Antialiasing);
-    painter.setPen(QPen(Qt::white, std::max(1.0, circle.width() * 0.07)));
-    painter.setBrush(labelColor(label));
-    painter.drawEllipse(circle);
-    if (label == Label::Excellent || label == Label::Miss) {
-        label == Label::Excellent ? drawThumbsUp(painter, circle) : drawCross(painter, circle);
-        painter.restore();
+    // the icon's disc and rim as high as `circle`, in its middle, scaled once for each height in pixels
+    static const std::array<QImage, chess::labelCount> icons = [] {
+        std::array<QImage, chess::labelCount> out;
+        for (int k = 0; k < chess::labelCount; ++k)
+            out[k] = QImage(QStringLiteral(":/icons/%1.png").arg(looks[k].icon)).copy(iconPart).convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        return out;
+    }();
+    static QHash<qint64, QPixmap> scaled;
+    const qreal ratio = painter.device()->devicePixelRatioF();
+    const int high = qRound(circle.height() * ratio), wide = qRound(high * qreal(iconPart.width()) / iconPart.height());
+    if (high <= 0)
         return;
+    const qint64 key = qint64(high) * chess::labelCount + int(label);
+    if (!scaled.contains(key) && scaled.size() >= 64)
+        scaled.clear();
+    QPixmap &pixmap = scaled[key];
+    if (pixmap.isNull()) {
+        pixmap = QPixmap::fromImage(icons[int(label)].scaled(wide, high, Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
+        pixmap.setDevicePixelRatio(ratio);
     }
-    const QString symbol = QString::fromUtf8(looks[int(label)].symbol);
-    QFont font = painter.font();
-    font.setBold(true);
-    font.setPixelSize(std::max(6, int(circle.height() * (symbol.size() > 1 ? 0.52 : 0.64))));
-    painter.setFont(font);
-    painter.setPen(Qt::white);
-    painter.drawText(circle, Qt::AlignCenter, symbol);
-    painter.restore();
+    painter.drawPixmap(QPointF(circle.center().x() - wide / ratio / 2, circle.top()), pixmap);
 }
 
 QPixmap badgePixmap(Label label, int size, qreal ratio)

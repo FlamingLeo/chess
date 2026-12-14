@@ -37,12 +37,37 @@ add_executable(chess
     src/moveline.cpp src/moveline.h
     src/movetext.cpp src/movetext.h
     src/sounds.cpp src/sounds.h
+    src/boardlook.cpp src/boardlook.h
 )
 target_link_libraries(chess PRIVATE PkgConfig::PULSE Qt6::Widgets)
 
-qt_add_resources(chess pieces PREFIX "/" FILES
-    pieces/wp.png pieces/wn.png pieces/wb.png pieces/wr.png pieces/wq.png pieces/wk.png
-    pieces/bp.png pieces/bn.png pieces/bb.png pieces/br.png pieces/bq.png pieces/bk.png
+# the piece sets (pieces/<set>/) and the boards (boards/), the boards as WebP files of a fifth of the size: too big
+# for a resource source file, so rcc writes them into an object file
+find_program(FFMPEG ffmpeg REQUIRED)
+file(GLOB pieces RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} CONFIGURE_DEPENDS pieces/*/*.png)
+file(GLOB boards RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} CONFIGURE_DEPENDS boards/*.png)
+set(images_qrc "<RCC><qresource prefix=\"/\">\n")
+foreach(image ${pieces})
+    string(APPEND images_qrc "<file alias=\"${image}\">${CMAKE_CURRENT_SOURCE_DIR}/${image}</file>\n")
+endforeach()
+foreach(board ${boards})
+    string(REGEX REPLACE "png$" "webp" webp ${board})
+    add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/${webp}
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/boards
+        COMMAND ${FFMPEG} -v error -y -i ${CMAKE_CURRENT_SOURCE_DIR}/${board} -c:v libwebp -quality 90 ${CMAKE_CURRENT_BINARY_DIR}/${webp}
+        DEPENDS ${board}
+        VERBATIM)
+    string(APPEND images_qrc "<file alias=\"${webp}\">${CMAKE_CURRENT_BINARY_DIR}/${webp}</file>\n")
+endforeach()
+string(APPEND images_qrc "</qresource></RCC>\n")
+file(CONFIGURE OUTPUT images.qrc CONTENT "${images_qrc}")
+qt_add_big_resources(image_objects ${CMAKE_CURRENT_BINARY_DIR}/images.qrc)
+target_sources(chess PRIVATE ${image_objects})
+
+# the program's icon and the labels' icons
+qt_add_resources(chess icons PREFIX "/" FILES
+    icons/icon.png icons/book.png icons/brilliant.png icons/great.png icons/best.png icons/excellent.png icons/good.png
+    icons/inaccuracy.png icons/mistake.png icons/miss.png icons/blunder.png
 )
 
 # opening names from lichess's chess-openings (public domain)
@@ -57,7 +82,6 @@ qt_add_resources(chess puzzles PREFIX "/" FILES puzzles/puzzles.qz)
 qt_add_resources(chess maia PREFIX "/" FILES maia/review.py)
 
 # the sounds go in decoded to 16-bit stereo at 48 kHz, so the game needs no MP3 decoder
-find_program(FFMPEG ffmpeg REQUIRED)
 foreach(name move-self move-opponent capture castle promote move-check game-start game-end illegal premove tenseconds)
     set(pcm ${CMAKE_CURRENT_BINARY_DIR}/sounds/${name}.pcm)
     add_custom_command(OUTPUT ${pcm}

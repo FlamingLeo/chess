@@ -38,6 +38,23 @@ public:
     // lighter squares, for a position off the game's moves
     void setLighter(bool lighter);
     bool lighter() const { return lighter_; }
+    // The squares of every board: an image of boards/, its top left square a light one, or two colours, the light
+    // and dark squares', at first the first preset's. Lighter squares are a fifth of the way to white.
+    struct Colors {
+        const char *name; // translated in the "BoardView" context
+        QColor light, dark;
+    };
+    static const std::vector<Colors> &colorPresets();
+    // the images, by file name without its extension
+    static QStringList boardImages();
+    // the image the squares are, or empty for colours
+    static QString boardImage();
+    // false if the image cannot be read, the squares staying as they were
+    static bool setBoardImage(const QString &name);
+    static void setBoardColors(const QColor &light, const QColor &dark);
+    // the colours, or an image's: the average of its light squares and of its dark ones
+    static QColor lightSquares();
+    static QColor darkSquares();
     // a piece on a light square, or on a selected one, as the board draws them
     static QPixmap squarePixmap(int piece, int size, qreal devicePixelRatio, bool selected);
     // the same on a round light square
