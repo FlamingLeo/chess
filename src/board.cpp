@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cstdlib>
 #include <cstring>
 #include <sstream>
 
@@ -402,19 +403,108 @@ void Board::castlingMoves(MoveList &list) const
         list.push(Move(king, king - 2, NoPiece, Castling));
 }
 
-std::vector<Move> Board::premoves(Color side) const
+std::vector<Move> Board::premoves(Color side, const std::vector<Move> &queued) const
+{
+    size_t made;
+    uint64_t passed;
+    const Board after = afterPremoves(side, queued, made, passed);
+    if (made < queued.size())
+        return {};
+    return after.premoveTargets(side, passed, int(queued.size()) + (side != side_));
+}
+
+std::array<int, 64> Board::premovedSquares(Color side, const std::vector<Move> &queued) const
+{
+    size_t made;
+    uint64_t passed;
+    const Board after = afterPremoves(side, queued, made, passed);
+    std::array<int, 64> squares;
+    std::copy(after.squares_.begin(), after.squares_.end(), squares.begin());
+    return squares;
+}
+
+int Board::possiblePremoves(Color side, const std::vector<Move> &queued) const
+{
+    std::vector<Move> before;
+    for (Move m : queued) {
+        if (before.empty() && side == side_) {
+            Board now = *this;
+            if (!now.makePremove(m))
+                break;
+        } else {
+            const std::vector<Move> targets = premoves(side, before);
+            if (std::find(targets.begin(), targets.end(), m) == targets.end())
+                break;
+        }
+        before.push_back(m);
+    }
+    return int(before.size());
+}
+
+Board Board::afterPremoves(Color side, const std::vector<Move> &queued, size_t &made, uint64_t &passed) const
+{
+    Board after = *this;
+    passed = after.passedPawns(side);
+    for (made = 0; made < queued.size(); ++made) {
+        // a first one while `side` is to move as its move, the others placed
+        if (after.side_ == side) {
+            if (!after.makePremove(queued[made]))
+                break;
+            passed = after.passedPawns(side);
+        } else if (!after.placePremove(side, queued[made], passed)) {
+            break;
+        }
+    }
+    return after;
+}
+
+uint64_t Board::passedPawns(Color side) const
+{
+    return side != side_ && ep_ >= 0 ? uint64_t(1) << (side == White ? ep_ + 8 : ep_ - 8) : 0;
+}
+
+bool Board::makePremove(Move premove)
+{
+    for (Move m : legalMoves())
+        if (m.from == premove.from && m.to == premove.to && (m.promotion == NoPiece || m.promotion == Queen))
+            return makeMove(m);
+    return false;
+}
+
+bool Board::placePremove(Color side, Move m, uint64_t &passed)
+{
+    const int piece = squares_[m.from];
+    if (!piece || colorOf(piece) != side)
+        return false;
+    squares_[m.from] = 0;
+    squares_[m.to] = int8_t(m.promotion ? makePiece(side, PieceType(m.promotion)) : piece);
+    passed &= ~(uint64_t(1) << m.from | uint64_t(1) << m.to);
+    if (typeOf(piece) == Pawn && std::abs(m.to - m.from) == 16)
+        passed |= uint64_t(1) << m.to;
+    // a castling king takes its rook along
+    if (typeOf(piece) == King) {
+        kings_[side] = m.to;
+        const int home = side == White ? 4 : 60, rookFrom = m.to > m.from ? home + 3 : home - 4;
+        if (m.from == home && std::abs(m.to - m.from) == 2 && squares_[rookFrom] == makePiece(side, Rook)) {
+            squares_[rookFrom] = 0;
+            squares_[(m.from + m.to) / 2] = int8_t(makePiece(side, Rook));
+        }
+    }
+    castling_ &= tables.castlingMask[m.from] & tables.castlingMask[m.to];
+    return true;
+}
+
+std::vector<Move> Board::premoveTargets(Color side, uint64_t passed, int replies) const
 {
     std::vector<Move> out;
-    // the own pawn that just went two squares, if it may be taken en passant
-    const int passed = side != side_ && ep_ >= 0 ? (side == White ? ep_ + 8 : ep_ - 8) : -1;
     // false if a square blocks the way for good, counting in `gone` the pieces that must leave it
     auto open = [&](int sq, int &gone) {
         const int q = squares_[sq];
         if (!q)
             return true;
-        if (colorOf(q) == side && sq != passed)
+        if (colorOf(q) == side && !(passed >> sq & 1))
             return false;
-        return ++gone <= 1;
+        return ++gone <= replies;
     };
     const int lastRank = side == White ? 7 : 0;
     auto add = [&](int from, int to) {

@@ -73,11 +73,12 @@ BoardView::BoardView(QWidget *parent)
     });
 }
 
-void BoardView::setPosition(const Board &board, bool animate)
+void BoardView::setPosition(const Board &board, bool animate, const std::vector<Move> &premoves)
 {
-    std::array<int, 64> next;
     for (int sq = 0; sq < 64; ++sq)
-        next[sq] = board.at(sq);
+        position_[sq] = board.at(sq);
+    premoves_ = premoves;
+    const std::array<int, 64> next = premoves.empty() ? position_ : board.premovedSquares(colorOf(board.at(premoves.front().from)), premoves);
     // the piece picked up stays in hand if it was not moved or taken
     if (selected_ >= 0 && next[selected_] != squares_[selected_]) {
         selected_ = -1;
@@ -106,7 +107,8 @@ void BoardView::setPieces(const std::array<int, 64> &squares)
     frameTimer_->stop();
     slides_.clear();
     fading_.clear();
-    squares_ = squares;
+    squares_ = position_ = squares;
+    premoves_.clear();
     selected_ = -1;
     pressed_ = dragging_ = false;
     droppedAt_ = -1;
@@ -231,21 +233,16 @@ QPixmap BoardView::circlePixmap(int piece, int size, qreal devicePixelRatio)
     return pixmap;
 }
 
-void BoardView::setMovable(std::vector<Move> moves, std::vector<Move> premoves)
+void BoardView::setMovable(std::vector<Move> moves, std::vector<Move> premoves, Color premover)
 {
     movable_ = std::move(moves);
     premovable_ = std::move(premoves);
+    premover_ = premover;
     if (selected_ >= 0 && !canPickUp(selected_)) {
         selected_ = -1;
         pressed_ = dragging_ = false;
     }
     updateCursor(mapFromGlobal(QCursor::pos()));
-    update();
-}
-
-void BoardView::setPremove(int from, int to)
-{
-    premove_ = {from, to};
     update();
 }
 
@@ -339,7 +336,7 @@ BoardView::Material BoardView::material(Color side) const
             m.taken.push_back(piece);
     std::sort(m.taken.begin(), m.taken.end());
     int lead = 0;
-    for (int piece : squares_)
+    for (int piece : position_)
         if (piece)
             lead += colorOf(piece) == side ? value[typeOf(piece)] : -value[typeOf(piece)];
     m.ahead = std::max(0, lead);
@@ -496,7 +493,7 @@ bool BoardView::canPickUp(int sq) const
     if (sq < 0 || !squares_[sq])
         return false;
     if (premoving())
-        return colorOf(squares_[sq]) != sideToMove_;
+        return colorOf(squares_[sq]) == premover_;
     return !movable_.empty() && colorOf(squares_[sq]) == sideToMove_;
 }
 
@@ -535,7 +532,7 @@ void BoardView::paintEvent(QPaintEvent *)
             p.fillRect(r, (fileOf(sq) + rankOf(sq)) % 2 == 0 ? dark : light);
         if (!lastMove_.isNull() && (sq == lastMove_.from || sq == lastMove_.to))
             p.fillRect(r, lastMoveColor);
-        if (sq == premove_.first || sq == premove_.second)
+        if (std::any_of(premoves_.begin(), premoves_.end(), [sq](Move m) { return sq == m.from || sq == m.to; }))
             p.fillRect(r, premoveColor);
         if (sq == selected_)
             p.fillRect(r, selectedColor);
@@ -724,7 +721,8 @@ void BoardView::mousePressEvent(QMouseEvent *event)
         pressPos_ = mousePos_ = event->position();
     } else {
         selected_ = -1;
-        premove_ = {-1, -1};
+        if (!premoves_.empty())
+            emit premovesCancelled();
     }
     update();
     updateCursor(event->position());
@@ -762,7 +760,7 @@ void BoardView::mouseReleaseEvent(QMouseEvent *event)
         if (wasSelected_ && !dragged)
             selected_ = -1;
     } else if (canMove(selected_, sq)) {
-        if (dragged && !premoving())
+        if (dragged)
             droppedAt_ = sq;
         choose(selected_, sq);
         return;
@@ -780,12 +778,10 @@ void BoardView::choose(int from, int to)
     selected_ = -1;
     pressed_ = dragging_ = false;
     update();
-    if (premoving()) {
-        premove_ = {from, to};
+    if (premoving())
         emit premoveChosen(from, to);
-    } else {
+    else
         emit moveChosen(from, to);
-    }
 }
 
 void BoardView::clearMarks()

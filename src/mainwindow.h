@@ -337,8 +337,8 @@ private:
 
     QElapsedTimer botClock_; // since Maia-3's turn began
     QTimer *botDelay_;
-    QTimer *premoveDelay_; // until the opponent's piece has landed
-    chess::Move premove_;  // waiting for it
+    QTimer *premoveDelay_;              // until the opponent's piece has landed, for the first premove
+    std::vector<chess::Move> premoves_; // the user's premoves, to be made in turn
     chess::Move botMove_{};  // found, waiting for the delay to pass
     Maia *maia_;
     QString maiaError_; // why Maia-3 stopped, shown on its turn

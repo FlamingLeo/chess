@@ -1735,13 +1735,24 @@ MainWindow::MainWindow()
     maiaReview_ = new MaiaReview(this);
 
     connect(view_, &BoardView::moveChosen, this, &MainWindow::moveChosen);
-    connect(view_, &BoardView::premoveChosen, this, [this] {
+    connect(view_, &BoardView::premoveChosen, this, [this](int from, int to) {
+        for (Move m : board_.premoves(user_, premoves_))
+            if (m.from == from && m.to == to) {
+                premoves_.push_back(m);
+                break;
+            }
         sounds_->play(Sound::Premove);
         // a premove starts the waiting game, the opponent moving first
         if (waiting_) {
             beginGame();
             startBotIfItsTurn();
         }
+        refresh();
+    });
+    connect(view_, &BoardView::premovesCancelled, this, [this] {
+        premoveDelay_->stop();
+        premoves_.clear();
+        refresh();
     });
     connect(premoveDelay_, &QTimer::timeout, this, &MainWindow::playPremove);
     connect(botDelay_, &QTimer::timeout, this, [this] { play(botMove_); });
@@ -2624,10 +2635,6 @@ void MainWindow::moveChosen(int from, int to)
         return;
     Move move = matching.front();
     if (matching.size() > 1) {
-        // the user's move replaces a premove waiting for the opponent's piece to land, which could land while the
-        // menu is open
-        premoveDelay_->stop();
-        premove_ = {};
         const int promotion = askPromotion(to, position.sideToMove());
         if (!promotion) {
             refresh();
@@ -2722,10 +2729,8 @@ int MainWindow::askPromotion(int to, Color side)
 
 void MainWindow::play(Move m)
 {
-    // any move ends the wait of a premove; the opponent's starts the wait of the one made
+    // any move ends the wait of a premove; the opponent's starts the wait of the next one
     premoveDelay_->stop();
-    premove_ = {};
-    const auto [from, to] = view_->premove();
     // the mover's clock stops, and gets the increment unless the move comes after its time ran out
     const Color mover = board_.sideToMove();
     const bool timed = clockSide_ == mover;
@@ -2754,24 +2759,28 @@ void MainWindow::play(Move m)
     }
     for (Sound s : soundsAfterMove(board_, byUser))
         sounds_->play(s);
+    // the premoves that can no longer be made go, with the ones after them
+    premoves_.resize(size_t(board_.possiblePremoves(user_, premoves_)));
     refresh();
-    if (!byUser && from >= 0) {
-        premove_ = Move(from, to);
+    if (!byUser && !premoves_.empty())
         premoveDelay_->start(view_->animating() ? animation_->checkedAction()->data().toInt() : 0);
-    }
 }
 
-// the premove, once the opponent's piece has landed, if it is legal now
+// the first premove, once the opponent's piece has landed, if it is legal now; if not, all of them go
 void MainWindow::playPremove()
 {
-    const Move premove = std::exchange(premove_, Move{});
-    if (premove.isNull() || gameOver() || viewPly_ >= 0 || board_.sideToMove() != user_ || botThinking())
+    if (premoves_.empty())
         return;
-    for (Move m : board_.legalMoves())
-        if (m.from == premove.from && m.to == premove.to && (m.promotion == NoPiece || m.promotion == Queen)) {
-            userMove(m);
-            return;
-        }
+    const Move premove = premoves_.front();
+    premoves_.erase(premoves_.begin());
+    if (!gameOver() && viewPly_ < 0 && board_.sideToMove() == user_ && !botThinking())
+        for (Move m : board_.legalMoves())
+            if (m.from == premove.from && m.to == premove.to && (m.promotion == NoPiece || m.promotion == Queen)) {
+                userMove(m);
+                return;
+            }
+    premoves_.clear();
+    refresh();
 }
 
 void MainWindow::startBotIfItsTurn()
@@ -2841,7 +2850,7 @@ void MainWindow::stopBot()
 {
     botDelay_->stop();
     premoveDelay_->stop();
-    premove_ = {};
+    premoves_.clear();
     maia_->cancel();
     judge_->clear();
     judging_ = Judging::None;
@@ -3230,6 +3239,13 @@ void MainWindow::refresh()
     const bool waits = waiting_ && !gameOver();
     start_->setText(waits ? tr("Start") : tr("New game"));
     start_->setToolTip((waits ? tr("Start the game (%1)") : tr("Start a new game (%1)")).arg(newGame_->shortcut().toString(QKeySequence::NativeText)));
+    // the user's premoves are kept only in a game going on, at its latest position, without a wrong move shown or
+    // Maia-3 failing
+    const bool keepsPremoves = maiaInstalled_ && !gameOver() && viewPly_ < 0 && wrongMove_.isNull() && maiaError_.isEmpty();
+    if (!keepsPremoves) {
+        premoveDelay_->stop();
+        premoves_.clear();
+    }
     const std::optional<std::pair<Board, Board>> preview = previewBoards();
     if (editing_) {
         view_->setPieces(editSquares_);
@@ -3244,23 +3260,23 @@ void MainWindow::refresh()
         view_->setPosition(preview->second);
     } else {
         // back from the move under the mouse at once
-        view_->setPosition(shown, !previewShown_);
+        view_->setPosition(shown, !previewShown_, premoves_);
     }
     previewShown_ = preview.has_value();
     view_->setLighter(branchShown_ > 0 || preview);
     showClocks();
     const Result result = board_.result();
     const bool over = gameOver();
-    const bool userTurn = maiaInstalled_ && !over && viewPly_ < 0 && board_.sideToMove() == user_ && !botThinking() && wrongMove_.isNull();
+    const bool userTurn = maiaInstalled_ && !over && viewPly_ < 0 && board_.sideToMove() == user_ && !botThinking() && wrongMove_.isNull() &&
+                          premoves_.empty();
     const bool retryTurn = retryPly_ >= 0 && retryMove_.isNull();
     const bool analysisTurn = analysis_ && !editing_;
     const bool branchTurn = reviewing_ && retryPly_ < 0;
-    // premoves while Maia-3 is thinking, or before its first move in a waiting game
-    const bool premoveTurn = maiaInstalled_ && !over && viewPly_ < 0 && board_.sideToMove() != user_ && (botThinking() || waiting_);
+    // premoves while the opponent is to move, also before its first move in a waiting game, or while the first of them
+    // waits for the opponent's piece to land
+    const bool premoveTurn = keepsPremoves && (board_.sideToMove() != user_ || !premoves_.empty());
     view_->setMovable(retryTurn || analysisTurn || branchTurn ? shown.legalMoves() : userTurn || puzzleTurn() ? board_.legalMoves() : std::vector<Move>{},
-                      premoveTurn ? board_.premoves(user_) : std::vector<Move>{});
-    if (!premoveTurn)
-        view_->setPremove(-1, -1);
+                      premoveTurn ? board_.premoves(user_, premoves_) : std::vector<Move>{}, user_);
     // while reviewing, the comment says which move is shown
     Status status = analysis_ ? analysisStatus(shown) : gameStatus(result);
     // a drill just done: how it went, then whose move it is
@@ -3539,8 +3555,7 @@ void MainWindow::startAnalysis()
     openingPlies_ = 0;
     drillTree_.reset();
     premoveDelay_->stop();
-    premove_ = {};
-    view_->setPremove(-1, -1);
+    premoves_.clear();
     view_->clearMarks();
     analysisRequest_.clear();
     analysisLines_.clear();

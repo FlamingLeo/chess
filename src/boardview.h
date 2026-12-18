@@ -12,7 +12,8 @@
 class QTimer;
 
 // Draws the board and lets the user pick a move by clicking or dragging.
-// While the opponent is to move, the user can pick up their own pieces and make a premove, shown on its two squares.
+// While the opponent is to move, the user can pick up their own pieces and make premoves, shown as made with their
+// squares tinted.
 // The right mouse button marks a square with a red tint (click) or draws an arrow (drag); a left click clears them.
 // Changes of position slide the pieces that moved and fade out the ones that left the board.
 // A row above and below the board shows what the side there has taken and its lead in material. For a review it
@@ -29,7 +30,9 @@ public:
         int piece, from, to;
     };
 
-    void setPosition(const chess::Board &board, bool animate = true);
+    // the position, with `premoves` shown as made (see chess::Board::premovedSquares) and their squares tinted: those
+    // of the side whose piece stands on the first one's square
+    void setPosition(const chess::Board &board, bool animate = true, const std::vector<chess::Move> &premoves = {});
     // pieces to show without a game, as in a position being edited, which may not be one that can be played
     void setPieces(const std::array<int, 64> &squares);
     int pieceAt(int sq) const { return squares_[sq]; }
@@ -60,12 +63,9 @@ public:
     // the same on a round light square
     static QPixmap circlePixmap(int piece, int size, qreal devicePixelRatio);
     // Moves the user may make now; an empty list locks the board. While unlocked, the side to move
-    // can pick up any of its pieces, also ones that cannot move. While it is locked, `premoves` are the moves the
-    // other side may premove, picking up its pieces the same way.
-    void setMovable(std::vector<chess::Move> moves, std::vector<chess::Move> premoves = {});
-    // the premove made, or -1 for none; a left click that picks up no piece clears it
-    void setPremove(int from, int to);
-    std::pair<int, int> premove() const { return premove_; }
+    // can pick up any of its pieces, also ones that cannot move. While it is locked, `premoves` are the moves
+    // `premover` may premove next, picking up its pieces the same way.
+    void setMovable(std::vector<chess::Move> moves, std::vector<chess::Move> premoves = {}, chess::Color premover = chess::White);
     // 0 turns the animation off
     void setAnimationMs(int ms) { animationMs_ = ms; }
     bool animating() const;
@@ -125,6 +125,8 @@ public:
 signals:
     void moveChosen(int from, int to);
     void premoveChosen(int from, int to);
+    // a left click that picked up no piece while premoves were shown
+    void premovesCancelled();
     // a piece was dropped on a square it cannot move to
     void illegalDrop();
     // while editing, a left or right click on a square
@@ -159,14 +161,16 @@ private:
     void drawEvaluationBar(QPainter &painter) const;
     void updateCursor(QPointF pos);
 
-    std::array<int, 64> squares_{};
-    std::vector<int> captures_; // taken so far, in order
+    std::array<int, 64> squares_{};  // as shown, the premoves made
+    std::array<int, 64> position_{}; // the position's, for the material
+    std::vector<int> captures_;      // taken so far, in order
     chess::Color sideToMove_ = chess::White;
     chess::Move lastMove_{};
     int checkSquare_ = -1;
     std::vector<chess::Move> movable_;
     std::vector<chess::Move> premovable_;
-    std::pair<int, int> premove_{-1, -1};
+    chess::Color premover_ = chess::White;
+    std::vector<chess::Move> premoves_;
     bool flipped_ = false;
     bool editing_ = false;
     bool lighter_ = false;
