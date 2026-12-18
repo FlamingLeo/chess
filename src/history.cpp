@@ -16,7 +16,7 @@ using namespace chess;
 namespace {
 
 // the labels' names in the files, in the order of chess::Label
-const char *const labelNames[labelCount] = {"Book", "Brilliant", "Great", "Best", "Excellent", "Good", "Inaccuracy", "Mistake", "Miss", "Blunder"};
+const char *const labelNames[labelCount] = {"Book", "Brilliant", "Great", "Tricky", "Best", "Excellent", "Good", "Inaccuracy", "Mistake", "Miss", "Blunder"};
 
 // the review in `object`, if it fits a game of `moves` moves
 bool readReview(const QJsonObject &object, size_t moves, KeptGame &game)

@@ -240,6 +240,8 @@ private:
     void askPractical(int ply);
     void askChart(int ply);
     void askThreat(int ply);
+    void askBestThreat(int ply);
+    bool trickyCandidate(const chess::Board &board, chess::Move move, std::optional<chess::Label> label, int ply) const;
     std::optional<double> practicalWin(int ply) const;
     // a score as the comment shows it: its text from White's side, and who it says is ahead, 1 White, -1 Black, 0
     // neither
@@ -413,6 +415,9 @@ private:
     // search, unknown until searched and for the other moves
     std::vector<std::optional<chess::Evaluation>> threatEvals_;
     std::vector<bool> threatAsked_;
+    // what the best move threatens, where the move played may be Tricky, the same way
+    std::vector<std::optional<chess::Evaluation>> bestThreatEvals_;
+    std::vector<bool> bestThreatAsked_;
     // while playing, the review's evaluations, labels and threats above are filled as the switches need them: the
     // positions asked for, the moves they were asked for, and what the side that just moved threatens on the user's
     // turn, as the position searched (empty for none), the number of its request and Stockfish's line

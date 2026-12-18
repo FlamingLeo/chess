@@ -20,6 +20,7 @@ const struct {
     {"book", QColor(165, 131, 90), QT_TRANSLATE_NOOP("Review", "Book")},
     {"brilliant", QColor(31, 165, 160), QT_TRANSLATE_NOOP("Review", "Brilliant")},
     {"great", QColor(92, 139, 176), QT_TRANSLATE_NOOP("Review", "Great")},
+    {"tricky", QColor(110, 92, 222), QT_TRANSLATE_NOOP("Review", "Tricky")},
     {"best", QColor(61, 154, 70), QT_TRANSLATE_NOOP("Review", "Best")},
     {"excellent", QColor(95, 174, 73), QT_TRANSLATE_NOOP("Review", "Excellent")},
     {"good", QColor(138, 166, 115), QT_TRANSLATE_NOOP("Review", "Good")},

@@ -122,6 +122,7 @@ constexpr int threatIds = 1 << 21;
 constexpr int branchIds = 1 << 22;
 constexpr int liveThreatIds = 1 << 23;
 constexpr int chartIds = 1 << 24;
+constexpr int bestThreatIds = 1 << 25;
 
 // shortest time from the start of Maia-3's turn until its move appears
 const struct {
@@ -1097,9 +1098,11 @@ MainWindow::MainWindow()
     summary->setVerticalSpacing(2);
     summary->addWidget(new QLabel(tr("Accuracy")), 0, 0, 1, 2, Qt::AlignRight);
     badgeSize_ = std::max(16, fontMetrics().height());
-    // Brilliant and Great come from Maia-3
+    // Brilliant, Great and Tricky come from Maia-3
     maiaReviewInstalled_ = !MaiaReview::python().isEmpty();
-    const auto shownLabel = [this](int k) { return maiaReviewInstalled_ || (Label(k) != Label::Brilliant && Label(k) != Label::Great); };
+    const auto shownLabel = [this](int k) {
+        return maiaReviewInstalled_ || (Label(k) != Label::Brilliant && Label(k) != Label::Great && Label(k) != Label::Tricky);
+    };
     for (int k = 0; k < labelCount; ++k) {
         auto *header = new QLabel;
         header->setPixmap(badgePixmap(Label(k), badgeSize_, devicePixelRatioF()));
@@ -1870,8 +1873,8 @@ MainWindow::MainWindow()
     });
     connect(graph_, &EvalGraph::positionClicked, this, &MainWindow::showPly);
     connect(timeGraph_, &TimeGraph::positionClicked, this, &MainWindow::showPly);
-    // a review position's lines, a branch position's or what a branch move threatens, what a move threatens, its
-    // lines for the practical chances, or those of the position after a move tried again
+    // a review position's lines, a branch position's or what a branch move threatens, what a move or its best move
+    // threatens, its lines for the practical chances, or those of the position after a move tried again
     connect(stockfish_, &Stockfish::evaluated, this, [this](int id, const std::vector<Stockfish::Line> &lines) {
         if (id >= 0 && (reviewing_ || helping()) && id < int(evals_.size())) {
             if (!reviewing_)
@@ -1882,6 +1885,13 @@ MainWindow::MainWindow()
                 Board passed;
                 passed.setFen(liveThreatRequest_.toStdString());
                 liveThreatEval_ = toEvaluation(passed, lines);
+                refresh();
+            }
+        } else if (id >= bestThreatIds) {
+            const int ply = id - bestThreatIds;
+            if (reviewing_ && ply < int(bestThreatEvals_.size()) && evals_[ply]) {
+                bestThreatEvals_[ply] = toEvaluation(*threatPosition(positionAt(ply), evals_[ply]->front().moves.front()), lines);
+                updateReview();
                 refresh();
             }
         } else if (id >= chartIds) {
@@ -1906,9 +1916,11 @@ MainWindow::MainWindow()
         } else if (id >= threatIds && (reviewing_ || helping()) && id - threatIds < int(threatEvals_.size())) {
             const int ply = id - threatIds;
             threatEvals_[ply] = toEvaluation(*threatPosition(positionAt(ply), positionAt(ply + 1).lastMove()), lines);
+            updateReview();
             refresh();
         } else if (id >= practicalIds && reviewing_ && id - practicalIds < int(practicalEvals_.size())) {
             practicalEvals_[id - practicalIds] = toEvaluation(positionAt(id - practicalIds), lines);
+            updateReview();
             refresh();
         } else if (id < 0 && id == retryId_ && retryPly_ >= 0 && !retryMove_.isNull()) {
             Board tried = positionAt(retryPly_);
@@ -4192,6 +4204,8 @@ void MainWindow::reviewClicked()
     labels_.assign(moves.size(), std::nullopt);
     threatEvals_.assign(moves.size(), std::nullopt);
     threatAsked_.assign(moves.size(), false);
+    bestThreatEvals_.assign(moves.size(), std::nullopt);
+    bestThreatAsked_.assign(moves.size(), false);
     QStringList uci;
     for (size_t i = 0; i <= moves.size() && stockfishError_.isEmpty(); ++i) {
         const Result result = board.result();
@@ -4348,6 +4362,8 @@ void MainWindow::clearLive()
     labels_.clear();
     threatEvals_.clear();
     threatAsked_.clear();
+    bestThreatEvals_.clear();
+    bestThreatAsked_.clear();
     liveAsked_.clear();
     liveLine_.clear();
     liveThreatRequest_.clear();
@@ -4399,11 +4415,20 @@ void MainWindow::updateReview()
     const std::vector<Move> moves = movesFromStart(board_, fen);
     Board start;
     start.setFen(fen);
+    std::vector<std::optional<double>> practical;
+    for (int ply = 0; ply < int(evals_.size()); ++ply)
+        practical.push_back(practicalWin(ply));
     labels_ = labelMoves(evals_, start, moves, bookMoves_, maiaScores_ ? maiaScores_->chances : std::vector<MoveChances>{},
-                         {chanceRating(White), chanceRating(Black)});
-    for (int i = 0; i < int(labels_.size()) && i < int(threatAsked_.size()); ++i)
-        if (labels_[i] && *labels_[i] != Label::Book && *labels_[i] <= Label::Good && !threatAsked_[i])
+                         {chanceRating(White), chanceRating(Black)}, practical, threatEvals_, bestThreatEvals_);
+    Board board = start;
+    for (int i = 0; i < int(labels_.size()) && i < int(threatAsked_.size()); ++i) {
+        const bool tricky = i < int(bestThreatAsked_.size()) && trickyCandidate(board, moves[size_t(i)], labels_[i], i);
+        if (labels_[i] && *labels_[i] != Label::Book && (*labels_[i] <= Label::Good || tricky) && !threatAsked_[i])
             askThreat(i);
+        if (tricky && !bestThreatAsked_[i])
+            askBestThreat(i);
+        board.makeMove(moves[size_t(i)]);
+    }
     std::vector<double> wins;
     for (int i = 0; i < int(evals_.size()); ++i)
         if (const std::optional<double> win = whiteWin(i))
@@ -4500,6 +4525,34 @@ void MainWindow::askThreat(int ply)
     stockfish_->evaluateLine(threatIds + ply, QString::fromStdString(flipped->fen()), {});
 }
 
+// Asks Stockfish what the best move in the position after `ply` moves threatens, where the move played may be
+// Tricky. As for the move played, there is nothing to search after a capture, nor where the opponent is in check or
+// the game has ended.
+void MainWindow::askBestThreat(int ply)
+{
+    bestThreatAsked_[ply] = true;
+    const Move best = evals_[ply]->front().moves.front();
+    const std::optional<Board> flipped = best.isCapture() ? std::nullopt : threatPosition(positionAt(ply), best);
+    if (!flipped) {
+        bestThreatEvals_[ply] = Evaluation{};
+        return;
+    }
+    stockfish_->evaluateLine(bestThreatIds + ply, QString::fromStdString(flipped->fen()), {});
+}
+
+// whether the move from the position after `ply` moves, `board`, labelled `label`, may be Tricky, so that the review
+// searches what it and the best move threaten: labelled Good, Inaccuracy or Tricky, with Maia-3's chances there and
+// the opponent's practical chances after it
+bool MainWindow::trickyCandidate(const Board &board, Move move, std::optional<Label> label, int ply) const
+{
+    if (!label || (*label != Label::Good && *label != Label::Inaccuracy && *label != Label::Tricky) || !maiaScores_ ||
+        ply >= int(maiaScores_->chances.size()) || evals_[size_t(ply)]->front().moves.empty())
+        return false;
+    const std::optional<double> practicalAfter = practicalWin(ply + 1);
+    return practicalAfter && chess::mayBeTricky(board, move, maiaScores_->chances[size_t(ply)], chanceRating(board.sideToMove()),
+                                                evals_[size_t(ply) + 1]->front().score, *practicalAfter);
+}
+
 bool MainWindow::threatsSearching() const
 {
     for (size_t i = 0; i < threatAsked_.size(); ++i)
@@ -4525,6 +4578,7 @@ const struct {
 } verdicts[] = {{QT_TRANSLATE_NOOP("MainWindow", "%1 is a %2"), QT_TRANSLATE_NOOP("MainWindow", "book move")},
                 {QT_TRANSLATE_NOOP("MainWindow", "%1 is %2"), QT_TRANSLATE_NOOP("MainWindow", "brilliant")},
                 {QT_TRANSLATE_NOOP("MainWindow", "%1 is a %2"), QT_TRANSLATE_NOOP("MainWindow", "great move")},
+                {QT_TRANSLATE_NOOP("MainWindow", "%1 is %2"), QT_TRANSLATE_NOOP("MainWindow", "tricky")},
                 {QT_TRANSLATE_NOOP("MainWindow", "%1 is the %2"), QT_TRANSLATE_NOOP("MainWindow", "best move")},
                 {QT_TRANSLATE_NOOP("MainWindow", "%1 is %2"), QT_TRANSLATE_NOOP("MainWindow", "excellent")},
                 {QT_TRANSLATE_NOOP("MainWindow", "%1 is %2"), QT_TRANSLATE_NOOP("MainWindow", "good")},

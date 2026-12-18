@@ -71,8 +71,8 @@ Phases gamePhases(Board board, const std::vector<Move> &moves);
 std::array<std::pair<int, int>, 3> phaseMoves(const Phases &phases, int moves);
 
 // What kind of move it was, from best to worst after Book
-enum class Label { Book, Brilliant, Great, Best, Excellent, Good, Inaccuracy, Mistake, Miss, Blunder };
-inline constexpr int labelCount = 10;
+enum class Label { Book, Brilliant, Great, Tricky, Best, Excellent, Good, Inaccuracy, Mistake, Miss, Blunder };
+inline constexpr int labelCount = 11;
 
 // A move's label from the chances it lost, with chess.com's limits: Best for the engine's choice or no loss,
 // then up to 0.02 Excellent, up to 0.05 Good, up to 0.10 Inaccuracy, up to 0.20 Mistake, and Blunder above.
@@ -83,8 +83,8 @@ Label classify(double lost, bool engineChoice);
 // pawns as in "[%eval 0.17]", or with mate the moves until it, as in "[%eval #-2]" where Black mates in 2.
 std::string pgnEval(Score score, Color side);
 
-// A label's mark after a move in PGN: "!!" Brilliant, "!" Great, "?!" Inaccuracy, "?" Mistake and Miss, "??"
-// Blunder, "" for the others.
+// A label's mark after a move in PGN: "!!" Brilliant, "!" Great, "!?" Tricky, "?!" Inaccuracy, "?" Mistake and Miss,
+// "??" Blunder, "" for the others.
 std::string labelMark(Label label);
 
 // What a move gives up, in pawns (knight and bishop 3, rook 5, queen 9): the mover's material before it less what
@@ -172,12 +172,26 @@ inline constexpr double greatGap = 0.10;
 // leave the mover's chances under brilliantWithout percent, and that leaves them at least brilliantAfter percent.
 inline constexpr double brilliantWithout = 90;
 inline constexpr double brilliantAfter = 45;
+// Tricky, in place of Good or Inaccuracy: a hard-to-find move, not a retreat or a recapture, that puts the opponent
+// in a hard spot and does one of these where Stockfish's best move does not: gives up a piece (as for Brilliant),
+// threatens mate, or threatens material (as explainMove tells a threat). Whether a move is all but the last: hard to
+// find, not a retreat (a piece other than a pawn moving back toward its side, taking nothing) or a recapture (on the
+// square the opponent's last move captured on), and leaving the opponent practical chances (see practicalChances) at
+// least trickyGap percent below Stockfish's chances for them, `after`, the score of the position after it:
+inline constexpr double trickyGap = 10;
+bool mayBeTricky(const Board &board, Move move, const MoveChances &chances, int rating, Score after, double practicalAfter);
 
 // The label of each move whose positions before and after it are evaluated, empty for the others. `evals` holds
-// one entry per position, the first, `start`, before the first move. The first `bookMoves` moves are Book. Great
-// and Brilliant need Maia-3's chances in each position before a move, read at each side's rating.
+// one entry per position, the first, `start`, before the first move. The first `bookMoves` moves are Book. Great,
+// Brilliant and Tricky need Maia-3's chances in each position before a move, read at each side's rating. Tricky
+// also needs the practical chances of the side to move in the position after the move (`practical`, one entry per
+// position), and per move Stockfish's lines in threatPosition after the move (`threats`) and after the best move
+// (`bestThreats`): until those are known, the move threatens nothing and the best move threatens all it might.
 std::vector<std::optional<Label>> labelMoves(const std::vector<std::optional<Evaluation>> &evals, const Board &start, const std::vector<Move> &moves,
-                                             int bookMoves, const std::vector<MoveChances> &chances = {}, std::array<int, 2> ratings = {});
+                                             int bookMoves, const std::vector<MoveChances> &chances = {}, std::array<int, 2> ratings = {},
+                                             const std::vector<std::optional<double>> &practical = {},
+                                             const std::vector<std::optional<Evaluation>> &threats = {},
+                                             const std::vector<std::optional<Evaluation>> &bestThreats = {});
 
 // Practical chances: what players of the mover's rating get from a position on average, Stockfish's evaluation
 // after each move they might play, weighted by how often they play it, by Maia-3. Stockfish's lines and the move

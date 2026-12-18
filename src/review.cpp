@@ -277,6 +277,8 @@ std::string labelMark(Label label)
         return "!!";
     case Label::Great:
         return "!";
+    case Label::Tricky:
+        return "!?";
     case Label::Inaccuracy:
         return "?!";
     case Label::Mistake:
@@ -402,6 +404,36 @@ bool forcing(Board board, Move move)
 // a balance that holds a mate the captures ran into
 bool holdsMate(int balance) { return std::abs(balance) >= 50; }
 
+// What `move` from `board` threatens, by Stockfish's lines `threat` in threatPosition after it: a mate, or at least
+// threatGain in material by a line that takes something and does not start with a capture the mover could make
+// before the move. A capture's threats are not told.
+Reason threatOf(Board board, Move move, const Evaluation *threat)
+{
+    using Kind = Reason::Kind;
+    if (move.isCapture() || !threat || threat->empty() || (*threat)[0].moves.empty())
+        return {};
+    const Color side = board.sideToMove();
+    Board played = board;
+    played.makeMove(move);
+    const int moved = materialBalance(played, side).material;
+    const EngineLine &t = (*threat)[0];
+    Board flipped = played;
+    flipped.makeNullMove();
+    if (t.score.mate)
+        return t.score.value > 0 ? Reason{Kind::ThreatensMate, t.score.value, flipped.san(t.moves[0])} : Reason{};
+    const Outcome out = playOut(flipped, t.moves, reasonPlies, side);
+    const int gain = out.balance - moved;
+    if (holdsMate(out.balance) || gain < threatGain || out.taken[0].empty())
+        return {};
+    // not a capture the mover could make before the move
+    const Move first = t.moves[0];
+    if (first.isCapture() && board.at(first.to) == played.at(first.to))
+        for (Move m : board.legalMoves())
+            if (m.from == first.from && m.to == first.to && m.promotion == first.promotion)
+                return {};
+    return withPieces(Kind::Threatens, flipped.san(first), out.taken[0], out.taken[1], !out.promotes && out.net() == gain);
+}
+
 } // namespace
 
 std::optional<Board> threatPosition(Board board, Move move)
@@ -483,32 +515,46 @@ Reason explainMove(const Board &board, Move move, Label label, const Evaluation 
     }
 
     // threats
-    if (!good || move.isCapture() || !threat || threat->empty() || (*threat)[0].moves.empty())
-        return {};
-    const EngineLine &t = (*threat)[0];
-    Board flipped = played;
-    flipped.makeNullMove();
-    if (t.score.mate)
-        return t.score.value > 0 ? Reason{Kind::ThreatensMate, t.score.value, flipped.san(t.moves[0])} : Reason{};
-    const Outcome out = playOut(flipped, t.moves, reasonPlies, side);
-    const int gain = out.balance - moved;
-    if (holdsMate(out.balance) || gain < threatGain || out.taken[0].empty())
-        return {};
-    // not a capture the mover could make before the move
-    const Move first = t.moves[0];
-    if (first.isCapture() && board.at(first.to) == played.at(first.to))
-        for (Move m : start.legalMoves())
-            if (m.from == first.from && m.to == first.to && m.promotion == first.promotion)
-                return {};
-    return withPieces(Kind::Threatens, flipped.san(first), out.taken[0], out.taken[1], !out.promotes && out.net() == gain);
+    return good ? threatOf(board, move, threat) : Reason{};
+}
+
+bool mayBeTricky(const Board &board, Move move, const MoveChances &chances, int rating, Score after, double practicalAfter)
+{
+    if (moveChance(chances, rating, uciName(move)) >= hardToFind || winPercent(after) - practicalAfter < trickyGap)
+        return false;
+    const int ahead = board.sideToMove() == White ? rankOf(move.to) - rankOf(move.from) : rankOf(move.from) - rankOf(move.to);
+    if (typeOf(board.at(move.from)) != Pawn && ahead < 0 && !move.isCapture())
+        return false;
+    const Move last = board.lastMove();
+    return !(move.isCapture() && !last.isNull() && last.isCapture() && last.to == move.to);
 }
 
 namespace {
 
+// a move that gives up a piece: at least 1 in material and 2 in pieces
+bool givesUpPiece(const Board &board, Move move)
+{
+    const Sacrifice given = sacrificedMaterial(board, move);
+    return given.material >= 1 && given.pieces >= 2;
+}
+
+// What makes a move tricky, as bits: 1 it gives up a piece, 2 it threatens mate, 4 it threatens material. Where its
+// threats are not searched yet, a move other than a capture threatens both if `unknownThreatens`, else nothing.
+int tricks(const Board &board, Move move, const Evaluation *threat, bool unknownThreatens)
+{
+    const int given = givesUpPiece(board, move) ? 1 : 0;
+    if (!threat && !move.isCapture())
+        return given | (unknownThreatens ? 6 : 0);
+    const Reason::Kind kind = threatOf(board, move, threat).kind;
+    return given | (kind == Reason::Kind::ThreatensMate ? 2 : kind == Reason::Kind::Threatens ? 4 : 0);
+}
+
 // The label of the move from position i, `board`: by the chances it lost, then by what the opponent's move before
-// it lost (unless that was a book move) and by Maia-3's chances in the position, if given
+// it lost (unless that was a book move) and by Maia-3's chances in the position, the opponent's practical chances
+// after the move and the threats after the move and after the best move, if given
 std::optional<Label> moveLabel(const std::vector<std::optional<Evaluation>> &evals, size_t i, const Board &board, Move move, bool book,
-                               bool afterBook, const MoveChances *chances, int rating)
+                               bool afterBook, const MoveChances *chances, int rating, std::optional<double> practicalAfter,
+                               const Evaluation *threat, const Evaluation *bestThreat)
 {
     const std::optional<Evaluation> &before = evals[i], &after = evals[i + 1];
     if (!before || !after || before->empty() || after->empty())
@@ -525,6 +571,11 @@ std::optional<Label> moveLabel(const std::vector<std::optional<Evaluation>> &eva
         if (gift >= missGift && lost >= gift / 2 && lost <= gift + 0.05)
             return Label::Miss;
     }
+    // what the move does that the best move does not
+    if (chances && practicalAfter && (label == Label::Good || label == Label::Inaccuracy) && !best.moves.empty() &&
+        mayBeTricky(board, move, *chances, rating, after->front().score, *practicalAfter) &&
+        (tricks(board, move, threat, false) & ~tricks(board, best.moves[0], bestThreat, true)))
+        return Label::Tricky;
     if (label > Label::Excellent || !chances)
         return label;
 
@@ -547,11 +598,9 @@ std::optional<Label> moveLabel(const std::vector<std::optional<Evaluation>> &eva
         }
     }
     const double winAfter = 100 - winPercent(after->front().score);
-    if (moveChance(*chances, rating, uciName(move)) < hardToFind && winWithout && *winWithout < brilliantWithout && winAfter >= brilliantAfter) {
-        const Sacrifice given = sacrificedMaterial(board, move);
-        if (given.material >= 1 && given.pieces >= 2)
-            return Label::Brilliant;
-    }
+    if (moveChance(*chances, rating, uciName(move)) < hardToFind && winWithout && *winWithout < brilliantWithout && winAfter >= brilliantAfter &&
+        givesUpPiece(board, move))
+        return Label::Brilliant;
     double found = 0;
     for (Move m : keeping)
         found += moveChance(*chances, rating, uciName(m));
@@ -563,13 +612,18 @@ std::optional<Label> moveLabel(const std::vector<std::optional<Evaluation>> &eva
 } // namespace
 
 std::vector<std::optional<Label>> labelMoves(const std::vector<std::optional<Evaluation>> &evals, const Board &start, const std::vector<Move> &moves,
-                                             int bookMoves, const std::vector<MoveChances> &chances, std::array<int, 2> ratings)
+                                             int bookMoves, const std::vector<MoveChances> &chances, std::array<int, 2> ratings,
+                                             const std::vector<std::optional<double>> &practical,
+                                             const std::vector<std::optional<Evaluation>> &threats,
+                                             const std::vector<std::optional<Evaluation>> &bestThreats)
 {
+    const auto known = [](const std::vector<std::optional<Evaluation>> &found, size_t i) { return i < found.size() && found[i] ? &*found[i] : nullptr; };
     std::vector<std::optional<Label>> labels(moves.size());
     Board board = start;
     for (size_t i = 0; i < moves.size() && i + 1 < evals.size(); ++i) {
         labels[i] = moveLabel(evals, i, board, moves[i], int(i) < bookMoves, int(i) <= bookMoves, i < chances.size() ? &chances[i] : nullptr,
-                              ratings[board.sideToMove()]);
+                              ratings[board.sideToMove()], i + 1 < practical.size() ? practical[i + 1] : std::nullopt, known(threats, i),
+                              known(bestThreats, i));
         board.makeMove(moves[i]);
     }
     return labels;

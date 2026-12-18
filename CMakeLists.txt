@@ -66,7 +66,7 @@ target_sources(chess PRIVATE ${image_objects})
 
 # the program's icon and the labels' icons
 qt_add_resources(chess icons PREFIX "/" FILES
-    icons/icon.png icons/book.png icons/brilliant.png icons/great.png icons/best.png icons/excellent.png icons/good.png
+    icons/icon.png icons/book.png icons/brilliant.png icons/great.png icons/tricky.png icons/best.png icons/excellent.png icons/good.png
     icons/inaccuracy.png icons/mistake.png icons/miss.png icons/blunder.png
 )
 
