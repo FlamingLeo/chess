@@ -20,6 +20,48 @@ std::string plainSan(std::string san)
     return san;
 }
 
+// The legal move that SAN without marks (see plainSan) names with more than it needs, as in "Re8e2" for R8e2,
+// "Ng1f3" for Nf3 or "e2-e4" for e4, or without the "x" of a capture: the piece's letter (none for a pawn), the
+// file, the rank or both it moves from, "x" or "-", the square it moves to and the piece a pawn becomes. A pawn
+// without the file it moves from does not take. Null unless exactly one legal move fits.
+Move overspecifiedMove(Board &board, std::string san)
+{
+    static constexpr std::string_view letters = "NBRQK";
+    const auto isFile = [](char c) { return c >= 'a' && c <= 'h'; };
+    const auto isRank = [](char c) { return c >= '1' && c <= '8'; };
+    // from the end: the piece a pawn becomes, the square moved to, "x" or "-"
+    int promotion = NoPiece;
+    if (!san.empty() && letters.find(san.back()) < 4) {
+        promotion = Knight + int(letters.find(san.back()));
+        san.pop_back();
+    }
+    if (san.size() < 2 || !isFile(san[san.size() - 2]) || !isRank(san.back()))
+        return {};
+    const int to = makeSquare(san[san.size() - 2] - 'a', san.back() - '1');
+    san.resize(san.size() - 2);
+    if (!san.empty() && (san.back() == 'x' || san.back() == '-'))
+        san.pop_back();
+    // from the start: the piece, the file and the rank it moves from
+    size_t k = 0;
+    const int type = k < san.size() && letters.find(san[k]) != std::string_view::npos ? Knight + int(letters.find(san[k++])) : Pawn;
+    int fromFile = k < san.size() && isFile(san[k]) ? san[k++] - 'a' : -1;
+    const int fromRank = k < san.size() && isRank(san[k]) ? san[k++] - '1' : -1;
+    if (k != san.size())
+        return {};
+    if (type == Pawn && fromFile < 0)
+        fromFile = fileOf(to);
+    Move found{};
+    for (Move m : board.legalMoves()) {
+        if ((m.flags & Castling) || m.to != to || typeOf(board.at(m.from)) != type || m.promotion != promotion ||
+            (fromFile >= 0 && fileOf(m.from) != fromFile) || (fromRank >= 0 && rankOf(m.from) != fromRank))
+            continue;
+        if (!found.isNull())
+            return {};
+        found = m;
+    }
+    return found;
+}
+
 bool isResult(const std::string &token)
 {
     return token == "1-0" || token == "0-1" || token == "1/2-1/2" || token == "*";
@@ -229,6 +271,8 @@ std::string readPgn(const std::string &text, Game &game)
                 move = m;
                 break;
             }
+        if (move.isNull())
+            move = overspecifiedMove(board, wanted);
         if (move.isNull())
             return "Move " + std::to_string(board.fullmoveNumber()) + (board.sideToMove() == White ? ". " : "... ") + token +
                    " is not legal.";
