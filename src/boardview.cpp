@@ -526,12 +526,20 @@ void BoardView::paintEvent(QPaintEvent *)
         if (lighter_)
             p.fillRect(board, QColor(255, 255, 255, 51));
     }
+    // the last move's squares: with its badge, in the colour of the badge's disc, fainter where the piece left
+    const auto moveColor = [this](int sq) {
+        if (badgeSquare_ < 0 || badgeSquare_ != lastMove_.to)
+            return lastMoveColor;
+        QColor color = labelDiscColor(badgeLabel_);
+        color.setAlphaF(sq == lastMove_.to ? 0.6 : 0.3);
+        return color;
+    };
     for (int sq = 0; sq < 64; ++sq) {
         const QRectF r = squareRect(sq);
         if (look.source.isNull())
             p.fillRect(r, (fileOf(sq) + rankOf(sq)) % 2 == 0 ? dark : light);
         if (!lastMove_.isNull() && (sq == lastMove_.from || sq == lastMove_.to))
-            p.fillRect(r, lastMoveColor);
+            p.fillRect(r, moveColor(sq));
         if (std::any_of(premoves_.begin(), premoves_.end(), [sq](Move m) { return sq == m.from || sq == m.to; }))
             p.fillRect(r, premoveColor);
         if (sq == selected_)

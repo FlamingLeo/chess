@@ -34,6 +34,18 @@ static_assert(std::size(looks) == chess::labelCount);
 // the icons, 512 pixels square: a disc 478 wide at (17, 17) and its rim under it, together 495 high
 const QRect iconPart(17, 17, 478, 495);
 
+// each label's icon cut to its disc and rim
+const std::array<QImage, chess::labelCount> &icons()
+{
+    static const std::array<QImage, chess::labelCount> images = [] {
+        std::array<QImage, chess::labelCount> out;
+        for (int k = 0; k < chess::labelCount; ++k)
+            out[k] = QImage(QStringLiteral(":/icons/%1.png").arg(looks[k].icon)).copy(iconPart).convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        return out;
+    }();
+    return images;
+}
+
 // A cross in the middle of `circle`, for a miss
 void drawCross(QPainter &painter, const QRectF &circle, const QColor &ink = Qt::white)
 {
@@ -56,15 +68,15 @@ QString labelName(Label label)
     return QCoreApplication::translate("Review", looks[int(label)].name);
 }
 
+QColor labelDiscColor(Label label)
+{
+    // just inside the disc's left edge, half way down
+    return icons()[int(label)].pixelColor(11, iconPart.width() / 2);
+}
+
 void drawBadge(QPainter &painter, const QRectF &circle, Label label)
 {
     // the icon's disc and rim as high as `circle`, in its middle, scaled once for each height in pixels
-    static const std::array<QImage, chess::labelCount> icons = [] {
-        std::array<QImage, chess::labelCount> out;
-        for (int k = 0; k < chess::labelCount; ++k)
-            out[k] = QImage(QStringLiteral(":/icons/%1.png").arg(looks[k].icon)).copy(iconPart).convertToFormat(QImage::Format_ARGB32_Premultiplied);
-        return out;
-    }();
     static QHash<qint64, QPixmap> scaled;
     const qreal ratio = painter.device()->devicePixelRatioF();
     const int high = qRound(circle.height() * ratio), wide = qRound(high * qreal(iconPart.width()) / iconPart.height());
@@ -75,7 +87,7 @@ void drawBadge(QPainter &painter, const QRectF &circle, Label label)
         scaled.clear();
     QPixmap &pixmap = scaled[key];
     if (pixmap.isNull()) {
-        pixmap = QPixmap::fromImage(icons[int(label)].scaled(wide, high, Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
+        pixmap = QPixmap::fromImage(icons()[int(label)].scaled(wide, high, Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
         pixmap.setDevicePixelRatio(ratio);
     }
     painter.drawPixmap(QPointF(circle.center().x() - wide / ratio / 2, circle.top()), pixmap);

@@ -92,7 +92,8 @@ public:
     // a threat: the move the side not to move would make, as a red arrow; -1 for none
     void setThreat(int from, int to);
     std::pair<int, int> threat() const { return threat_; }
-    // a label's badge at the top right corner of a square; -1 for none
+    // a label's badge at the top right corner of a square; -1 for none. On the last move's square, the move's two squares
+    // take the colour of the badge's disc.
     void setBadge(int square, chess::Label label = chess::Label::Best);
     int badgeSquare() const { return badgeSquare_; }
     chess::Label badgeLabel() const { return badgeLabel_; }

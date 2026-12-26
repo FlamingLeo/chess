@@ -13,6 +13,8 @@ class QRectF;
 // colour.
 QColor labelColor(chess::Label label);
 QString labelName(chess::Label label);
+// the colour of the label's icon's disc
+QColor labelDiscColor(chess::Label label);
 
 // Draws the label's icon, its disc and rim as high as `circle`.
 void drawBadge(QPainter &painter, const QRectF &circle, chess::Label label);
