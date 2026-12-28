@@ -3796,7 +3796,7 @@ void MainWindow::refreshAnalysis(Board shown)
 
     analysisInfo_->setText(!stockfishInstalled_        ? tr("Stockfish is not installed, see the README.").toHtmlEscaped()
                            : !analysisError_.isEmpty() ? analysisError_.toHtmlEscaped()
-                           : over                      ? QString()
+                           : over                      ? tr("<b>Stockfish</b>, depth %1").arg(0)
                            : analysisLines_.empty()    ? tr("Stockfish is thinking…").toHtmlEscaped()
                                                        : tr("<b>Stockfish</b>, depth %1").arg(analysisDepth_));
     if (const QString sheet = sectionSheet("analysisLines"); analysisLinesBox_->styleSheet() != sheet)
@@ -3813,15 +3813,27 @@ void MainWindow::refreshAnalysis(Board shown)
         }
         return movesText(text, look);
     };
-    // each line's chip, then its moves in the room the chips leave, laid out at once for them
+    // each line's chip, then its moves in the room the chips leave, laid out at once for them; where the game is over,
+    // its result in the first line
     const Color side = shown.sideToMove();
+    QString reason = drawReason(shown.result());
+    reason[0] = reason[0].toLower();
+    const Chip result = shown.result() == Result::Checkmate ? Chip{side == White ? QStringLiteral("0-1") : QStringLiteral("1-0"), side == White ? -1 : 1}
+                                                            : Chip{QStringLiteral("\u00bd-\u00bd"), 0};
     for (size_t k = 0; k < analysisScoreLabels_.size(); ++k)
-        showChip(analysisScoreLabels_[k], k < analysisLines_.size() ? std::optional(scoreChip(analysisLines_[k].score, side)) : std::nullopt,
+        showChip(analysisScoreLabels_[k],
+                 over && k == 0                ? std::optional(result)
+                 : k < analysisLines_.size() ? std::optional(scoreChip(analysisLines_[k].score, side))
+                                             : std::nullopt,
                  QString());
     analysisLinesBox_->layout()->activate();
     for (size_t k = 0; k < analysisLineLabels_.size(); ++k) {
         QLabel *label = analysisLineLabels_[k];
-        if (k < analysisLines_.size())
+        if (over && k == 0)
+            label->setText((shown.result() == Result::Checkmate ? tr("%1 wins by checkmate.").arg(side == White ? tr("Black") : tr("White"))
+                                                                : tr("Draw %1").arg(reason))
+                               .toHtmlEscaped());
+        else if (k < analysisLines_.size())
             label->setText(fitted(label, shown, analysisLines_[k].moves, label->contentsRect().width()));
         else
             label->clear();
