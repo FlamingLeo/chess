@@ -153,8 +153,12 @@ private:
     // whether the user can make a move in the line now
     bool lineTurn() const;
     Status lineStatus() const;
-    // a line's notes after `ply` of its moves: on the last move, and while learning on the user's next move
-    QString lineNoteText(const chess::Course &course, const chess::CourseLine &line, int ply, bool learn) const;
+    // the notes on a line's moves `first` and `first` + 1, and their arrows
+    QString lineNoteText(const chess::Course &course, const chess::CourseLine &line, int first) const;
+    std::vector<chess::NoteArrow> lineNoteArrows(const chess::Course &course, const chess::CourseLine &line, int first) const;
+    // the first of the two moves whose notes show: learning, on the user's turn, the opponent's last move, so that the
+    // next move's note shows too; else the move before the last
+    int lineNoteFirst() const;
     // "New", "Due", "Tomorrow", "In 3 days" or "Mastered"
     QString lineState(int course, int line) const;
     bool learned(int course, int line) const;

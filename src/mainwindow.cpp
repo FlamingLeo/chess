@@ -2736,6 +2736,7 @@ void MainWindow::lineHintClicked()
 
 void MainWindow::stopOpenings()
 {
+    view_->setNoteArrows({});
     openings_ = false;
     lineCourse_ = lineIndex_ = -1;
     lineDone_ = false;
@@ -2785,13 +2786,13 @@ MainWindow::Status MainWindow::lineStatus() const
     return {tr("Your move"), details, Tone::Good, {}, user_};
 }
 
-QString MainWindow::lineNoteText(const Course &course, const CourseLine &line, int ply, bool learn) const
+QString MainWindow::lineNoteText(const Course &course, const CourseLine &line, int first) const
 {
     QStringList notes;
     Board board;
-    for (int i = 0; i <= ply && i < int(line.moves.size()); ++i) {
+    for (int i = 0; i <= first + 1 && i < int(line.moves.size()); ++i) {
         const Move m = line.moves[size_t(i)];
-        if (i == ply - 1 || (i == ply && learn && board.sideToMove() == course.side))
+        if (i >= first)
             if (const std::string note = course.note(board, m); !note.empty())
                 notes << markMove(QStringLiteral("%1%2 %3")
                                       .arg(board.fullmoveNumber())
@@ -2801,6 +2802,24 @@ QString MainWindow::lineNoteText(const Course &course, const CourseLine &line, i
         board.makeMove(m);
     }
     return notes.join('\n');
+}
+
+std::vector<NoteArrow> MainWindow::lineNoteArrows(const Course &course, const CourseLine &line, int first) const
+{
+    std::vector<NoteArrow> arrows;
+    Board board;
+    for (int i = 0; i <= first + 1 && i < int(line.moves.size()); ++i) {
+        if (i >= first)
+            for (const NoteArrow &a : course.noteArrows(board, line.moves[size_t(i)]))
+                arrows.push_back(a);
+        board.makeMove(line.moves[size_t(i)]);
+    }
+    return arrows;
+}
+
+int MainWindow::lineNoteFirst() const
+{
+    return board_.plies() - (study_ == Study::Learn && !lineDone_ && board_.sideToMove() == user_ ? 1 : 2);
 }
 
 QString MainWindow::lineState(int course, int line) const
@@ -2855,7 +2874,7 @@ void MainWindow::refreshOpenings()
     QString note = QString::fromStdString(course.about);
     if (running) {
         const CourseLine &line = course.lines[size_t(lineIndex_)];
-        if (const QString notes = lineNoteText(course, line, board_.plies(), study_ == Study::Learn && !lineDone_); !notes.isEmpty())
+        if (const QString notes = lineNoteText(course, line, lineNoteFirst()); !notes.isEmpty())
             note = notes;
         else if (!mixed || lineDone_)
             note = QString::fromStdString(line.about);
@@ -2863,6 +2882,16 @@ void MainWindow::refreshOpenings()
     lineNote_->setText(richText(note, textLook(lineNote_, palette().color(QPalette::Base))));
     if (const QString sheet = sectionSheet("lineFacts"); lineFacts_->styleSheet() != sheet)
         lineFacts_->setStyleSheet(sheet);
+    // the notes' arrows while the board shows the line's latest position: green protects, red attacks, yellow is a plan
+    std::vector<BoardView::Arrow> arrows;
+    if (running && viewPly_ < 0)
+        for (const NoteArrow &a : lineNoteArrows(course, course.lines[size_t(lineIndex_)], lineNoteFirst()))
+            arrows.push_back({a.from, a.to,
+                              a.color == 'G'   ? QColor(21, 120, 27, 170)
+                              : a.color == 'R' ? QColor(200, 40, 40, 170)
+                              : a.color == 'Y' ? QColor(225, 160, 0, 190)
+                                               : QColor(40, 110, 200, 170)});
+    view_->setNoteArrows(arrows);
     if (!running || viewPly_ >= 0)
         return;
     if (!wrongMove_.isNull())

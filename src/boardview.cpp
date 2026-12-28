@@ -258,6 +258,14 @@ void BoardView::setThreat(int from, int to)
     update();
 }
 
+void BoardView::setNoteArrows(const std::vector<Arrow> &arrows)
+{
+    if (arrows == noteArrows_)
+        return;
+    noteArrows_ = arrows;
+    update();
+}
+
 void BoardView::setBadge(int square, Label label)
 {
     badgeSquare_ = square;
@@ -625,6 +633,8 @@ void BoardView::paintEvent(QPaintEvent *)
         const qreal d = std::round(s * 0.36);
         drawBadge(p, QRectF(r.right() - d * 0.9, r.top() - d * 0.1, d, d), badgeLabel_);
     }
+    for (const Arrow &a : noteArrows_)
+        drawMark(p, a.from, a.to, a.color);
     if (hint_.first >= 0 && hint_.second >= 0)
         drawMark(p, hint_.first, hint_.second, hintColor);
     if (threat_.first >= 0 && threat_.second >= 0)

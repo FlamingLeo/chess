@@ -15,16 +15,28 @@ struct CourseLine {
     std::vector<Move> moves;
 };
 
-// An opening course: lines for one side, the main line first, and notes on their moves.
+// An arrow on the board, or a circled square where `from` is `to`, for a note on a move: in green (G) where a piece
+// protects or supports, red (R) where it attacks, yellow (Y) for a plan, or blue (B).
+struct NoteArrow {
+    int from;
+    int to;
+    char color;
+    bool operator==(const NoteArrow &) const = default;
+};
+
+// An opening course: lines for one side, the main line first, and notes on their moves with arrows.
 struct Course {
     std::string name; // e.g. "Italian Game"
     Color side = White;
     std::string about;
     std::vector<CourseLine> lines;
-    std::unordered_map<std::string, std::string> notes; // by positionKey, a space and the move in UCI
+    std::unordered_map<std::string, std::string> notes;             // by positionKey, a space and the move in UCI
+    std::unordered_map<std::string, std::vector<NoteArrow>> arrows; // the notes' arrows, by the same keys
 
     // the note on `move` from the board's position, in any line, "" if it has none
     std::string note(const Board &board, Move move) const;
+    // the arrows of that note, none if it has none
+    std::vector<NoteArrow> noteArrows(const Board &board, Move move) const;
 };
 
 // Reads courses written as in courses/courses.txt into `courses`. Returns "" on success, otherwise what is wrong

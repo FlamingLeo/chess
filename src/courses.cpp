@@ -35,8 +35,46 @@ Move fromSan(Board &board, std::string san)
     return {};
 }
 
-// Plays the moves of a line's text with its notes in braces, keeping the notes in `notes`. Returns "" or what is wrong.
-std::string readMoves(const std::string &text, CourseLine &line, std::unordered_map<std::string, std::string> &notes)
+// the square named at `at` in `s`, as "e4"; -1 if there is none
+int squareAt(const std::string &s, size_t at)
+{
+    if (at + 1 >= s.size() || s[at] < 'a' || s[at] > 'h' || s[at + 1] < '1' || s[at + 1] > '8')
+        return -1;
+    return makeSquare(s[at] - 'a', s[at + 1] - '1');
+}
+
+// Takes the arrows and circled squares out of a note's text, written as lichess writes them in comments: arrows as
+// [%cal Gc6e5,Rc4f7], circles as [%csl Ge5]. Returns "" or what is wrong.
+std::string takeArrows(std::string &note, std::vector<NoteArrow> &arrows)
+{
+    for (size_t at; (at = note.find('[')) != std::string::npos;) {
+        const size_t end = note.find(']', at);
+        if (end == std::string::npos)
+            return "an arrow list without its closing ]";
+        const std::string kind = note.substr(at + 1, 4);
+        if (kind != "%cal" && kind != "%csl")
+            return note.substr(at, end - at + 1) + " is neither arrows [%cal ...] nor circles [%csl ...]";
+        const bool circles = kind == "%csl";
+        std::istringstream items(note.substr(at + 5, end - at - 5));
+        size_t count = 0;
+        for (std::string item; std::getline(items, item, ',');) {
+            item = trimmed(item);
+            const int from = squareAt(item, 1), to = circles ? from : squareAt(item, 3);
+            if (item.size() != (circles ? 3u : 5u) || std::string("GRYB").find(item[0]) == std::string::npos || from < 0 || to < 0)
+                return item + (circles ? " is not a circle such as Ge5" : " is not an arrow such as Gc6e5");
+            arrows.push_back({from, to, item[0]});
+            ++count;
+        }
+        if (count == 0)
+            return "an empty arrow list";
+        note.erase(at, end - at + 1);
+    }
+    return {};
+}
+
+// Plays the moves of a line's text with its notes in braces, keeping the notes and their arrows in the course.
+// Returns "" or what is wrong.
+std::string readMoves(const std::string &text, CourseLine &line, Course &course)
 {
     Board board;
     std::string pendingKey; // of the last move, for a note after it
@@ -50,11 +88,17 @@ std::string readMoves(const std::string &text, CourseLine &line, std::unordered_
                 return "a note without its closing }";
             if (pendingKey.empty())
                 return "a note before the first move";
-            std::string note;
-            std::istringstream words(text.substr(i + 1, end - i - 1));
+            std::string raw = text.substr(i + 1, end - i - 1), note;
+            std::vector<NoteArrow> arrows;
+            if (std::string error = takeArrows(raw, arrows); !error.empty())
+                return error;
+            std::istringstream words(raw);
             for (std::string word; words >> word;)
                 note += (note.empty() ? "" : " ") + word;
-            notes.emplace(pendingKey, note);
+            if (!note.empty())
+                course.notes.emplace(pendingKey, note);
+            if (!arrows.empty())
+                course.arrows.emplace(pendingKey, arrows);
             i = end + 1;
         } else {
             size_t end = i;
@@ -89,6 +133,12 @@ std::string Course::note(const Board &board, Move move) const
 {
     const auto found = notes.find(noteKey(board, move));
     return found == notes.end() ? std::string() : found->second;
+}
+
+std::vector<NoteArrow> Course::noteArrows(const Board &board, Move move) const
+{
+    const auto found = arrows.find(noteKey(board, move));
+    return found == arrows.end() ? std::vector<NoteArrow>() : found->second;
 }
 
 std::string readCourses(const std::string &text, std::vector<Course> &courses)
@@ -150,7 +200,7 @@ std::string readCourses(const std::string &text, std::vector<Course> &courses)
         } else if (field.word == "moves") {
             if (lineRow == 0)
                 return where + "moves before the first line of the course";
-            if (std::string error = readMoves(field.value, courses.back().lines.back(), courses.back().notes); !error.empty())
+            if (std::string error = readMoves(field.value, courses.back().lines.back(), courses.back()); !error.empty())
                 return where + error;
         } else {
             return where + "unknown field " + field.word;

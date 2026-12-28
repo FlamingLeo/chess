@@ -92,6 +92,15 @@ public:
     // a threat: the move the side not to move would make, as a red arrow; -1 for none
     void setThreat(int from, int to);
     std::pair<int, int> threat() const { return threat_; }
+    // arrows, or rings where `from` is `to`, each in a colour of its own, under the hint: for notes on moves
+    struct Arrow {
+        int from;
+        int to;
+        QColor color;
+        bool operator==(const Arrow &) const = default;
+    };
+    void setNoteArrows(const std::vector<Arrow> &arrows);
+    const std::vector<Arrow> &noteArrows() const { return noteArrows_; }
     // a label's badge at the top right corner of a square; -1 for none. On the last move's square, the move's two squares
     // take the colour of the badge's disc.
     void setBadge(int square, chess::Label label = chess::Label::Best);
@@ -186,6 +195,7 @@ private:
     int markFrom_ = -1; // square where a right-button drag started
     std::pair<int, int> hint_{-1, -1};
     std::pair<int, int> threat_{-1, -1};
+    std::vector<Arrow> noteArrows_;
     int badgeSquare_ = -1;
     chess::Label badgeLabel_ = chess::Label::Best;
     bool barShown_ = false;
