@@ -208,7 +208,7 @@ void InsightsWindow::reload()
     else
         info = (games.size() == 1 ? tr("1 game kept, %1 reviewed.").arg(reviewed) : tr("%1 games kept, %2 reviewed.").arg(games.size()).arg(reviewed)) +
                ' ' +
-               tr("Accuracy and mistakes come from reviewed games.") +
+               tr("Accuracy and mistakes are counted in reviewed games only.") +
                (keeping ? QString() : ' ' + tr("New games are not kept."));
     info_->setText(info);
     delete_->setEnabled(!QDir(historyFolder()).entryList({"*.json"}, QDir::Files).isEmpty());

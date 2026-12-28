@@ -1529,7 +1529,7 @@ MainWindow::MainWindow()
     for (size_t k = 0; k < castle_.size(); ++k) {
         castle_[k] = new QCheckBox(castleTexts[k]);
         castle_[k]->setObjectName(castleNames[k]);
-        castle_[k]->setToolTip(tr("Needs the king and rook on their first squares"));
+        castle_[k]->setToolTip(tr("Only with the king and rook on their first squares"));
         castling->addWidget(castle_[k], int(k / 2), int(k % 2));
     }
     editorLayout->addLayout(castling);
@@ -2458,7 +2458,7 @@ MainWindow::Status MainWindow::puzzleStatus() const
         if (noneMissed_)
             details << tr("No other missed puzzle is due.");
         else if (puzzleReview_)
-            details << tr("A puzzle you missed is back.");
+            details << tr("This is a puzzle you missed earlier.");
         return {tr("Your move"), details, Tone::Good, {}, user_};
     }
     Status status = showingSolution_ ? Status{tr("The solution"), {}, Tone::Bad, QStringLiteral("\u00d7")}
@@ -2468,9 +2468,9 @@ MainWindow::Status MainWindow::puzzleStatus() const
     // then when the puzzle comes back if it was missed now or before
     if (const auto review = puzzleReviews_.find(puzzleSet()[size_t(puzzleIndex_)].id); review != puzzleReviews_.end()) {
         const long long days = review->second.due - today();
-        status.details << (days <= 1 ? tr("It comes back tomorrow.") : tr("It comes back in %1 days.").arg(days));
+        status.details << (days <= 1 ? tr("Due again tomorrow.") : tr("Due again in %1 days.").arg(days));
     } else if (puzzleReview_) {
-        status.details << tr("It will not come back.");
+        status.details << tr("Not due again.");
     }
     return status;
 }
@@ -2491,7 +2491,7 @@ void MainWindow::refreshPuzzle()
         list->setEnabled(!missed);
     nextPuzzle_->setToolTip(missed ? tr("The next missed puzzle that is due") : tr("A puzzle you have not played, picked by the lists"));
     // what the puzzle was once it is over, as its themes could give it away before: each fact after its bold caption
-    QString info = tr("Its rating and themes show when it is over.").toHtmlEscaped();
+    QString info = tr("The rating and themes are hidden until the puzzle is finished.").toHtmlEscaped();
     if (puzzleIndex_ < 0) {
         info.clear();
     } else if (puzzleDone_) {
@@ -2760,29 +2760,29 @@ MainWindow::Status MainWindow::lineStatus() const
         const Course &course = courses()[size_t(lineCourse_)];
         const std::optional<Review> &review = lineReviews_.at({course.name, course.lines[size_t(lineIndex_)].name});
         const long long days = review ? review->due - today() : 0;
-        const QString back = !review ? tr("Mastered.") : days <= 1 ? tr("It comes back tomorrow.") : tr("It comes back in %1 days.").arg(days);
+        const QString back = !review ? tr("Mastered.") : days <= 1 ? tr("Due again tomorrow.") : tr("Due again in %1 days.").arg(days);
         if (learn)
-            return {tr("Line learned"), {tr("Practise it from memory next."), back}, Tone::Good, QStringLiteral("\u2713")};
+            return {tr("Line learned"), {tr("Next: practise the line from memory."), back}, Tone::Good, QStringLiteral("\u2713")};
         if (lineWrong_ == 0 && !lineHinted_)
             return {tr("Line done!"), {tr("Without a wrong move."), back}, Tone::Good, QStringLiteral("\u2713")};
         const QString how = lineWrong_ == 0 ? tr("With a hint.") : lineWrong_ == 1 ? tr("With 1 wrong move.") : tr("With %1 wrong moves.").arg(lineWrong_);
         return {tr("Line done"), {how, back}, Tone::Draw, QStringLiteral("\u2713")};
     }
-    const QString hinted = lineHint_ >= 2 ? tr("The arrow shows it.") : tr("Its piece is circled.");
+    const QString hinted = lineHint_ >= 2 ? tr("Hint: the move is marked with an arrow.") : tr("Hint: the piece is circled.");
     if (!wrongMove_.isNull())
-        return {tr("Wrong move"), {learn ? tr("Play the move the arrow shows.") : hinted}, Tone::Bad, QStringLiteral("\u00d7")};
+        return {tr("Wrong move"), {learn ? tr("Play the move marked with the arrow.") : hinted}, Tone::Bad, QStringLiteral("\u00d7")};
     if (board_.sideToMove() != user_)
         return board_.plies() > 0 ? Status{tr("Right"), {tr("Keep going…")}, Tone::Good, QStringLiteral("\u2713")}
                                   : Status{tr("Your opponent's move…"), {}, Tone::Busy, {}, opposite(user_)};
     QStringList details;
     if (learn)
-        details << tr("Play the move the arrow shows.");
+        details << tr("Play the move marked with the arrow.");
     else if (lineHint_ > 0)
         details << hinted;
     else if (study_ == Study::Practise)
         details << tr("Play the line's move from memory.");
     else
-        details << tr("Play the %1.").arg(QString::fromStdString(courses()[size_t(lineCourse_)].name)) << tr("Any line you learned can come.");
+        details << tr("Play the %1.").arg(QString::fromStdString(courses()[size_t(lineCourse_)].name)) << tr("The line is picked from those you learned.");
     return {tr("Your move"), details, Tone::Good, {}, user_};
 }
 
@@ -3550,7 +3550,7 @@ void MainWindow::refresh()
     resign_->setEnabled(!over && !waiting_);
     const bool offered = opponentOffer_ && board_.sideToMove() == user_;
     offerDraw_->setText(offered ? tr("Accept draw") : tr("Offer draw"));
-    offerDraw_->setToolTip(offered ? tr("Accept Maia-3's draw offer; your next move declines it")
+    offerDraw_->setToolTip(offered ? tr("Accept Maia-3's draw offer, or make a move to decline it")
                                    : tr("Maia-3 accepts when it is not ahead and at most %1 pieces are left")
                                          .arg(drawPieces));
     offerDraw_->setEnabled(userTurn && !waiting_ && (offered || !userOffered_));
@@ -3942,7 +3942,7 @@ void MainWindow::refreshAnalysis(Board shown)
 MainWindow::Status MainWindow::analysisStatus(Board shown) const
 {
     if (editing_)
-        return editError_.isEmpty() ? Status{tr("Set up a position"), {tr("Left click places the chosen piece, right click empties a square.")}, Tone::Neutral,
+        return editError_.isEmpty() ? Status{tr("Set up a position"), {tr("Left-click to place the chosen piece, right-click to empty a square.")}, Tone::Neutral,
                                              QStringLiteral("i")}
                                     : Status{tr("Set up a position"), {editError_}, Tone::Bad, QStringLiteral("!")};
     const Color side = shown.sideToMove();
@@ -5357,7 +5357,7 @@ void MainWindow::showRating()
         tip += ' ' + tr("Typically off by about %1.").arg(ratingError(moves));
     }
     if (tooFew || maiaReviewError_.isEmpty())
-        tip += ' ' + tr("It needs at least %1 moves by a side.").arg(ratingMinMoves);
+        tip += ' ' + tr("An estimate is made only for a side with at least %1 moves.").arg(ratingMinMoves);
     rating_->setToolTip(tip);
 }
 
