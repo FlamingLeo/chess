@@ -5,7 +5,6 @@
 #include <QApplication>
 #include <QButtonGroup>
 #include <QCheckBox>
-#include <QCollator>
 #include <QComboBox>
 #include <QDateTime>
 #include <QDialog>
@@ -624,6 +623,41 @@ QString openingTag(const QString &name)
         if (c.category() != QChar::Mark_NonSpacing && c != '\'' && c != ':' && c != ',')
             tag += c == ' ' ? QChar('_') : c;
     return tag;
+}
+
+// the Theme list's entries: each key, name and the lichess themes it stands for
+struct ThemeGroup {
+    const char *key;
+    const char *name;
+    std::vector<std::string> themes;
+};
+const std::vector<ThemeGroup> &themeGroups()
+{
+    static const std::vector<ThemeGroup> groups{
+        {"mateIn1", QT_TRANSLATE_NOOP("MainWindow", "Mate in 1"), {"mateIn1"}},
+        {"mateIn2", QT_TRANSLATE_NOOP("MainWindow", "Mate in 2"), {"mateIn2"}},
+        {"mateIn3", QT_TRANSLATE_NOOP("MainWindow", "Mate in 3 or more"), {"mateIn3", "mateIn4", "mateIn5"}},
+        {"fork", QT_TRANSLATE_NOOP("MainWindow", "Fork"), {"fork"}},
+        {"pin", QT_TRANSLATE_NOOP("MainWindow", "Pin"), {"pin"}},
+        {"skewer", QT_TRANSLATE_NOOP("MainWindow", "Skewer"), {"skewer"}},
+        {"discoveredAttack", QT_TRANSLATE_NOOP("MainWindow", "Discovered attack"), {"discoveredAttack", "discoveredCheck", "doubleCheck"}},
+        {"sacrifice", QT_TRANSLATE_NOOP("MainWindow", "Sacrifice"), {"sacrifice"}},
+        {"hangingPiece", QT_TRANSLATE_NOOP("MainWindow", "Hanging piece"), {"hangingPiece"}},
+        {"defensiveMove", QT_TRANSLATE_NOOP("MainWindow", "Defensive move"), {"defensiveMove"}},
+        {"promotion", QT_TRANSLATE_NOOP("MainWindow", "Promotion"), {"promotion", "underPromotion"}},
+        {"kingAttack", QT_TRANSLATE_NOOP("MainWindow", "King attack"), {"kingsideAttack", "queensideAttack", "exposedKing", "attackingF2F7"}},
+    };
+    return groups;
+}
+
+// the indexes of the named themes in the puzzles' themes, of those the puzzles have
+std::vector<int> themeIndexes(const PuzzleSet &set, const std::vector<std::string> &names)
+{
+    std::vector<int> indexes;
+    for (const std::string &name : names)
+        if (const auto found = std::find(set.themes().begin(), set.themes().end(), name); found != set.themes().end())
+            indexes.push_back(int(found - set.themes().begin()));
+    return indexes;
 }
 
 QString puzzleCount(int count)
@@ -2096,9 +2130,6 @@ void MainWindow::fillPuzzleFilters()
         if (puzzle.variation >= 0)
             familyOf[size_t(puzzle.variation)] = puzzle.family;
     }
-    QCollator byName;
-    byName.setCaseSensitivity(Qt::CaseInsensitive);
-    const auto ordered = [&byName](const QString &a, const QString &b) { return byName.compare(a, b) < 0; };
     // each list's ticks kept for the next run, and new puzzles by them
     const auto keep = [this](CheckList *list, const QString &key) {
         list->tick(savedList(QSettings().value(key)));
@@ -2109,17 +2140,15 @@ void MainWindow::fillPuzzleFilters()
     };
 
     static const std::array<const char *, 3> phases{"opening", "middlegame", "endgame"};
-    static const std::array<const char *, 4> lengths{"oneMove", "short", "long", "veryLong"};
-    std::vector<std::pair<QString, int>> themes;
-    for (int t = 0; t < int(set.themes().size()); ++t) {
-        const std::string &theme = set.themes()[size_t(t)];
-        if (std::find(phases.begin(), phases.end(), theme) == phases.end() && std::find(lengths.begin(), lengths.end(), theme) == lengths.end())
-            themes.emplace_back(themeName(theme), t);
-    }
-    std::sort(themes.begin(), themes.end(), [&](const auto &a, const auto &b) { return ordered(a.first, b.first); });
+    // the themes in their groups, each with how many puzzles have any of its themes
     puzzleTheme_->setItemData(0, puzzleCount(int(set.size())), Qt::ToolTipRole);
-    for (const auto &[name, t] : themes)
-        puzzleTheme_->addEntry(name, QString::fromStdString(set.themes()[size_t(t)]), puzzleCount(themeCounts[size_t(t)]));
+    for (const ThemeGroup &group : themeGroups()) {
+        const std::vector<int> indexes = themeIndexes(set, group.themes);
+        int count = 0;
+        for (size_t i = 0; i < set.size(); ++i)
+            count += std::any_of(indexes.begin(), indexes.end(), [&](int t) { return set[i].themes[size_t(t)]; });
+        puzzleTheme_->addEntry(tr(group.name), QString(group.key), puzzleCount(count));
+    }
     // the list as wide as its longest name beside its scroll bar
     QAbstractItemView *themeList = puzzleTheme_->view();
     themeList->setMinimumWidth(themeList->sizeHintForColumn(0) + style()->pixelMetric(QStyle::PM_ScrollBarExtent) + 2 * themeList->frameRect().x() + 8);
@@ -2212,15 +2241,15 @@ void MainWindow::nextPuzzle()
         newPuzzles_->setChecked(true);
         noneMissed = true;
     }
-    const std::vector<std::string> &themes = set.themes();
-    const auto themeIndexes = [&themes](const CheckList *list) {
-        std::vector<int> indexes;
-        for (const QString &name : list->ticked())
-            if (const auto found = std::find(themes.begin(), themes.end(), name.toStdString()); found != themes.end())
-                indexes.push_back(int(found - themes.begin()));
-        return indexes;
-    };
-    PuzzleFilter filter{themeIndexes(puzzleTheme_), themeIndexes(puzzlePhase_), {}};
+    // the ticked themes' groups' themes, and the phases, which are themes of their own
+    std::vector<std::string> ticked, phases;
+    for (const QString &key : puzzleTheme_->ticked())
+        for (const ThemeGroup &group : themeGroups())
+            if (key == QLatin1String(group.key))
+                ticked.insert(ticked.end(), group.themes.begin(), group.themes.end());
+    for (const QString &phase : puzzlePhase_->ticked())
+        phases.push_back(phase.toStdString());
+    PuzzleFilter filter{themeIndexes(set, ticked), themeIndexes(set, phases), {}};
     for (const QString &length : puzzleLength_->ticked())
         filter.lengths.push_back(length.toInt());
     const QStringList offsets = puzzleDifficulty_->ticked();
