@@ -38,8 +38,7 @@ bool fits(const Puzzle &puzzle, const PuzzleFilter &filter)
 {
     const auto hasTheme = [&puzzle](int theme) { return puzzle.themes[size_t(theme)]; };
     return anyOf(filter.themes, hasTheme) && anyOf(filter.phases, hasTheme) &&
-           anyOf(filter.lengths, [&puzzle](int length) { return std::min(puzzle.length, longestLength) == length; }) &&
-           anyOf(filter.openings, [&puzzle](int tag) { return puzzle.family == tag || puzzle.variation == tag; });
+           anyOf(filter.lengths, [&puzzle](int length) { return std::min(puzzle.length, longestLength) == length; });
 }
 
 } // namespace
@@ -150,6 +149,20 @@ int PuzzleSet::pick(double rating, const PuzzleFilter &filter, const std::unorde
     const size_t nearest = std::min(candidates.size(), size_t(std::max(1, choices)));
     std::partial_sort(candidates.begin(), candidates.begin() + long(nearest), candidates.end());
     return candidates[random % nearest].second;
+}
+
+int PuzzleSet::pickBetween(int low, int high, const PuzzleFilter &filter, const std::unordered_set<std::string> &played,
+                           uint64_t random) const
+{
+    std::vector<int> candidates;
+    for (int i = 0; i < int(puzzles_.size()); ++i) {
+        const Puzzle &p = puzzles_[i];
+        if (p.rating >= low && p.rating <= high && fits(p, filter) && !played.contains(p.id))
+            candidates.push_back(i);
+    }
+    if (candidates.empty())
+        return pick((low + high) / 2.0, filter, played, random);
+    return candidates[random % candidates.size()];
 }
 
 int PuzzleSet::dueReview(const std::map<std::string, Review> &reviews, long long today, int shown) const

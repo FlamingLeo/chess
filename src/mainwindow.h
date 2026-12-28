@@ -124,7 +124,7 @@ private:
     void setOpening(int index);
     void puzzlesClicked();
     void fillPuzzleFilters();
-    void setPuzzleOpenings(const std::vector<int> &indexes);
+    void showDifficultyRanges();
     void nextPuzzle();
     void puzzleMove(chess::Move m);
     void puzzleStep();
@@ -627,16 +627,12 @@ private:
     chess::Rating puzzleRating_;
     std::unordered_set<std::string> puzzlesPlayed_; // by id
     std::map<std::string, chess::Review> puzzleReviews_; // by id
-    // the openings the puzzles come from: the tag's index in puzzleSet().openings(), its name and how many puzzles
-    // come from it, by name; the names of all tags by index
-    struct PuzzleOpening {
-        int tag;
-        QString name;
-        int count;
-    };
-    std::vector<PuzzleOpening> puzzleOpenings_;
+    // the names of the openings puzzles come from, by index in puzzleSet().openings()
     std::vector<QString> puzzleTagNames_;
-    std::vector<int> puzzleOpeningIndexes_; // in puzzleOpenings_, none for any
+    // lichess's puzzle difficulties: the middles of their ranges of ratings, from the puzzle rating, and how far each
+    // range goes to either side
+    static constexpr std::array<int, 5> difficultyOffsets{-600, -300, 0, 300, 600};
+    static constexpr int difficultySpread = 150;
     QPushButton *puzzlesButton_;
     InsightsWindow *insights_ = nullptr;
     QString keptPath_;     // the file of the game on the board if it is kept, "" if not
@@ -648,7 +644,6 @@ private:
     CheckList *puzzleTheme_;
     CheckList *puzzleLength_;
     CheckList *puzzlePhase_;
-    QComboBox *puzzleOpening_;
     QFrame *puzzleFacts_; // the section around puzzleInfo_
     QLabel *puzzleInfo_;
     QPushButton *hint_;

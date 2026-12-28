@@ -58,13 +58,11 @@ struct Review {
 std::optional<Review> reviewed(const std::optional<Review> &review, bool right, long long today);
 
 // Which puzzles to pick from: those with one of the themes and one of the phases (by index in PuzzleSet::themes()),
-// with one of the lengths in the solver's moves (5 for 5 or more), and from one of the openings' families or
-// variations (by index in PuzzleSet::openings()). An empty list lets any puzzle through.
+// and with one of the lengths in the solver's moves (5 for 5 or more). An empty list lets any puzzle through.
 struct PuzzleFilter {
     std::vector<int> themes{};
     std::vector<int> phases{};
     std::vector<int> lengths{};
-    std::vector<int> openings{};
 };
 constexpr int longestLength = 5; // puzzles this long or longer count as one length
 
@@ -86,6 +84,9 @@ public:
     // are not in `played`, chosen by `random`; of all of them if each has been played. -1 if none fits.
     int pick(double rating, const PuzzleFilter &filter, const std::unordered_set<std::string> &played, uint64_t random,
              int choices = 20) const;
+    // Any puzzle rated from `low` to `high` that the filter lets through and is not in `played`, chosen by `random`;
+    // if there is none, as pick does for the middle of the range.
+    int pickBetween(int low, int high, const PuzzleFilter &filter, const std::unordered_set<std::string> &played, uint64_t random) const;
     // Of the puzzles of `reviews` (by id) due by `today`, the one due longest, other than the puzzle at `shown`; -1 if
     // none.
     int dueReview(const std::map<std::string, Review> &reviews, long long today, int shown) const;
