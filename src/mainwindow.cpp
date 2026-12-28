@@ -19,7 +19,6 @@
 #include <QGroupBox>
 #include <QHeaderView>
 #include <QInputDialog>
-#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -40,12 +39,12 @@
 #include <QStackedWidget>
 #include <QStandardPaths>
 #include <QStyledItemDelegate>
-#include <QStylePainter>
 #include <QTabBar>
 #include <QTableWidget>
 #include <QThread>
 #include <QTimer>
 #include <QToolButton>
+#include <QTreeWidget>
 #include <QToolTip>
 #include <QVBoxLayout>
 #include <QWidgetAction>
@@ -527,121 +526,6 @@ int pickGame(QWidget *parent, const std::vector<std::string> &texts)
     return chosen && (chosen->flags() & Qt::ItemIsEnabled) ? list->row(chosen) : -1;
 }
 
-// lower case without accents, for searching
-QString folded(const QString &text)
-{
-    QString out;
-    for (QChar c : text.normalized(QString::NormalizationForm_D))
-        if (c.category() != QChar::Mark_NonSpacing)
-            out += c.toLower();
-    return out;
-}
-
-// sends the keys that move through a list from a search field to the list
-class ListKeys : public QObject {
-public:
-    ListKeys(QWidget *list, QObject *parent) : QObject(parent), list_(list) {}
-
-protected:
-    bool eventFilter(QObject *, QEvent *event) override
-    {
-        if (event->type() != QEvent::KeyPress)
-            return false;
-        const int key = static_cast<QKeyEvent *>(event)->key();
-        if (key != Qt::Key_Up && key != Qt::Key_Down && key != Qt::Key_PageUp && key != Qt::Key_PageDown)
-            return false;
-        QCoreApplication::sendEvent(list_, event);
-        return true;
-    }
-
-private:
-    QWidget *list_;
-};
-
-// a name to choose from a list, and what else searching looks in
-struct Choice {
-    QString name;
-    QString searched;
-};
-
-// A dialog to find entries of `choices` in, by typing words of their names or of what else searching looks in, in any
-// order, with `detail` of the selected one under the list; `current` selected at first.
-class ChoiceDialog : public QDialog {
-public:
-    static constexpr int indexRole = Qt::UserRole, searchRole = Qt::UserRole + 1;
-
-    ChoiceDialog(QWidget *parent, const QString &objectName, const QString &title, const QString &intro, const QString &placeholder,
-                 const std::vector<Choice> &choices, const std::function<QString(int)> &detail, int current)
-        : QDialog(parent), search(new QLineEdit), list(new QListWidget), detail_(detail)
-    {
-        setObjectName(objectName);
-        setWindowTitle(title);
-        search->setObjectName("search");
-        search->setPlaceholderText(placeholder);
-        search->setClearButtonEnabled(true);
-        list->setObjectName("openings");
-        auto *line = new QLabel;
-        line->setObjectName("line");
-        line->setWordWrap(true);
-        line->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        // each entry with its index and what searching looks in
-        for (int i = 0; i < int(choices.size()); ++i) {
-            auto *item = new QListWidgetItem(choices[i].name, list);
-            item->setData(indexRole, i);
-            item->setData(searchRole, folded(choices[i].name + ' ' + choices[i].searched));
-        }
-        list->setCurrentRow(current);
-        // the entries with every word typed, the first of them current
-        QObject::connect(search, &QLineEdit::textChanged, list, [this](const QString &text) {
-            const QStringList words = folded(text).split(' ', Qt::SkipEmptyParts);
-            int first = -1;
-            for (int row = 0; row < list->count(); ++row) {
-                const QString searched = list->item(row)->data(searchRole).toString();
-                const bool shown = std::all_of(words.begin(), words.end(), [&](const QString &word) { return searched.contains(word); });
-                list->item(row)->setHidden(!shown);
-                if (shown && first < 0)
-                    first = row;
-            }
-            list->setCurrentRow(first);
-        });
-        QObject::connect(list, &QListWidget::currentItemChanged, line, [this, line](QListWidgetItem *item) {
-            line->setText(item ? detail_(item->data(indexRole).toInt()) : QString());
-        });
-        line->setText(current >= 0 && current < int(choices.size()) ? detail_(current) : QString());
-        search->installEventFilter(new ListKeys(list, this));
-        auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-        QObject::connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
-        QObject::connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-        auto *layout = new QVBoxLayout(this);
-        layout->addWidget(new QLabel(intro));
-        layout->addWidget(search);
-        layout->addWidget(list);
-        layout->addWidget(line);
-        layout->addWidget(buttons);
-        resize(560, 460);
-        search->setFocus();
-    }
-
-    QLineEdit *search;
-    QListWidget *list;
-
-private:
-    std::function<QString(int)> detail_;
-};
-
-// Asks for one of `choices` in a ChoiceDialog: its index, or empty if cancelled.
-std::optional<int> pickChoice(QWidget *parent, const QString &objectName, const QString &title, const QString &intro,
-                              const QString &placeholder, const std::vector<Choice> &choices,
-                              const std::function<QString(int)> &detail, int current)
-{
-    ChoiceDialog dialog(parent, objectName, title, intro, placeholder, choices, detail, current);
-    QObject::connect(dialog.list, &QListWidget::itemActivated, &dialog, &QDialog::accept);
-    QListWidgetItem *chosen = dialog.exec() == QDialog::Accepted ? dialog.list->currentItem() : nullptr;
-    if (!chosen || chosen->isHidden())
-        return std::nullopt;
-    return chosen->data(ChoiceDialog::indexRole).toInt();
-}
-
 // how long the opponent's moves in a puzzle wait, and a wrong move stays before it is taken back
 constexpr int puzzleDelayMs = 500;
 
@@ -752,29 +636,6 @@ QStringList savedList(const QVariant &value)
 {
     return value.typeId() == QMetaType::QStringList ? value.toStringList() : QStringList{value.toString()};
 }
-
-// a list box that opens a dialog of its own in place of its list, its text cut short with "…" where too long
-class ChoiceBox : public QComboBox {
-public:
-    std::function<void()> choose;
-
-protected:
-    void showPopup() override
-    {
-        if (choose)
-            choose();
-    }
-    void paintEvent(QPaintEvent *) override
-    {
-        QStylePainter painter(this);
-        QStyleOptionComboBox option;
-        initStyleOption(&option);
-        painter.drawComplexControl(QStyle::CC_ComboBox, option);
-        const QRect field = style()->subControlRect(QStyle::CC_ComboBox, &option, QStyle::SC_ComboBoxEditField, this);
-        option.currentText = fontMetrics().elidedText(option.currentText, Qt::ElideRight, field.width());
-        painter.drawControl(QStyle::CE_ComboBoxLabel, option);
-    }
-};
 
 // the colour a share `t` of the way from `a` to `b`
 QColor mix(const QColor &a, const QColor &b, double t)
@@ -974,20 +835,24 @@ MainWindow::MainWindow()
     review_ = new QPushButton(tr("Review game"));
     review_->setObjectName("review");
 
-    // the mode bar: a game against Maia-3, the puzzles or the analysis board, the one shown in the highlight colour
+    // the mode bar: a game against Maia-3, the puzzles, the opening courses or the analysis board, the one shown in the
+    // highlight colour
     playButton_ = new QPushButton(tr("Play"));
     playButton_->setObjectName("play");
     playButton_->setToolTip(tr("Play Maia-3"));
     puzzlesButton_ = new QPushButton(tr("Puzzles"));
     puzzlesButton_->setObjectName("puzzles");
     puzzlesButton_->setToolTip(tr("Solve puzzles"));
+    openingsButton_ = new QPushButton(tr("Openings"));
+    openingsButton_->setObjectName("openings");
+    openingsButton_->setToolTip(tr("Learn and practise openings"));
     analysisButton_ = new QPushButton(tr("Analysis"));
     analysisButton_->setObjectName("analysis");
     analysisButton_->setToolTip(tr("Analyse positions with Stockfish"));
     auto *modes = new QButtonGroup(this);
     auto *modeBar = new QHBoxLayout;
     modeBar->setSpacing(0);
-    for (QPushButton *button : {playButton_, puzzlesButton_, analysisButton_}) {
+    for (QPushButton *button : {playButton_, puzzlesButton_, openingsButton_, analysisButton_}) {
         button->setCheckable(true);
         QFont font = button->font();
         font.setBold(true);
@@ -1302,9 +1167,6 @@ MainWindow::MainWindow()
     start_ = new QPushButton(tr("New game"));
     start_->setObjectName("start");
     start_->setEnabled(maiaInstalled_);
-    drill_ = new QPushButton(tr("Drill opening"));
-    drill_->setObjectName("drill");
-    drill_->setToolTip(tr("Find your side's moves of the opening; wrong moves are taken back"));
 
     // the puzzles: new or missed ones, the difficulties, themes, lengths and phases to pick new ones by, what the puzzle
     // was once it is over, and buttons for the solution and the next puzzle
@@ -1355,6 +1217,59 @@ MainWindow::MainWindow()
     setAccent(start_, true);
     setAccent(nextPuzzle_, true);
 
+    // the opening courses: the line on the board, its note in a section as high as the longest pair of notes shown
+    // at once, and its buttons; then the course, its lines with their states, and the ways to play one
+    lineNote_ = new QLabel;
+    lineNote_->setObjectName("lineNote");
+    lineNote_->setTextFormat(Qt::RichText);
+    lineNote_->setWordWrap(true);
+    lineNote_->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    lineNote_->setSizePolicy(infoPolicy);
+    lineNote_->setFixedHeight(6 * lineNote_->fontMetrics().lineSpacing());
+    lineFacts_ = new QFrame;
+    lineFacts_->setObjectName("lineFacts");
+    auto *lineFactsLayout = new QVBoxLayout(lineFacts_);
+    lineFactsLayout->setContentsMargins(sectionSide, sectionPad, sectionSide, sectionPad);
+    lineFactsLayout->addWidget(lineNote_);
+    lineHintButton_ = new QPushButton(tr("Hint"));
+    lineHintButton_->setObjectName("lineHint");
+    lineHintButton_->setToolTip(tr("Show the piece to move, then the move. The line counts as missed."));
+    lineAgain_ = new QPushButton(tr("Again"));
+    lineAgain_->setObjectName("lineAgain");
+    lineAgain_->setToolTip(tr("Play this line again from the start"));
+    linePlayOn_ = new QPushButton(tr("Play on"));
+    linePlayOn_->setObjectName("linePlayOn");
+    linePlayOn_->setToolTip(tr("Play Maia-3 from this position"));
+    nextLine_ = new QPushButton(tr("Next line"));
+    nextLine_->setObjectName("nextLine");
+    setAccent(nextLine_, true);
+    courseChoice_ = new QComboBox;
+    courseChoice_->setObjectName("course");
+    courseLines_ = new QTreeWidget;
+    courseLines_->setObjectName("courseLines");
+    courseLines_->setColumnCount(2);
+    courseLines_->setHeaderHidden(true);
+    courseLines_->setRootIsDecorated(false);
+    courseLines_->setUniformRowHeights(true);
+    courseLines_->header()->setStretchLastSection(false);
+    courseLines_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+    courseLines_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    courseLines_->setToolTip(tr("Double-click a line to learn it, or to practise it once learned"));
+    learnLine_ = new QPushButton(tr("Learn"));
+    learnLine_->setObjectName("learnLine");
+    learnLine_->setToolTip(tr("Play the line with each of your moves shown and explained"));
+    practiseLine_ = new QPushButton(tr("Practise"));
+    practiseLine_->setObjectName("practiseLine");
+    practiseLine_->setToolTip(tr("Play the line from memory"));
+    mixCourse_ = new QPushButton(tr("This course"));
+    mixCourse_->setObjectName("mixCourse");
+    mixCourse_->setToolTip(tr("A line you learned in this course, picked at random, a due one first"));
+    mixAll_ = new QPushButton(tr("All courses"));
+    mixAll_->setObjectName("mixAll");
+    mixAll_->setToolTip(tr("A line you learned in any course, picked at random, a due one first"));
+    lineTimer_ = new QTimer(this);
+    lineTimer_->setSingleShot(true);
+
     // side panel: the mode bar, status, the review's graph, summary and comment, moves, buttons to step through them
     // and to flip the board, then the mode's boxes: this game's buttons (the review's while reviewing) and a new
     // game's settings, the puzzle and the lists to pick puzzles by, the analysis or the position editor
@@ -1378,34 +1293,7 @@ MainWindow::MainWindow()
     newGameForm->addRow(tr("Maia rating:"), maiaElo_);
     newGameForm->addRow(tr("Play as:"), color_);
     newGameForm->addRow(tr("Time:"), time_);
-    // the opening to start after, chosen in a dialog that searches the names; the box shows the choice, cut short
-    openingLines_ = openingBook().lines();
-    QCollator byName;
-    byName.setCaseSensitivity(Qt::CaseInsensitive);
-    std::sort(openingLines_.begin(), openingLines_.end(), [&byName](const OpeningLine &a, const OpeningLine &b) {
-        return byName.compare(QString::fromStdString(a.opening.name), QString::fromStdString(b.opening.name)) < 0;
-    });
-    auto *openingChoice = new ChoiceBox;
-    openingChoice->choose = [this] {
-        std::vector<Choice> choices{{tr("None"), QString()}};
-        for (const OpeningLine &line : openingLines_)
-            choices.push_back({QString::fromStdString(line.opening.name), QString::fromStdString(line.opening.eco)});
-        const auto detail = [this](int i) {
-            return i == 0 ? tr("The usual starting position.") : lineText(Board(), openingLines_[i - 1].moves, int(openingLines_[i - 1].moves.size()));
-        };
-        if (const std::optional<int> chosen = pickChoice(this, "pickOpening", tr("Opening"), tr("New games start after the opening's moves."),
-                                                         tr("Name or ECO code, e.g. sicilian najdorf"), choices, detail, openingIndex_ + 1))
-            setOpening(*chosen - 1);
-    };
-    openingChoice_ = openingChoice;
-    openingChoice_->setObjectName("openingChoice");
-    openingChoice_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    openingChoice_->setMinimumContentsLength(8);
-    newGameForm->addRow(tr("Opening:"), openingChoice_);
-    auto *startButtons = new QHBoxLayout;
-    startButtons->addWidget(start_);
-    startButtons->addWidget(drill_);
-    newGameForm->addRow(startButtons);
+    newGameForm->addRow(start_);
     // the puzzle shown, then the lists that pick the next one
     auto *puzzleBox = new QGroupBox(tr("Puzzle"));
     auto *puzzleLayout = new QVBoxLayout(puzzleBox);
@@ -1432,6 +1320,36 @@ MainWindow::MainWindow()
     puzzleBoxes->setContentsMargins(0, 0, 0, 0);
     puzzleBoxes->addWidget(puzzleBox);
     puzzleBoxes->addWidget(chooseBox);
+    auto *lineBox = new QGroupBox(tr("Line"));
+    lineBox->setObjectName("lineBox");
+    auto *lineLayout = new QVBoxLayout(lineBox);
+    lineLayout->addWidget(lineFacts_);
+    auto *lineButtons = new QHBoxLayout;
+    lineButtons->addWidget(lineHintButton_);
+    lineButtons->addWidget(lineAgain_);
+    lineButtons->addWidget(linePlayOn_);
+    lineLayout->addLayout(lineButtons);
+    lineLayout->addWidget(nextLine_);
+    auto *courseBox = new QGroupBox(tr("Choose a line"));
+    courseBox->setObjectName("courseBox");
+    auto *courseLayout = new QVBoxLayout(courseBox);
+    courseLayout->addWidget(courseChoice_);
+    courseLayout->addWidget(courseLines_);
+    auto *studyButtons = new QHBoxLayout;
+    studyButtons->addWidget(learnLine_);
+    studyButtons->addWidget(practiseLine_);
+    courseLayout->addLayout(studyButtons);
+    auto *mixButtons = new QHBoxLayout;
+    mixButtons->addWidget(new QLabel(tr("Mixed practice:")));
+    mixButtons->addWidget(mixCourse_);
+    mixButtons->addWidget(mixAll_);
+    courseLayout->addLayout(mixButtons);
+    openingsBox_ = new QWidget;
+    openingsBox_->setObjectName("openingsBox");
+    auto *openingsBoxes = new QVBoxLayout(openingsBox_);
+    openingsBoxes->setContentsMargins(0, 0, 0, 0);
+    openingsBoxes->addWidget(lineBox);
+    openingsBoxes->addWidget(courseBox);
 
     // the analysis board: Stockfish's depth and best lines, each a line high also while empty and cut to the box's
     // width by refreshAnalysis, so a long one does not widen the panel
@@ -1606,6 +1524,7 @@ MainWindow::MainWindow()
     side->addWidget(gameBox);
     side->addWidget(newGameBox);
     side->addWidget(puzzleBox_);
+    side->addWidget(openingsBox_);
     side->addWidget(analysisBox);
     side->addWidget(editorBox);
 
@@ -1741,9 +1660,8 @@ MainWindow::MainWindow()
     for (QComboBox *list : {color_, time_})
         connect(list, &QComboBox::currentIndexChanged, this, [this] {
             if (waiting_ && !gameOver())
-                setUpGame(false, true);
+                setUpGame(true);
         });
-    connect(drill_, &QPushButton::clicked, this, [this] { startClicked(true); });
     connect(back_, &QToolButton::clicked, this, [this] {
         if (branchShown_ > 0)
             showBranch(branchShown_ - 1);
@@ -1789,10 +1707,29 @@ MainWindow::MainWindow()
     connect(nextKey_, &QPushButton::clicked, this, &MainWindow::nextKeyMove);
     connect(retry_, &QPushButton::clicked, this, &MainWindow::retryClicked);
     connect(playButton_, &QPushButton::clicked, this, [this] {
-        if (puzzles_ || analysis_)
-            setUpGame(false, true);
+        if (puzzles_ || openings_ || analysis_)
+            setUpGame(true);
     });
     connect(puzzlesButton_, &QPushButton::clicked, this, &MainWindow::puzzlesClicked);
+    connect(openingsButton_, &QPushButton::clicked, this, &MainWindow::openingsClicked);
+    connect(courseChoice_, &QComboBox::currentIndexChanged, this, &MainWindow::showCourse);
+    const auto chosenLine = [this] { return courseLines_->indexOfTopLevelItem(courseLines_->currentItem()); };
+    connect(learnLine_, &QPushButton::clicked, this, [this, chosenLine] { startLine(courseChoice_->currentIndex(), chosenLine(), Study::Learn); });
+    connect(practiseLine_, &QPushButton::clicked, this, [this, chosenLine] { startLine(courseChoice_->currentIndex(), chosenLine(), Study::Practise); });
+    connect(courseLines_, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem *item) {
+        const int course = courseChoice_->currentIndex(), line = courseLines_->indexOfTopLevelItem(item);
+        startLine(course, line, learned(course, line) ? Study::Practise : Study::Learn);
+    });
+    connect(mixCourse_, &QPushButton::clicked, this, [this] { mixLine(false); });
+    connect(mixAll_, &QPushButton::clicked, this, [this] { mixLine(true); });
+    connect(lineHintButton_, &QPushButton::clicked, this, &MainWindow::lineHintClicked);
+    connect(lineAgain_, &QPushButton::clicked, this, [this] { startLine(lineCourse_, lineIndex_, study_); });
+    connect(nextLine_, &QPushButton::clicked, this, &MainWindow::nextLineClicked);
+    connect(linePlayOn_, &QPushButton::clicked, this, [this] {
+        if (lineDone_ && maiaInstalled_)
+            newGame(user_, Board::startFen, courses()[size_t(lineCourse_)].lines[size_t(lineIndex_)].moves);
+    });
+    connect(lineTimer_, &QTimer::timeout, this, &MainWindow::lineStep);
     connect(analysisButton_, &QPushButton::clicked, this, &MainWindow::analysisClicked);
     connect(insightsAction_, &QAction::triggered, this, &MainWindow::insightsClicked);
     connect(editPosition_, &QPushButton::clicked, this, &MainWindow::editClicked);
@@ -1917,10 +1854,17 @@ MainWindow::MainWindow()
     // Maia-3 loads its model while the user thinks about the first move
     if (maiaInstalled_)
         maia_->start();
-    const auto savedOpening = std::find_if(openingLines_.begin(), openingLines_.end(), [&saved](const OpeningLine &line) {
-        return QString::fromStdString(line.opening.name) == saved.value("opening").toString();
-    });
-    setOpening(savedOpening == openingLines_.end() ? -1 : int(savedOpening - openingLines_.begin()));
+    // the settings of the opening list and drills that New game had
+    saved.remove("opening");
+    saved.remove("drillMissed");
+    for (const QString &entry : saved.value("courseLines").toStringList()) {
+        const QStringList fields = entry.split('\t');
+        const std::pair<std::string, std::string> key{fields[0].toStdString(), fields.value(1).toStdString()};
+        for (const Course &course : courses())
+            for (const CourseLine &line : course.lines)
+                if (course.name == key.first && line.name == key.second)
+                    lineReviews_[key] = fields.size() >= 4 ? std::optional(savedReview(fields, 2)) : std::nullopt;
+    }
     puzzleRating_ = {saved.value("puzzleRating", puzzleRating_.value).toDouble(), saved.value("puzzleDeviation", puzzleRating_.deviation).toDouble()};
     for (const QString &id : saved.value("puzzlesPlayed").toStringList())
         puzzlesPlayed_.insert(id.toStdString());
@@ -1995,7 +1939,7 @@ MainWindow::MainWindow()
         }
     panel->setFixedWidth(std::clamp(width, panel->minimumWidth(), panel->maximumWidth()));
 
-    setUpGame(false, true);
+    setUpGame(true);
 }
 
 MainWindow::~MainWindow()
@@ -2005,10 +1949,11 @@ MainWindow::~MainWindow()
     disconnect(moves_->horizontalHeader(), nullptr, this, nullptr);
 }
 
-void MainWindow::newGame(Color user, const std::string &fen, const std::vector<Move> &moves, const std::string &drill, bool wait)
+void MainWindow::newGame(Color user, const std::string &fen, const std::vector<Move> &moves, bool wait)
 {
     stopAnalysis();
     stopPuzzles();
+    stopOpenings();
     stopBot();
     stopReview();
     stopClock();
@@ -2038,18 +1983,13 @@ void MainWindow::newGame(Color user, const std::string &fen, const std::vector<M
     firstSide_ = board_.sideToMove();
     firstMoveNumber_ = board_.fullmoveNumber();
     sans_.clear();
-    drillName_ = drill;
-    drillTree_.reset();
-    if (!drill.empty())
-        drillTree_.emplace(openingBook().linesUnder(drill));
-    drillWrong_ = drillTries_ = 0;
-    for (Move m : drill.empty() ? moves : std::vector<Move>{}) {
+    for (Move m : moves) {
         sans_.push_back(QString::fromStdString(board_.san(m)));
         board_.makeMove(m);
         if (baseMs_ > 0)
             clocks_.push_back(control.base);
     }
-    openingPlies_ = drill.empty() ? int(moves.size()) : 0;
+    openingPlies_ = int(moves.size());
     view_->setFlipped(user == Black);
     view_->clearMarks();
     view_->setPosition(board_, false);
@@ -2060,26 +2000,24 @@ void MainWindow::newGame(Color user, const std::string &fen, const std::vector<M
     startBotIfItsTurn();
 }
 
-void MainWindow::startClicked(bool drill)
+void MainWindow::startClicked()
 {
     // the waiting game keeps the side drawn for it
-    if (waiting_ && !drill && !gameOver()) {
+    if (waiting_ && !gameOver()) {
         beginGame();
         refresh();
         startBotIfItsTurn();
         return;
     }
-    setUpGame(drill, false);
+    setUpGame(false);
 }
 
-void MainWindow::setUpGame(bool drill, bool wait)
+void MainWindow::setUpGame(bool wait)
 {
     Color user = color_->currentIndex() == 1 ? Black : White;
     if (color_->currentIndex() == 2)
         user = QRandomGenerator::global()->bounded(2) ? Black : White;
-    const bool chosen = openingIndex_ >= 0;
-    newGame(user, Board::startFen, chosen ? openingLines_[openingIndex_].moves : std::vector<Move>{},
-            drill && chosen ? openingLines_[openingIndex_].opening.name : std::string(), wait);
+    newGame(user, Board::startFen, {}, wait);
     rated_ = true;
 }
 
@@ -2089,21 +2027,6 @@ void MainWindow::beginGame()
     waiting_ = false;
     sounds_->play(Sound::GameStart);
     startClock();
-}
-
-// the opening new games start after, by its index in openingLines_, -1 for none; kept for the next run by name
-void MainWindow::setOpening(int index)
-{
-    openingIndex_ = index;
-    const QString name = index >= 0 ? QString::fromStdString(openingLines_[index].opening.name) : QString();
-    openingChoice_->clear();
-    openingChoice_->addItem(index >= 0 ? name : tr("None"));
-    const std::vector<Move> &moves = index >= 0 ? openingLines_[index].moves : std::vector<Move>{};
-    openingChoice_->setToolTip(index >= 0 ? name + '\n' + lineText(Board(), moves, int(moves.size())) : tr("The usual starting position"));
-    drill_->setEnabled(index >= 0 && maiaInstalled_);
-    QSettings().setValue("opening", name);
-    if (waiting_ && !gameOver())
-        setUpGame(false, true);
 }
 
 const PuzzleSet &MainWindow::puzzleSet()
@@ -2205,7 +2128,7 @@ void MainWindow::fillPuzzleFilters()
     // to the first comma; tags not among them (older names) with spaces for underscores, a variation's after its
     // family's name and a colon
     QHash<QString, QString> names;
-    for (const OpeningLine &line : openingLines_) {
+    for (const OpeningLine &line : openingBook().lines()) {
         const QString name = QString::fromStdString(line.opening.name), family = name.section(':', 0, 0);
         names.insert(openingTag(family), family);
         if (name.contains(':')) {
@@ -2292,6 +2215,7 @@ void MainWindow::showPuzzle(int index)
     stopReview();
     puzzleTimer_->stop();
     wrongTimer_->stop();
+    stopOpenings();
     fillPuzzleFilters();
     puzzles_ = true;
     puzzleIndex_ = index;
@@ -2316,7 +2240,6 @@ void MainWindow::showPuzzle(int index)
     replay_ = false;
     viewPly_ = -1;
     openingPlies_ = 0;
-    drillTree_.reset();
     rated_ = false;
     sans_.clear();
     board_ = Board();
@@ -2540,6 +2463,362 @@ void MainWindow::refreshPuzzle()
         view_->setBadge(board_.lastMove().to, Label::Best);
 }
 
+const std::vector<Course> &MainWindow::courses()
+{
+    static const std::vector<Course> read = [] {
+        std::vector<Course> c;
+        QFile file(QStringLiteral(":/courses/courses.txt"));
+        if (file.open(QIODevice::ReadOnly) && !readCourses(file.readAll().toStdString(), c).empty())
+            c.clear();
+        return c;
+    }();
+    return read;
+}
+
+// The courses' list once, at the course of the last run, then the usual position without a line.
+void MainWindow::openingsClicked()
+{
+    if (openings_)
+        return;
+    if (courseChoice_->count() == 0) {
+        const QString saved = QSettings().value("course").toString();
+        const QSignalBlocker blocker(courseChoice_);
+        for (const Course &course : courses())
+            courseChoice_->addItem(QString::fromStdString(course.name));
+        courseChoice_->setCurrentIndex(std::max(0, courseChoice_->findText(saved)));
+    }
+    startLine(courseChoice_->currentIndex(), -1, Study::Learn);
+    showCourse(courseChoice_->currentIndex());
+}
+
+// A course's lines in the list, the first due one chosen, else the first new one, else the first; kept for the next
+// run.
+void MainWindow::showCourse(int course)
+{
+    if (course < 0 || course >= int(courses().size()))
+        return;
+    const Course &shown = courses()[size_t(course)];
+    QSettings().setValue("course", QString::fromStdString(shown.name));
+    courseLines_->clear();
+    int chosen = -1, firstNew = -1;
+    for (int i = 0; i < int(shown.lines.size()); ++i) {
+        auto *item = new QTreeWidgetItem(courseLines_, {QString::fromStdString(shown.lines[size_t(i)].name), lineState(course, i)});
+        item->setTextAlignment(1, Qt::AlignRight | Qt::AlignVCenter);
+        if (const auto found = lineReviews_.find({shown.name, shown.lines[size_t(i)].name});
+            chosen < 0 && found != lineReviews_.end() && found->second && found->second->due <= today())
+            chosen = i;
+        if (firstNew < 0 && !learned(course, i))
+            firstNew = i;
+    }
+    courseLines_->setCurrentItem(courseLines_->topLevelItem(chosen >= 0 ? chosen : std::max(firstNew, 0)));
+    // high enough for the most lines of any course
+    size_t most = 0;
+    for (const Course &c : courses())
+        most = std::max(most, c.lines.size());
+    courseLines_->setFixedHeight(int(most) * courseLines_->sizeHintForRow(0) + 2 * courseLines_->frameWidth());
+    refresh();
+}
+
+// A line from the usual position, the user playing the course's side, the opponent's first move after a moment if it
+// moves first; -1 for none, the board only. A line learned or practised is the one chosen in the list.
+void MainWindow::startLine(int course, int line, Study study)
+{
+    if (course < 0 || course >= int(courses().size()) || line >= int(courses()[size_t(course)].lines.size()))
+        return;
+    stopAnalysis();
+    stopBot();
+    stopReview();
+    stopPuzzles();
+    lineTimer_->stop();
+    wrongTimer_->stop();
+    wrongMove_ = {};
+    clocks_.clear();
+    stopClock();
+    baseMs_ = 0;
+    flagged_.reset();
+    gameRatings_ = {0, 0};
+    resigned_.reset();
+    drawAgreed_ = false;
+    clearDrawOffers();
+    keptPath_.clear();
+    historyError_.clear();
+    replay_ = false;
+    viewPly_ = -1;
+    openingPlies_ = 0;
+    rated_ = false;
+    sans_.clear();
+    board_ = Board();
+    firstSide_ = board_.sideToMove();
+    firstMoveNumber_ = board_.fullmoveNumber();
+    openings_ = true;
+    lineCourse_ = course;
+    lineIndex_ = line;
+    study_ = study;
+    lineWrong_ = lineHint_ = 0;
+    lineHinted_ = lineDone_ = false;
+    user_ = courses()[size_t(course)].side;
+    view_->setFlipped(user_ == Black);
+    view_->clearMarks();
+    view_->setPosition(board_, false);
+    if (line >= 0 && (study == Study::Learn || study == Study::Practise)) {
+        if (courseChoice_->currentIndex() != course)
+            courseChoice_->setCurrentIndex(course);
+        courseLines_->setCurrentItem(courseLines_->topLevelItem(line));
+    }
+    if (line >= 0 && user_ != board_.sideToMove())
+        lineTimer_->start(puzzleDelayMs);
+    refresh();
+}
+
+// A line learned in the chosen course, or in any, picked at random: of those due if any are.
+void MainWindow::mixLine(bool all)
+{
+    std::vector<std::pair<int, int>> known, due;
+    for (int c = 0; c < int(courses().size()); ++c) {
+        if (!all && c != courseChoice_->currentIndex())
+            continue;
+        for (int l = 0; l < int(courses()[size_t(c)].lines.size()); ++l) {
+            const auto found = lineReviews_.find({courses()[size_t(c)].name, courses()[size_t(c)].lines[size_t(l)].name});
+            if (found == lineReviews_.end())
+                continue;
+            known.emplace_back(c, l);
+            if (found->second && found->second->due <= today())
+                due.emplace_back(c, l);
+        }
+    }
+    const std::vector<std::pair<int, int>> &from = due.empty() ? known : due;
+    if (from.empty())
+        return;
+    const auto [course, line] = from[size_t(QRandomGenerator::global()->bounded(int(from.size())))];
+    startLine(course, line, all ? Study::MixAll : Study::MixCourse);
+}
+
+// The user's move in a line: the line's move plays on, the opponent's reply after a moment; another is shown, then
+// taken back, and shows more of the line's move.
+void MainWindow::lineMove(Move m)
+{
+    const std::vector<Move> &moves = courses()[size_t(lineCourse_)].lines[size_t(lineIndex_)].moves;
+    if (m != moves[size_t(board_.plies())]) {
+        ++lineWrong_;
+        lineHint_ = std::min(lineHint_ + 1, 2);
+        showWrongMove(m);
+        return;
+    }
+    lineHint_ = 0;
+    play(m);
+    if (board_.plies() == int(moves.size()))
+        lineFinished();
+    else
+        lineTimer_->start(puzzleDelayMs);
+    refresh();
+}
+
+// the opponent's move in a line
+void MainWindow::lineStep()
+{
+    if (!openings_ || lineIndex_ < 0 || lineDone_ || board_.sideToMove() == user_)
+        return;
+    const std::vector<Move> &moves = courses()[size_t(lineCourse_)].lines[size_t(lineIndex_)].moves;
+    wrongTimer_->stop();
+    wrongMove_ = {};
+    play(moves[size_t(board_.plies())]);
+    if (board_.plies() == int(moves.size()))
+        lineFinished();
+    refresh();
+}
+
+// The line's result, for when it comes back: learned, or practised the first time, comes back after the first wait;
+// practised again, it goes on as a missed puzzle does, right without a wrong move or a hint. Kept for the next run;
+// the line chosen in the list.
+void MainWindow::lineFinished()
+{
+    lineDone_ = true;
+    const Course &course = courses()[size_t(lineCourse_)];
+    const std::pair<std::string, std::string> key{course.name, course.lines[size_t(lineIndex_)].name};
+    const auto found = lineReviews_.find(key);
+    lineReviews_[key] = study_ == Study::Learn || found == lineReviews_.end() ? reviewed(std::nullopt, false, today())
+                                                                              : reviewed(found->second, lineWrong_ == 0 && !lineHinted_, today());
+    QStringList entries;
+    for (const auto &[name, review] : lineReviews_)
+        entries << QString::fromStdString(name.first) + '\t' + QString::fromStdString(name.second) + (review ? '\t' + reviewFields(*review) : QString());
+    QSettings().setValue("courseLines", entries);
+    if (courseChoice_->currentIndex() != lineCourse_)
+        courseChoice_->setCurrentIndex(lineCourse_);
+    courseLines_->setCurrentItem(courseLines_->topLevelItem(lineIndex_));
+}
+
+// Learning, the next new line after this one, or the next if all are learned; practising, the next; mixed, another.
+void MainWindow::nextLineClicked()
+{
+    if (lineIndex_ < 0)
+        return;
+    if (study_ == Study::MixCourse || study_ == Study::MixAll) {
+        mixLine(study_ == Study::MixAll);
+        return;
+    }
+    const int count = int(courses()[size_t(lineCourse_)].lines.size());
+    int next = (lineIndex_ + 1) % count;
+    for (int i = 1; study_ == Study::Learn && i <= count; ++i)
+        if (!learned(lineCourse_, (lineIndex_ + i) % count)) {
+            next = (lineIndex_ + i) % count;
+            break;
+        }
+    startLine(lineCourse_, next, study_);
+}
+
+// The piece of the line's next move, or once it is shown the move; the line counts as missed.
+void MainWindow::lineHintClicked()
+{
+    if (!lineTurn() || study_ == Study::Learn || lineHint_ >= 2)
+        return;
+    lineHinted_ = true;
+    ++lineHint_;
+    refresh();
+}
+
+void MainWindow::stopOpenings()
+{
+    openings_ = false;
+    lineCourse_ = lineIndex_ = -1;
+    lineDone_ = false;
+    lineTimer_->stop();
+    wrongTimer_->stop();
+    wrongMove_ = {};
+}
+
+bool MainWindow::lineTurn() const
+{
+    return openings_ && lineIndex_ >= 0 && !lineDone_ && wrongMove_.isNull() && !lineTimer_->isActive() && viewPly_ < 0 &&
+           board_.sideToMove() == user_;
+}
+
+MainWindow::Status MainWindow::lineStatus() const
+{
+    if (lineIndex_ < 0)
+        return {tr("Choose a line"), {tr("Learn a new line or practise one you know.")}, Tone::Neutral, QStringLiteral("i")};
+    const bool learn = study_ == Study::Learn;
+    if (lineDone_) {
+        const Course &course = courses()[size_t(lineCourse_)];
+        const std::optional<Review> &review = lineReviews_.at({course.name, course.lines[size_t(lineIndex_)].name});
+        const long long days = review ? review->due - today() : 0;
+        const QString back = !review ? tr("Mastered.") : days <= 1 ? tr("It comes back tomorrow.") : tr("It comes back in %1 days.").arg(days);
+        if (learn)
+            return {tr("Line learned"), {tr("Practise it from memory next."), back}, Tone::Good, QStringLiteral("\u2713")};
+        if (lineWrong_ == 0 && !lineHinted_)
+            return {tr("Line done!"), {tr("Without a wrong move."), back}, Tone::Good, QStringLiteral("\u2713")};
+        const QString how = lineWrong_ == 0 ? tr("With a hint.") : lineWrong_ == 1 ? tr("With 1 wrong move.") : tr("With %1 wrong moves.").arg(lineWrong_);
+        return {tr("Line done"), {how, back}, Tone::Draw, QStringLiteral("\u2713")};
+    }
+    const QString hinted = lineHint_ >= 2 ? tr("The arrow shows it.") : tr("Its piece is circled.");
+    if (!wrongMove_.isNull())
+        return {tr("Wrong move"), {learn ? tr("Play the move the arrow shows.") : hinted}, Tone::Bad, QStringLiteral("\u00d7")};
+    if (board_.sideToMove() != user_)
+        return board_.plies() > 0 ? Status{tr("Right"), {tr("Keep going…")}, Tone::Good, QStringLiteral("\u2713")}
+                                  : Status{tr("Your opponent's move…"), {}, Tone::Busy, {}, opposite(user_)};
+    QStringList details;
+    if (learn)
+        details << tr("Play the move the arrow shows.");
+    else if (lineHint_ > 0)
+        details << hinted;
+    else if (study_ == Study::Practise)
+        details << tr("Play the line's move from memory.");
+    else
+        details << tr("Play the %1.").arg(QString::fromStdString(courses()[size_t(lineCourse_)].name)) << tr("Any line you learned can come.");
+    return {tr("Your move"), details, Tone::Good, {}, user_};
+}
+
+QString MainWindow::lineNoteText(const Course &course, const CourseLine &line, int ply, bool learn) const
+{
+    QStringList notes;
+    Board board;
+    for (int i = 0; i <= ply && i < int(line.moves.size()); ++i) {
+        const Move m = line.moves[size_t(i)];
+        if (i == ply - 1 || (i == ply && learn && board.sideToMove() == course.side))
+            if (const std::string note = course.note(board, m); !note.empty())
+                notes << markMove(QStringLiteral("%1%2 %3")
+                                      .arg(board.fullmoveNumber())
+                                      .arg(board.sideToMove() == White ? "." : "...")
+                                      .arg(QString::fromStdString(board.san(m)))) +
+                             ' ' + QString::fromStdString(note);
+        board.makeMove(m);
+    }
+    return notes.join('\n');
+}
+
+QString MainWindow::lineState(int course, int line) const
+{
+    const auto found = lineReviews_.find({courses()[size_t(course)].name, courses()[size_t(course)].lines[size_t(line)].name});
+    if (found == lineReviews_.end())
+        return tr("New");
+    if (!found->second)
+        return tr("Mastered");
+    const long long days = found->second->due - today();
+    return days <= 0 ? tr("Due") : days == 1 ? tr("Tomorrow") : tr("In %1 days").arg(days);
+}
+
+bool MainWindow::learned(int course, int line) const
+{
+    return lineReviews_.contains({courses()[size_t(course)].name, courses()[size_t(course)].lines[size_t(line)].name});
+}
+
+// The line box, the courses with how many of their lines are learned and the chosen course's lines with their
+// states, and the note: the line's notes, else what the line is about, or in a mixed line before its end or without
+// a line what the course is about. On the board a wrong move crossed out, the line's move made with the book's
+// badge, and the move to play: its arrow while learning, else after wrong tries or hints its piece, then the move.
+void MainWindow::refreshOpenings()
+{
+    if (!openings_)
+        return;
+    const bool running = lineIndex_ >= 0, mixed = study_ == Study::MixCourse || study_ == Study::MixAll;
+    lineHintButton_->setEnabled(lineTurn() && study_ != Study::Learn && lineHint_ < 2);
+    lineAgain_->setEnabled(running);
+    nextLine_->setEnabled(lineDone_);
+    nextLine_->setToolTip(study_ == Study::Learn ? tr("Learn the next new line")
+                          : mixed                ? tr("Another line you learned, picked at random")
+                                                 : tr("Practise the next line"));
+    linePlayOn_->setEnabled(lineDone_ && maiaInstalled_);
+    bool anyLearned = false;
+    for (int c = 0; c < int(courses().size()); ++c) {
+        const Course &course = courses()[size_t(c)];
+        int count = 0;
+        for (int l = 0; l < int(course.lines.size()); ++l)
+            count += learned(c, l);
+        anyLearned = anyLearned || count > 0;
+        courseChoice_->setItemText(c, tr("%1 (%2 of %3)").arg(QString::fromStdString(course.name)).arg(count).arg(course.lines.size()));
+        if (c == courseChoice_->currentIndex())
+            mixCourse_->setEnabled(count > 0);
+    }
+    mixAll_->setEnabled(anyLearned);
+    const int shownCourse = courseChoice_->currentIndex();
+    for (int i = 0; shownCourse >= 0 && i < courseLines_->topLevelItemCount(); ++i)
+        courseLines_->topLevelItem(i)->setText(1, lineState(shownCourse, i));
+
+    const Course &course = courses()[size_t(running ? lineCourse_ : std::max(shownCourse, 0))];
+    QString note = QString::fromStdString(course.about);
+    if (running) {
+        const CourseLine &line = course.lines[size_t(lineIndex_)];
+        if (const QString notes = lineNoteText(course, line, board_.plies(), study_ == Study::Learn && !lineDone_); !notes.isEmpty())
+            note = notes;
+        else if (!mixed || lineDone_)
+            note = QString::fromStdString(line.about);
+    }
+    lineNote_->setText(richText(note, textLook(lineNote_, palette().color(QPalette::Base))));
+    if (const QString sheet = sectionSheet("lineFacts"); lineFacts_->styleSheet() != sheet)
+        lineFacts_->setStyleSheet(sheet);
+    if (!running || viewPly_ >= 0)
+        return;
+    if (!wrongMove_.isNull())
+        view_->setBadge(wrongMove_.to, Label::Miss);
+    else if (board_.plies() > 0 && sideAt(board_.plies() - 1) == user_)
+        view_->setBadge(board_.lastMove().to, Label::Book);
+    if (lineTurn()) {
+        const Move next = course.lines[size_t(lineIndex_)].moves[size_t(board_.plies())];
+        const int shown = study_ == Study::Learn ? 2 : lineHint_;
+        if (shown > 0)
+            view_->setHint(next.from, shown >= 2 ? next.to : next.from);
+    }
+}
+
 bool MainWindow::botThinking() const
 {
     return botDelay_->isActive() || maia_->busy() || judging_ != Judging::None;
@@ -2549,7 +2828,8 @@ void MainWindow::moveChosen(int from, int to)
 {
     // a move of the game, one tried again in an earlier position of the review, or one in the review's shown position
     const bool retrying = retryPly_ >= 0;
-    if (puzzles_    ? !puzzleTurn()
+    if (puzzles_     ? !puzzleTurn()
+        : openings_ ? !lineTurn()
         : analysis_ ? editing_
         : retrying  ? !retryMove_.isNull()
         : reviewing_ ? false
@@ -2577,6 +2857,10 @@ void MainWindow::moveChosen(int from, int to)
         puzzleMove(move);
         return;
     }
+    if (openings_) {
+        lineMove(move);
+        return;
+    }
     if (retrying) {
         tryMove(move);
         return;
@@ -2597,23 +2881,9 @@ void MainWindow::moveChosen(int from, int to)
     userMove(move);
 }
 
-// The user's move in a game, and the opponent's reply. In a drill, a move that is not a book move is shown and
-// taken back, and its position kept as missed; a book move at the first try clears it.
+// the user's move in a game, and the opponent's reply
 void MainWindow::userMove(Move m)
 {
-    if (drilling()) {
-        const std::vector<Move> book = drillTree_->moves(board_);
-        if (std::find(book.begin(), book.end(), m) == book.end()) {
-            ++drillWrong_;
-            drillTries_ = std::min(drillTries_ + 1, 2);
-            drillAnswer(false);
-            showWrongMove(m);
-            return;
-        }
-        if (drillTries_ == 0)
-            drillAnswer(true);
-    }
-    drillTries_ = 0;
     opponentOffer_ = userOffered_ = false;
     play(m);
     startBotIfItsTurn();
@@ -2671,10 +2941,7 @@ void MainWindow::play(Move m)
     sans_.push_back(QString::fromStdString(board_.san(m)));
     // on the analysis board the side at the bottom sounds as the user's
     const bool byUser = analysis_ ? mover == (view_->flipped() ? Black : White) : mover == user_;
-    const bool book = drilling();
     board_.makeMove(m);
-    if (book)
-        openingPlies_ = board_.plies();
     if (timed)
         timeLeft_[mover] += incrementMs_;
     if (baseMs_ > 0)
@@ -2719,24 +2986,6 @@ void MainWindow::startBotIfItsTurn()
     botClock_.start();
     maiaError_.clear();
     thinkingMs_.reset();
-    // in a drill, one of the book moves after the reply delay, at random, of those toward a missed position if any are
-    if (drilling()) {
-        askedElo_ = -1;
-        const std::vector<Move> book = drillTree_->moves(board_);
-        const std::set<std::string> missed = duePositions();
-        std::vector<Move> toward;
-        Board after = board_;
-        for (Move m : book) {
-            after.makeMove(m);
-            if (drillTree_->leadsTo(after, missed))
-                toward.push_back(m);
-            after.unmakeMove();
-        }
-        const std::vector<Move> &choices = toward.empty() ? book : toward;
-        botMoved(choices[size_t(QRandomGenerator::global()->bounded(int(choices.size())))]);
-        refresh();
-        return;
-    }
     if (drawsOn())
         judge(Judging::Turn);
     std::string fen;
@@ -2938,7 +3187,7 @@ void MainWindow::refreshLevel()
 
 bool MainWindow::gameOver()
 {
-    return replay_ || puzzles_ || analysis_ || resigned_ || drawAgreed_ || flagged_ || board_.result() != Result::Ongoing;
+    return replay_ || puzzles_ || openings_ || analysis_ || resigned_ || drawAgreed_ || flagged_ || board_.result() != Result::Ongoing;
 }
 
 double MainWindow::userScore()
@@ -3040,51 +3289,6 @@ qint64 MainWindow::moveBudgetMs() const
     return clockSide_ && *clockSide_ != user_ ? searchBudgetMs(timeLeft_[*clockSide_], incrementMs_) : std::numeric_limits<qint64>::max();
 }
 
-bool MainWindow::drillJustDone() const
-{
-    const int after = board_.plies() - openingPlies_;
-    return drillTree_ && !drilling() && (after == 0 || (after == 1 && sideAt(openingPlies_) != user_));
-}
-
-bool MainWindow::drilling() const
-{
-    return drillTree_ && board_.plies() == openingPlies_ && !drillTree_->moves(board_).empty();
-}
-
-std::set<std::string> MainWindow::duePositions() const
-{
-    std::set<std::string> out;
-    const QString name = QString::fromStdString(drillName_);
-    for (const QString &entry : QSettings().value("drillMissed").toStringList())
-        if (const QStringList fields = entry.split('\t'); fields[0] == name && fields.size() >= 2 && savedReview(fields, 2).due <= today())
-            out.insert(fields[1].toStdString());
-    return out;
-}
-
-// The user's answer in the position on the board in the drilled opening, wrong or a book move at the first try:
-// kept for when the position comes back, or no longer.
-void MainWindow::drillAnswer(bool right)
-{
-    const QString name = QString::fromStdString(drillName_), key = QString::fromStdString(positionKey(board_));
-    QSettings settings;
-    QStringList entries = settings.value("drillMissed").toStringList();
-    std::optional<Review> review;
-    for (auto entry = entries.begin(); entry != entries.end();) {
-        if (const QStringList fields = entry->split('\t'); fields[0] == name && fields.value(1) == key) {
-            review = savedReview(fields, 2);
-            entry = entries.erase(entry);
-        } else {
-            ++entry;
-        }
-    }
-    if (const std::optional<Review> next = reviewed(review, right, today()))
-        entries << name + '\t' + key + '\t' + reviewFields(*next);
-    if (entries.isEmpty())
-        settings.remove("drillMissed");
-    else
-        settings.setValue("drillMissed", entries);
-}
-
 // the user's moves after the opening's
 int MainWindow::userMoves() const
 {
@@ -3156,8 +3360,8 @@ void MainWindow::paletteIcons()
 void MainWindow::refresh()
 {
     // the board at the shown move, the later moves taken back, or the position of a move tried again, or a wrong move
-    // in a puzzle or drill, or the position being edited; it only takes moves at the latest position, the move to try,
-    // or on the analysis board or in a review at the shown position
+    // in a puzzle or opening line, or the position being edited; it only takes moves at the latest position, the move
+    // to try, or on the analysis board or in a review at the shown position
     Board shown = shownBoard();
     if (!wrongMove_.isNull() && viewPly_ < 0)
         shown.makeMove(wrongMove_);
@@ -3204,18 +3408,10 @@ void MainWindow::refresh()
     // premoves while the opponent is to move, also before its first move in a waiting game, or while the first of them
     // waits for the opponent's piece to land
     const bool premoveTurn = keepsPremoves && (board_.sideToMove() != user_ || !premoves_.empty());
-    view_->setMovable(retryTurn || analysisTurn || branchTurn ? shown.legalMoves() : userTurn || puzzleTurn() ? board_.legalMoves() : std::vector<Move>{},
+    view_->setMovable(retryTurn || analysisTurn || branchTurn ? shown.legalMoves() : userTurn || puzzleTurn() || lineTurn() ? board_.legalMoves() : std::vector<Move>{},
                       premoveTurn ? board_.premoves(user_, premoves_) : std::vector<Move>{}, user_);
     // while reviewing, the comment says which move is shown
     Status status = analysis_ ? analysisStatus(shown) : gameStatus(result);
-    // a drill just done: how it went, then whose move it is
-    if (drillJustDone() && !over && !reviewing_) {
-        QStringList details{drillWrong_ == 0   ? tr("Without a wrong move.")
-                            : drillWrong_ == 1 ? tr("With 1 wrong move.")
-                                               : tr("With %1 wrong moves.").arg(drillWrong_)};
-        details << (board_.sideToMove() == user_ ? tr("Your move.") : status.title) << status.details;
-        status = {drillWrong_ == 0 ? tr("Drill done!") : tr("Drill done"), details, drillWrong_ == 0 ? Tone::Good : Tone::Draw, QStringLiteral("\u2713")};
-    }
     // a draw offered, or the opponent's answer to the user's offer, until the user's next move
     if (!over && !reviewing_ && board_.sideToMove() == user_) {
         if (judging_ == Judging::Offer)
@@ -3245,7 +3441,7 @@ void MainWindow::refresh()
     std::array<QString, 2> names{};
     if (replay_) {
         names = replayNames_;
-    } else if (!puzzles_ && !analysis_) {
+    } else if (!puzzles_ && !openings_ && !analysis_) {
         const int chosen = maiaElo_->currentData().toInt();
         names[user_] = tr("You");
         names[opposite(user_)] = chosen > 0 ? tr("Maia-3 (%1)").arg(chosen) : QStringLiteral("Maia-3");
@@ -3266,18 +3462,18 @@ void MainWindow::refresh()
         opening_->setText(tag >= 0 ? puzzleTagNames_[size_t(tag)] : QString());
         opening_->setToolTip(tag >= 0 ? tr("The opening of the game the puzzle comes from") : QString());
     }
-    takeBack_->setEnabled(!replay_ && !puzzles_ && !resigned_ && !drawAgreed_ && userMoves() > 0);
+    takeBack_->setEnabled(!replay_ && !puzzles_ && !openings_ && !resigned_ && !drawAgreed_ && userMoves() > 0);
     resign_->setEnabled(!over && !waiting_);
     const bool offered = opponentOffer_ && board_.sideToMove() == user_;
     offerDraw_->setText(offered ? tr("Accept draw") : tr("Offer draw"));
     offerDraw_->setToolTip(offered ? tr("Accept Maia-3's draw offer; your next move declines it")
                                    : tr("Maia-3 accepts when it is not ahead and at most %1 pieces are left")
                                          .arg(drawPieces));
-    offerDraw_->setEnabled(userTurn && !waiting_ && !drilling() && (offered || !userOffered_));
-    save_->setEnabled(!replay_ && !puzzles_ && !analysis_);
+    offerDraw_->setEnabled(userTurn && !waiting_ && (offered || !userOffered_));
+    save_->setEnabled(!replay_ && !puzzles_ && !openings_ && !analysis_);
     statusSave_->setVisible(over && save_->isEnabled());
     review_->setText(reviewing_ ? tr("Close review") : tr("Review game"));
-    review_->setEnabled(reviewing_ || (stockfishInstalled_ && over && !puzzles_ && !analysis_));
+    review_->setEnabled(reviewing_ || (stockfishInstalled_ && over && !puzzles_ && !openings_ && !analysis_));
     review_->setToolTip(reviewing_             ? tr("Leave the review, back to the game")
                         : stockfishInstalled_ ? tr("Stockfish judges every move")
                                               : tr("Stockfish is not installed, see the README."));
@@ -3288,8 +3484,8 @@ void MainWindow::refresh()
         button->setEnabled(canPlayOn());
     setAccent(review_, !reviewing_ && review_->isEnabled());
     // the mode bar
-    QPushButton *mode = puzzles_ ? puzzlesButton_ : analysis_ ? analysisButton_ : playButton_;
-    for (QPushButton *button : {playButton_, puzzlesButton_, analysisButton_}) {
+    QPushButton *mode = puzzles_ ? puzzlesButton_ : openings_ ? openingsButton_ : analysis_ ? analysisButton_ : playButton_;
+    for (QPushButton *button : {playButton_, puzzlesButton_, openingsButton_, analysisButton_}) {
         button->setChecked(button == mode);
         setAccent(button, button == mode);
     }
@@ -3362,21 +3558,9 @@ void MainWindow::refresh()
     QTimer::singleShot(0, moves_, [this] { scrollToShown(); });
     refreshReview(shown);
     refreshPuzzle();
+    refreshOpenings();
     if (analysis_ && !editing_)
         refreshAnalysis(shown);
-    // in a drill, a wrong move crossed out, the book move found with its badge, and after wrong tries the book
-    // move's piece, then the move
-    if (drillTree_ && !over && viewPly_ < 0 && !reviewing_) {
-        const int ply = board_.plies();
-        if (!wrongMove_.isNull())
-            view_->setBadge(wrongMove_.to, Label::Miss);
-        else if (ply > 0 && ply <= openingPlies_ && sideAt(ply - 1) == user_)
-            view_->setBadge(board_.lastMove().to, Label::Book);
-        if (drilling() && drillTries_ > 0 && wrongMove_.isNull() && board_.sideToMove() == user_) {
-            const Move book = drillTree_->moves(board_).front();
-            view_->setHint(book.from, drillTries_ >= 2 ? book.to : book.from);
-        }
-    }
     if (preview) {
         view_->setHint(-1, -1);
         view_->setThreat(-1, -1);
@@ -3467,6 +3651,7 @@ void MainWindow::startAnalysis()
         viewPly_ = -1;
     }
     stopPuzzles();
+    stopOpenings();
     stopBot();
     stopReview();
     stopClock();
@@ -3483,7 +3668,6 @@ void MainWindow::startAnalysis()
     increment_ = 0;
     askedElo_ = -1;
     openingPlies_ = 0;
-    drillTree_.reset();
     premoveDelay_->stop();
     premoves_.clear();
     view_->clearMarks();
@@ -3893,6 +4077,7 @@ QString MainWindow::openText(const std::string &marked, const QString &source, c
     const bool analysing = analysis_;
     stopAnalysis();
     stopPuzzles();
+    stopOpenings();
     stopBot();
     stopReview();
     stopClock();
@@ -3901,7 +4086,6 @@ QString MainWindow::openText(const std::string &marked, const QString &source, c
     board_ = Board();
     board_.setFen(game.startFen);
     openingPlies_ = 0;
-    drillTree_.reset();
     rated_ = false;
     firstSide_ = board_.sideToMove();
     firstMoveNumber_ = board_.fullmoveNumber();
@@ -3957,12 +4141,12 @@ void MainWindow::saveClicked()
 
 void MainWindow::keepGame()
 {
-    if (!QSettings().value("keepGames", false).toBool() || puzzles_ || analysis_ || userMoves() == 0)
+    if (!QSettings().value("keepGames", false).toBool() || puzzles_ || openings_ || analysis_ || userMoves() == 0)
         return;
     KeptGame game;
     game.played = QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm").toStdString();
     game.pgn = writePgn(gameRecord());
-    game.startPly = drillTree_ ? 0 : openingPlies_;
+    game.startPly = openingPlies_;
     if (keptPath_.isEmpty())
         keptPath_ = newKeptPath(historyFolder(), QDateTime::currentDateTime());
     historyError_ = writeKept(keptPath_, game);
@@ -4066,6 +4250,8 @@ MainWindow::Status MainWindow::gameStatus(Result result) const
 {
     if (puzzles_)
         return puzzleStatus();
+    if (openings_)
+        return lineStatus();
     if (replay_)
         return replayStatus_;
     const QString opponent = QStringLiteral("Maia-3");
@@ -4086,13 +4272,6 @@ MainWindow::Status MainWindow::gameStatus(Result result) const
         return board_.sideToMove() == user_ ? loss(tr("Checkmate.")) : win(tr("Checkmate."));
     if (result != Result::Ongoing)
         return draw(drawReason(result));
-    if (drilling()) {
-        if (board_.sideToMove() != user_)
-            return {tr("%1 plays the book move…").arg(opponent), {}, Tone::Busy, {}, maia};
-        if (drillTries_ >= 1)
-            return {tr("Wrong move"), {drillTries_ == 1 ? tr("Its piece is circled.") : tr("The arrow shows it.")}, Tone::Bad, QStringLiteral("\u00d7")};
-        return {tr("Play the book move"), {}, Tone::Good, {}, user_};
-    }
     const QString color = user_ == White ? tr("White") : tr("Black");
     if (waiting_ && !maiaInstalled_)
         return {tr("Maia-3 is missing"), {tr("See the README.")}, Tone::Bad, QStringLiteral("!")};
@@ -4119,7 +4298,7 @@ void MainWindow::reviewClicked()
         refresh();
         return;
     }
-    if (!stockfishInstalled_ || !gameOver() || puzzles_)
+    if (!stockfishInstalled_ || !gameOver() || puzzles_ || openings_)
         return;
     reviewing_ = true;
     stockfishError_.clear();
@@ -4191,11 +4370,10 @@ void MainWindow::stopReview()
     branchShown_ = 0;
 }
 
-// whether the game shows Stockfish's help: any switch of Settings > While playing on, in a game against Maia-3, not
-// in a drill's book moves
+// whether the game shows Stockfish's help: any switch of Settings > While playing on, in a game against Maia-3
 bool MainWindow::helping() const
 {
-    return stockfishInstalled_ && maiaInstalled_ && !reviewing_ && !puzzles_ && !analysis_ && !replay_ && !drilling() &&
+    return stockfishInstalled_ && maiaInstalled_ && !reviewing_ && !puzzles_ && !openings_ && !analysis_ && !replay_ &&
            (liveBar_->isChecked() || liveFeedback_->isChecked() || liveBest_->isChecked() || liveThreat_->isChecked());
 }
 
@@ -5085,8 +5263,9 @@ void MainWindow::showRating()
 // the review's graph, summary, comment, evaluation bar, best move arrow, label badge and buttons
 void MainWindow::refreshReview(const Board &shown)
 {
-    // the game's widgets, the review's or the puzzles'; the others hidden before these are shown, as each show lays out
-    // the window at once, which grows to fit both
+    // the game's widgets, the review's, the puzzles', the opening courses', the analysis board's or the position
+    // editor's; the others hidden before these are shown, as each show lays out the window at once, which grows to fit
+    // both
     // shows Play on instead of Resign once the game is over
     std::vector<QWidget *> play = {gameBox_, newGameBox_, takeBack_, gameOver() ? playOn_ : resign_, review_};
     if (drawsOn())
@@ -5097,11 +5276,12 @@ void MainWindow::refreshReview(const Board &shown)
                                            {gameBox_, reviewBox_, commentBox_, nextKey_, retry_, playOn_, review_},
                                            {puzzleBox_},
                                            {analysisBox_},
-                                           {editorBox_}};
-    const std::vector<QWidget *> &visible = sets[reviewing_ ? 1 : puzzles_ ? 2 : editing_ ? 4 : analysis_ ? 3 : 0];
+                                           {editorBox_},
+                                           {openingsBox_}};
+    const std::vector<QWidget *> &visible = sets[reviewing_ ? 1 : puzzles_ ? 2 : openings_ ? 5 : editing_ ? 4 : analysis_ ? 3 : 0];
     gameBox_->setTitle(reviewing_ ? tr("Review") : QString());
     for (QWidget *widget : std::initializer_list<QWidget *>{gameBox_, newGameBox_, takeBack_, resign_, offerDraw_, playOn_, review_, reviewBox_,
-                                                            commentBox_, nextKey_, retry_, puzzleBox_, analysisBox_, editorBox_})
+                                                            commentBox_, nextKey_, retry_, puzzleBox_, openingsBox_, analysisBox_, editorBox_})
         if (std::find(visible.begin(), visible.end(), widget) == visible.end())
             widget->setVisible(false);
     for (QWidget *widget : visible)

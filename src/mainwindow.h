@@ -7,6 +7,7 @@
 #include <map>
 #include <optional>
 
+#include "courses.h"
 #include "drawresign.h"
 #include "maia.h"
 #include "openings.h"
@@ -40,6 +41,7 @@ class QTabBar;
 class QTableWidget;
 class QTimer;
 class QToolButton;
+class QTreeWidget;
 class Sounds;
 
 // a reason the review gives for a move by `mover`, as a sentence, e.g. "This hangs the knight on c3."
@@ -53,12 +55,10 @@ public:
     ~MainWindow() override;
 
     // Starts a game from the given position, the user playing `user` against Maia-3, with `moves` played from it
-    // already (an opening's line), which Take back does not take back. In a drill of the opening named `drill`, from
-    // the usual position, the moves are not played: the user has to find their side's moves of the lines under the
-    // name, the opponent plays the other side's, and the game goes on where the lines end. With `wait` the game
-    // waits for New game, the user's first move or a premove before the opponent's first move.
+    // already (an opening course's line, or the analysis board's moves), which Take back does not take back. With
+    // `wait` the game waits for New game, the user's first move or a premove before the opponent's first move.
     void newGame(chess::Color user, const std::string &fen = chess::Board::startFen, const std::vector<chess::Move> &moves = {},
-                 const std::string &drill = {}, bool wait = false);
+                 bool wait = false);
     const chess::Board &board() const { return board_; }
     // Maia-3 is finding its move, or holding it back for the reply delay, or Stockfish is judging the position for
     // the opponent's turn or the user's draw offer
@@ -89,6 +89,8 @@ public:
     QRect branchMoveRect(int index) const;
     // the puzzles built into the game, read on first use
     static const chess::PuzzleSet &puzzleSet();
+    // the opening courses built into the game, read on first use
+    static const std::vector<chess::Course> &courses();
     // Shows a puzzle by its index in puzzleSet(), in the puzzles; -1 for none.
     void showPuzzle(int index);
     bool inPuzzles() const { return puzzles_; }
@@ -117,11 +119,10 @@ private:
     void showStatus(const Status &status, bool review);
     TextLook textLook(const QLabel *label, const QColor &background) const;
 
-    void startClicked(bool drill = false);
+    void startClicked();
     // a new game from the settings, waiting or started
-    void setUpGame(bool drill, bool wait);
+    void setUpGame(bool wait);
     void beginGame();
-    void setOpening(int index);
     void puzzlesClicked();
     void fillPuzzleFilters();
     void showDifficultyRanges();
@@ -136,6 +137,28 @@ private:
     bool puzzleTurn() const;
     Status puzzleStatus() const;
     void refreshPuzzle();
+    // the opening courses: a line learned with its moves shown, practised from memory, or practised as one picked at
+    // random of the lines learned in a course or in all of them
+    enum class Study { Learn, Practise, MixCourse, MixAll };
+    void openingsClicked();
+    void showCourse(int course);
+    void startLine(int course, int line, Study study);
+    void mixLine(bool all);
+    void lineMove(chess::Move m);
+    void lineStep();
+    void lineFinished();
+    void nextLineClicked();
+    void lineHintClicked();
+    void stopOpenings();
+    // whether the user can make a move in the line now
+    bool lineTurn() const;
+    Status lineStatus() const;
+    // a line's notes after `ply` of its moves: on the last move, and while learning on the user's next move
+    QString lineNoteText(const chess::Course &course, const chess::CourseLine &line, int ply, bool learn) const;
+    // "New", "Due", "Tomorrow", "In 3 days" or "Mastered"
+    QString lineState(int course, int line) const;
+    bool learned(int course, int line) const;
+    void refreshOpenings();
     void moveChosen(int from, int to);
     int askPromotion(int to, chess::Color side);
     void play(chess::Move m);
@@ -145,13 +168,6 @@ private:
     void stopBot();
     void userMove(chess::Move m);
     void showWrongMove(chess::Move m);
-    // in a drill, before the end of its lines
-    bool drilling() const;
-    // after the end of a drill's lines, before the user's first move after them
-    bool drillJustDone() const;
-    // the positions of the drilled opening where the user's move was wrong that are due to come back
-    std::set<std::string> duePositions() const;
-    void drillAnswer(bool right);
     void takeBack();
     void resign();
     // Draw offers and resigning, with the setting on and Stockfish installed: Stockfish's score of the position on
@@ -550,19 +566,8 @@ private:
     int commentHeadHeight_;
     QComboBox *color_;
     QComboBox *time_;
-    QComboBox *openingChoice_;                   // shows the opening chosen in its dialog
-    std::vector<chess::OpeningLine> openingLines_; // by name
-    int openingIndex_ = -1;                       // in openingLines_, -1 for none
-    int openingPlies_ = 0;                        // the opening's moves at the start of the game, in a drill those found so far
+    int openingPlies_ = 0; // the moves at the start of the game that Take back does not take back
     QPushButton *start_;
-    // a drill: the opening and the moves of its lines, none if the game is not one; its moves so far are the
-    // opening's. The wrong moves made, and the wrong tries at the book move to find now: after one its piece is
-    // shown, after two the move.
-    std::string drillName_;
-    std::optional<chess::OpeningTree> drillTree_;
-    int drillWrong_ = 0;
-    int drillTries_ = 0;
-    QPushButton *drill_;
 
     // the analysis board, and its position editor. Stockfish's lines are asked for each position shown, its
     // start FEN and moves kept to tell when it changes; lines of an earlier one, by id, are dropped.
@@ -598,10 +603,10 @@ private:
     std::array<int, 64> editSquares_{};
     QString editError_;
 
-    // the user's rating against Maia-3. A game counts if it was started with New game or Drill
-    // opening, no move was taken back, each side made a move after the opening, and Maia-3 played every move of the
-    // opponent's after it at one rating. The rating of the opponent's move asked for, -1 for a book move; the rating
-    // of the opponent's moves played, -1 before the first and 0 if not one. The rating is not shown.
+    // the user's rating against Maia-3. A game counts if it was started with New game, no move was taken back, each
+    // side made a move, and Maia-3 played every move of the opponent's at one rating. The rating of the opponent's move
+    // asked for, -1 if none; the rating of the opponent's moves played, -1 before the first and 0 if not one. The
+    // rating is not shown.
     chess::Rating maiaRating_;
     bool rated_ = false;
     int askedElo_ = -1;
@@ -621,7 +626,7 @@ private:
     bool lastMoveWrong_ = false;  // the user's last try
     bool puzzleReview_ = false;   // the puzzle was missed before and is due to come back
     bool noneMissed_ = false;     // shown in New, as no other missed puzzle was due in Missed
-    chess::Move wrongMove_{};     // in a puzzle or a drill, shown until it is taken back
+    chess::Move wrongMove_{};     // in a puzzle or an opening line, shown until it is taken back
     QTimer *puzzleTimer_;         // until the opponent's next move, or the solution's
     QTimer *wrongTimer_;          // until the wrong move is taken back
     chess::Rating puzzleRating_;
@@ -649,4 +654,33 @@ private:
     QPushButton *hint_;
     QPushButton *solution_;
     QPushButton *nextPuzzle_;
+
+    // the opening courses: whether they are shown, the line on the board by its course and its index there (-1 for
+    // none) and how it is played; its wrong moves, the hint shown for the user's next move (1 the piece, 2 the move),
+    // whether a hint was shown, and whether it is done. The lines learned, by course and line name, with when each
+    // comes back, none once mastered; kept for the next run.
+    bool openings_ = false;
+    int lineCourse_ = -1;
+    int lineIndex_ = -1;
+    Study study_ = Study::Learn;
+    int lineWrong_ = 0;
+    int lineHint_ = 0;
+    bool lineHinted_ = false;
+    bool lineDone_ = false;
+    QTimer *lineTimer_; // until the opponent's next move
+    std::map<std::pair<std::string, std::string>, std::optional<chess::Review>> lineReviews_;
+    QPushButton *openingsButton_;
+    QWidget *openingsBox_;
+    QFrame *lineFacts_; // the section around lineNote_
+    QLabel *lineNote_;
+    QPushButton *lineHintButton_;
+    QPushButton *lineAgain_;
+    QPushButton *linePlayOn_;
+    QPushButton *nextLine_;
+    QComboBox *courseChoice_;
+    QTreeWidget *courseLines_;
+    QPushButton *learnLine_;
+    QPushButton *practiseLine_;
+    QPushButton *mixCourse_;
+    QPushButton *mixAll_;
 };

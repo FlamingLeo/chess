@@ -19,6 +19,7 @@ add_executable(chess
     src/board.cpp src/board.h
     src/pgn.cpp src/pgn.h
     src/openings.cpp src/openings.h
+    src/courses.cpp src/courses.h
     src/puzzles.cpp src/puzzles.h
     src/clock.cpp src/clock.h
     src/maia.cpp src/maia.h
@@ -74,6 +75,9 @@ qt_add_resources(chess icons PREFIX "/" FILES
 qt_add_resources(chess openings PREFIX "/" FILES
     openings/a.tsv openings/b.tsv openings/c.tsv openings/d.tsv openings/e.tsv
 )
+
+# the opening courses, checked by courses/check.py
+qt_add_resources(chess courses PREFIX "/" FILES courses/courses.txt)
 
 # puzzles from lichess's puzzle database (public domain), picked by puzzles/select.py
 qt_add_resources(chess puzzles PREFIX "/" FILES puzzles/puzzles.qz)
