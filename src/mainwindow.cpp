@@ -643,6 +643,25 @@ QColor mix(const QColor &a, const QColor &b, double t)
     return QColor::fromRgbF(a.redF() * (1 - t) + b.redF() * t, a.greenF() * (1 - t) + b.greenF() * t, a.blueF() * (1 - t) + b.blueF() * t);
 }
 
+// a floppy disk drawn in `ink`, `size` pixels square, for the save button
+QPixmap floppyPixmap(const QColor &ink, int size, qreal ratio)
+{
+    QPixmap pixmap(QSize(size, size) * ratio);
+    pixmap.setDevicePixelRatio(ratio);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing);
+    // on a grid of 24 units: the body with its top right corner cut off, the shutter at the top with its slot, and the
+    // label at the bottom
+    painter.scale(size / 24.0, size / 24.0);
+    painter.setPen(QPen(ink, 1.6, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin));
+    painter.drawPolygon(QPolygonF{{3.5, 3.5}, {17, 3.5}, {20.5, 7}, {20.5, 20.5}, {3.5, 20.5}});
+    painter.drawRect(QRectF(7.5, 3.5, 8, 5.5));
+    painter.fillRect(QRectF(12, 4.8, 2, 3), ink);
+    painter.drawRect(QRectF(6.5, 13, 11, 7.5));
+    return pixmap;
+}
+
 // the reason for a draw by the rules, as a line under "Draw"
 QString drawReason(Result result)
 {
@@ -704,6 +723,11 @@ MainWindow::MainWindow()
         details.setFont(statusDetail_->font());
         cardLayout->addStrut(title.sizeHint().height() + details.sizeHint().height());
     }
+    // once the game is saved, "Saved" before the save button
+    statusSaved_ = new QLabel(tr("Saved"));
+    statusSaved_->setObjectName("statusSaved");
+    statusSaved_->hide();
+    cardLayout->addWidget(statusSaved_, 0, Qt::AlignVCenter);
     // once the game is over, a button for Save game… at the right
     statusSave_ = new QToolButton;
     statusSave_->setObjectName("statusSave");
@@ -831,7 +855,6 @@ MainWindow::MainWindow()
     save_ = new QAction(tr("Save game…"), this);
     save_->setObjectName("save");
     save_->setShortcut(QKeySequence::Save);
-    save_->setIcon(QIcon::fromTheme("document-save", style()->standardIcon(QStyle::SP_DialogSaveButton)));
     save_->setIconVisibleInMenu(false);
     save_->setToolTip(tr("Save game… (%1)").arg(save_->shortcut().toString(QKeySequence::NativeText)));
     statusSave_->setDefaultAction(save_);
@@ -1958,6 +1981,7 @@ MainWindow::~MainWindow()
 
 void MainWindow::newGame(Color user, const std::string &fen, const std::vector<Move> &moves, bool wait)
 {
+    savedPgn_.clear();
     stopAnalysis();
     stopPuzzles();
     stopOpenings();
@@ -3355,6 +3379,7 @@ void MainWindow::boardLookChanged()
 
 void MainWindow::paletteIcons()
 {
+    save_->setIcon(floppyPixmap(palette().color(QPalette::WindowText), statusSave_->iconSize().width(), devicePixelRatioF()));
     // so that both colours show in a dark look
     for (QAbstractButton *button : editPieces_->buttons()) {
         QIcon icon;
@@ -3475,6 +3500,7 @@ void MainWindow::refresh()
     offerDraw_->setEnabled(userTurn && !waiting_ && (offered || !userOffered_));
     save_->setEnabled(!replay_ && !puzzles_ && !openings_ && !analysis_);
     statusSave_->setVisible(over && save_->isEnabled());
+    statusSaved_->setVisible(statusSave_->isVisibleTo(this) && !savedPgn_.empty() && savedPgn_ == writePgn(gameRecord()));
     review_->setText(reviewing_ ? tr("Close review") : tr("Review game"));
     review_->setEnabled(reviewing_ || (stockfishInstalled_ && over && !puzzles_ && !openings_ && !analysis_));
     review_->setToolTip(reviewing_             ? tr("Leave the review, back to the game")
@@ -4044,6 +4070,9 @@ QString MainWindow::saveGame(const QString &path)
     const QByteArray text = QByteArray::fromStdString(writePgn(gameRecord()));
     if (!file.open(QIODevice::WriteOnly) || file.write(text) != text.size() || !file.commit())
         return tr("Could not save %1: %2").arg(QDir::toNativeSeparators(path), file.errorString());
+    savedPgn_ = text.toStdString();
+    statusSaved_->setToolTip(tr("Saved as %1").arg(QDir::toNativeSeparators(path)));
+    refresh();
     return {};
 }
 
@@ -4077,6 +4106,7 @@ QString MainWindow::openText(const std::string &marked, const QString &source, c
     }
 
     // the whole game, shown from its first position, in the analysis board if it is open
+    savedPgn_.clear();
     const bool analysing = analysis_;
     stopAnalysis();
     stopPuzzles();

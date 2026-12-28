@@ -467,6 +467,8 @@ private:
     QLabel *status_;
     QLabel *statusDetail_;
     QToolButton *statusSave_;
+    QLabel *statusSaved_; // "Saved" beside statusSave_ while the game is as last saved
+    std::string savedPgn_; // the game last saved, as its text; "" if none or a game started since
     QLabel *opening_;
     QTableWidget *moves_;
     QComboBox *maiaElo_; // the user's level first, then the ratings
