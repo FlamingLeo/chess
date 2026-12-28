@@ -697,6 +697,13 @@ MainWindow::MainWindow()
     cardLayout->setSpacing(8);
     cardLayout->addWidget(statusIcon_, 0, Qt::AlignVCenter);
     cardLayout->addLayout(statusTexts, 1);
+    // three lines high, the title and two under it, so the panel below does not move between the states
+    {
+        QLabel title(QStringLiteral("A")), details(QStringLiteral("A<br>A"));
+        title.setFont(status_->font());
+        details.setFont(statusDetail_->font());
+        cardLayout->addStrut(title.sizeHint().height() + details.sizeHint().height());
+    }
     // once the game is over, a button for Save game… at the right
     statusSave_ = new QToolButton;
     statusSave_->setObjectName("statusSave");
@@ -1562,7 +1569,7 @@ MainWindow::MainWindow()
     layout->setMenuBar(menuBar);
     layout->addWidget(view_, 1);
     layout->addWidget(panel);
-    resize(1100, 860);
+    resize(1100, 880);
 
     sounds_ = new Sounds(this);
     botDelay_ = new QTimer(this);
@@ -3423,10 +3430,6 @@ void MainWindow::refresh()
     }
     if (!historyError_.isEmpty())
         status.details << historyError_;
-    if (!reviewing_ && !analysis_ && viewPly_ == 0)
-        status.details << tr("Showing the start position.");
-    else if (!reviewing_ && !analysis_ && viewPly_ > 0)
-        status.details << tr("Showing the position after %1.").arg(markMove(moveName(viewPly_ - 1)));
     if (reviewing_ && !stockfishError_.isEmpty()) {
         status.details << stockfishError_;
     } else if (reviewing_ && !reviewFinished()) {
