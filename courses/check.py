@@ -6,8 +6,8 @@ Run with the Python that Maia-3 is installed with (it has python-chess), isolate
 
 The check goes through each line's moves. A move of the course's side is a problem if Stockfish (depth 18, on one
 thread from an empty hash table, so that runs agree) finds it more than 0.4 pawns worse than the best move, unless
-the side stays a pawn ahead and loses at most one. An opponent move is a problem if Maia-3 gives it less than 5% at
-both 1200 and 1600. The side's move has to be the same wherever a position comes back, and each line has to end
+the side stays a pawn ahead and loses at most one; the moves all lines of a course start with, the opening itself,
+are shown but not counted. An opponent move is a problem if Maia-3 gives it less than 5% at both 1200 and 1600. The side's move has to be the same wherever a position comes back, and each line has to end
 with the side's move. It prints each move's numbers, each line's lichess name, and the number of problems.
 
 The tree shows, from the position after the moves, the opponent's likely replies (at least 10% at 1600, the
@@ -156,13 +156,16 @@ def check(path):
     for course, side, lines in read(path):
         print(f"== {course} ({'white' if side == chess.WHITE else 'black'})")
         own = {}
+        # the moves all lines start with
+        played = [[token for token in moves.split() if not token[0].isdigit()] for _, moves in lines]
+        opening = 0
+        while len(played) > 1 and all(len(p) > opening and p[opening] == played[0][opening] for p in played):
+            opening += 1
         for title, moves in lines:
             board = chess.Board()
             boards = [board.copy()]
             report, name = [], ""
-            for token in moves.split():
-                if token[0].isdigit():
-                    continue
+            for ply, token in enumerate(t for t in moves.split() if not t[0].isdigit()):
                 move = board.parse_san(token)
                 number = f"{board.fullmove_number}{'.' if board.turn == chess.WHITE else '...'}"
                 if board.turn == side:
@@ -175,7 +178,10 @@ def check(path):
                     got = scores(board, side, [move])[move]
                     loss = top - got
                     flag = f"  <-- loses {loss:.2f}" if loss > 0.4 and not (got >= 1.0 and loss <= 1.0) else ""
-                    problems += bool(flag)
+                    if flag and ply < opening:
+                        flag = f"  (loses {loss:.2f}, the opening's move)"
+                    else:
+                        problems += bool(flag)
                     likely = chances(boards, [2000])[2000].get(move, 0)
                     report.append(f"   {number} {token}  {got:+.2f} (best {top:+.2f}) 2000:{likely:.0%}{flag}")
                 else:
