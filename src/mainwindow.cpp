@@ -914,6 +914,13 @@ MainWindow::MainWindow()
     cardLayout->setSpacing(8);
     cardLayout->addWidget(statusIcon_, 0, Qt::AlignVCenter);
     cardLayout->addLayout(statusTexts, 1);
+    // once the game is over, a button for Save game… at the right
+    statusSave_ = new QToolButton;
+    statusSave_->setObjectName("statusSave");
+    statusSave_->setAutoRaise(true);
+    statusSave_->setIconSize(QSize(22, 22));
+    statusSave_->hide();
+    cardLayout->addWidget(statusSave_, 0, Qt::AlignVCenter);
 
     opening_ = new QLabel;
     opening_->setObjectName("opening");
@@ -1034,6 +1041,10 @@ MainWindow::MainWindow()
     save_ = new QAction(tr("Save game…"), this);
     save_->setObjectName("save");
     save_->setShortcut(QKeySequence::Save);
+    save_->setIcon(QIcon::fromTheme("document-save", style()->standardIcon(QStyle::SP_DialogSaveButton)));
+    save_->setIconVisibleInMenu(false);
+    save_->setToolTip(tr("Save game… (%1)").arg(save_->shortcut().toString(QKeySequence::NativeText)));
+    statusSave_->setDefaultAction(save_);
     insightsAction_ = new QAction(tr("Insights…"), this);
     insightsAction_->setObjectName("insights");
 
@@ -3358,6 +3369,7 @@ void MainWindow::refresh()
                                          .arg(drawPieces));
     offerDraw_->setEnabled(userTurn && !waiting_ && !drilling() && (offered || !userOffered_));
     save_->setEnabled(!replay_ && !puzzles_ && !analysis_);
+    statusSave_->setVisible(over && save_->isEnabled());
     review_->setText(reviewing_ ? tr("Close review") : tr("Review game"));
     review_->setEnabled(reviewing_ || (stockfishInstalled_ && over && !puzzles_ && !analysis_));
     review_->setToolTip(reviewing_             ? tr("Leave the review, back to the game")

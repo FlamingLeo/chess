@@ -448,6 +448,7 @@ private:
     QLabel *statusIcon_;
     QLabel *status_;
     QLabel *statusDetail_;
+    QToolButton *statusSave_;
     QLabel *opening_;
     QTableWidget *moves_;
     QComboBox *maiaElo_; // the user's level first, then the ratings
