@@ -1284,7 +1284,7 @@ MainWindow::MainWindow()
     courseLines_->header()->setStretchLastSection(false);
     courseLines_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     courseLines_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
-    courseLines_->setToolTip(tr("Double-click a line to learn it, or to practise it once learned"));
+    courseLines_->setToolTip(tr("Double-click a line to learn it"));
     learnLine_ = new QPushButton(tr("Learn"));
     learnLine_->setObjectName("learnLine");
     learnLine_->setToolTip(tr("Play the line with each of your moves shown and explained"));
@@ -1746,10 +1746,8 @@ MainWindow::MainWindow()
     const auto chosenLine = [this] { return courseLines_->indexOfTopLevelItem(courseLines_->currentItem()); };
     connect(learnLine_, &QPushButton::clicked, this, [this, chosenLine] { startLine(courseChoice_->currentIndex(), chosenLine(), Study::Learn); });
     connect(practiseLine_, &QPushButton::clicked, this, [this, chosenLine] { startLine(courseChoice_->currentIndex(), chosenLine(), Study::Practise); });
-    connect(courseLines_, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem *item) {
-        const int course = courseChoice_->currentIndex(), line = courseLines_->indexOfTopLevelItem(item);
-        startLine(course, line, learned(course, line) ? Study::Practise : Study::Learn);
-    });
+    connect(courseLines_, &QTreeWidget::itemDoubleClicked, this,
+            [this](QTreeWidgetItem *item) { startLine(courseChoice_->currentIndex(), courseLines_->indexOfTopLevelItem(item), Study::Learn); });
     connect(mixCourse_, &QPushButton::clicked, this, [this] { mixLine(false); });
     connect(mixAll_, &QPushButton::clicked, this, [this] { mixLine(true); });
     connect(lineHintButton_, &QPushButton::clicked, this, &MainWindow::lineHintClicked);
