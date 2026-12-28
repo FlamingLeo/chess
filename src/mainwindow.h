@@ -32,6 +32,7 @@ class QComboBox;
 class QFrame;
 class QGroupBox;
 class QLabel;
+class QLineEdit;
 class QPushButton;
 class QRadioButton;
 class QStackedWidget;
@@ -212,6 +213,7 @@ private:
     void saveClicked();
     void openClicked();
     void pasteClicked();
+    void loadInput();
     // The game history: the game that just ended kept in its file, if keeping is on, for a game against Maia-3 with a
     // move of the user's after any book moves; a game ended again after Take back keeps its file. A review of a kept
     // game is added to its file once Stockfish and Maia-3 are done with it.
@@ -582,6 +584,7 @@ private:
     // with Show threat, Stockfish's line where the side that just moved is to move again, from a program of its own
     // (one thread), asked for each position shown as the lines are; unknown until it comes
     QCheckBox *showThreat_;
+    QLineEdit *analysisInput_;
     QLabel *analysisThreatLine_;
     Stockfish *analysisThreatEngine_ = nullptr;
     int analysisThreatId_ = 0;

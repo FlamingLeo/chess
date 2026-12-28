@@ -164,6 +164,7 @@ python3 puzzles/select.py lichess_db_puzzle.csv.zst puzzles/puzzles.qz
 - **Show threat** adds what the side that just moved would play if it could move again: a second Stockfish program, of one thread, searches the position with that side to move (300,000 positions, as the review's threat searches), and its line follows the box in red, its first move a red arrow on the board. There is none while the side to move is in check.
 - **Edit position** sets up a position: pick a piece in the box, then left-click squares to place it, over any piece there; right-click empties a square. **Start position** and **Empty board** reset the board. Set the side to move and castling; a castling box can only be ticked while that king and rook are on their first squares. **Done** analyses the position, with no moves yet. It needs one king for each side, no pawn on the first or last rank, no more pieces than promotions can give (at most 8 pawns a side, and a pawn gone for each piece beyond the starting set, such as a third knight or a second queen), and the side not to move not in check; otherwise the status says what is wrong. **Cancel** goes back to the analysis as it was.
 - **Play on**, beside Edit position, starts a game from the shown position against Maia-3, with the side at the bottom of the board yours.
+- Under them, paste a game in PGN or a position in FEN into the field and press Enter or **Load** to analyse it; text that is neither gets a warning and stays in the field. **Open…** opens a PGN file, as Open game… in the Game menu does.
 
 ## Insights
 

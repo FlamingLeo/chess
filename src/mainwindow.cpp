@@ -1585,6 +1585,27 @@ MainWindow::MainWindow()
     analysisButtons->addWidget(editPosition_);
     analysisButtons->addWidget(analysisPlayOn_);
     analysisLayout->addLayout(analysisButtons);
+    // a game or position to analyse: pasted into the field and loaded with Enter or Load, or opened from a file
+    analysisInput_ = new QLineEdit;
+    analysisInput_->setObjectName("analysisInput");
+    analysisInput_->setPlaceholderText(tr("Paste a game (PGN) or position (FEN)"));
+    analysisInput_->setClearButtonEnabled(true);
+    auto *analysisLoad = new QPushButton(tr("Load"));
+    analysisLoad->setObjectName("analysisLoad");
+    analysisLoad->setToolTip(tr("Analyse the game or position in the field"));
+    analysisLoad->setEnabled(false);
+    auto *analysisOpen = new QPushButton(tr("Open…"));
+    analysisOpen->setObjectName("analysisOpen");
+    analysisOpen->setToolTip(tr("Analyse a game from a PGN file"));
+    connect(analysisInput_, &QLineEdit::textChanged, analysisLoad, [analysisLoad](const QString &text) { analysisLoad->setEnabled(!text.trimmed().isEmpty()); });
+    connect(analysisInput_, &QLineEdit::returnPressed, this, &MainWindow::loadInput);
+    connect(analysisLoad, &QPushButton::clicked, this, &MainWindow::loadInput);
+    connect(analysisOpen, &QPushButton::clicked, this, &MainWindow::openClicked);
+    analysisLayout->addWidget(analysisInput_);
+    auto *loadButtons = new QHBoxLayout;
+    loadButtons->addWidget(analysisLoad);
+    loadButtons->addWidget(analysisOpen);
+    analysisLayout->addLayout(loadButtons);
 
     // the position editor: the piece to place, the side to move, castling, and the usual position or an empty board
     auto *editorBox = new QGroupBox(tr("Edit position"));
@@ -4131,6 +4152,19 @@ void MainWindow::pasteClicked()
         return;
     if (const QString error = openText(text.toStdString(), tr("the pasted text"), tr("Pasted game")); !error.isEmpty())
         QMessageBox::warning(this, tr("Paste game"), error);
+}
+
+// Opens the game or position in the analysis box's field, which empties; says what is wrong if it cannot.
+void MainWindow::loadInput()
+{
+    const QString text = analysisInput_->text();
+    if (text.trimmed().isEmpty())
+        return;
+    if (const QString error = openText(text.toStdString(), tr("the pasted text"), tr("Pasted game")); !error.isEmpty()) {
+        QMessageBox::warning(this, tr("Load game"), error);
+        return;
+    }
+    analysisInput_->clear();
 }
 
 void MainWindow::openClicked()
