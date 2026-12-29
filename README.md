@@ -45,7 +45,7 @@ If that folder exists (`$XDG_DATA_HOME/syzygy` if that is set), the game gives i
 
 ## Playing
 
-The buttons at the top of the column choose what the board is for: **Play** (games against Maia-3), **Puzzles**, **Study** (openings and coordinates) or **Analysis**. Under the moves are ◀, ▶ and **Flip board**, then the boxes of the mode: in Play, one with the game's buttons and one with the choices for a new game. The **Game** menu has New game, Open game…, Paste game…, Save game…, Insights… and Quit (Ctrl+Q); the **Settings** menu has the settings below.
+The buttons at the top of the column choose what the board is for: **Play** (games against Maia-3), **Puzzles**, **Study** (openings, checkmates and coordinates) or **Analysis**. Under the moves are ◀, ▶ and **Flip board**, then the boxes of the mode: in Play, one with the game's buttons and one with the choices for a new game. The **Game** menu has New game, Open game…, Paste game…, Save game…, Insights… and Quit (Ctrl+Q); the **Settings** menu has the settings below.
 
 - Move a piece by clicking it and then its target square, or by dragging it. Dots show where it can go, rings show captures. Any of your pieces can be picked up, also one that cannot move.
 - When a pawn reaches the last rank, pick the new piece from the column that opens.
@@ -112,7 +112,7 @@ python3 puzzles/select.py lichess_db_puzzle.csv.zst puzzles/puzzles.qz
 
 ## Study
 
-**Study** has topics, chosen in the **Topic** list at the top of the box at the bottom: **Openings** and **Coordinates**. The topic is kept for the next run. **Play** goes back to a new game, as do Puzzles, Analysis and opening or pasting a game.
+**Study** has topics, chosen in the **Topic** list at the top of the box at the bottom: **Openings**, **Checkmates** and **Coordinates**. The topic is kept for the next run. **Play** goes back to a new game, as do Puzzles, Analysis and opening or pasting a game.
 
 ### Openings
 
@@ -131,6 +131,18 @@ The courses are in `courses/courses.txt`, where the file's first lines describe 
 ```sh
 "$(dirname "$(readlink -f ~/.local/bin/maia3-uci)")/python" -I courses/check.py
 ```
+
+### Checkmates
+
+The **Checkmates** topic teaches the basic mates against a lone king, in lessons of a few stages each: **Two rooks** (the ladder), **Queen** and **Rook** (the final mate, shrinking the box, the whole mate), **Two bishops** (the final mate, the whole mate) and **Bishop and knight** (the final mate, from the wrong corner, the whole mate). It shows the **Stage** box, with the notes, Hint, Again and Next stage, over **Choose a lesson**, with the topic, the lesson, its stages and the ways to play one. The squares Black's king can reach without stepping onto an attacked square, its box, are tinted blue; with the bishop and knight, which drive the king without a box, the two corners where mate is possible are ringed instead.
+
+- The lesson list shows how many of its stages you learned or did, e.g. "Queen (1 of 3)". Each stage shows its state: New, Learned, Done or e.g. "Done 3×". Double-click a stage to learn it.
+- **Learn** plays the stage's line with its notes, as in the Openings topic: Black's moves come after a moment, a blue arrow shows each of yours, and another move gets a red cross and is taken back.
+- **Practise** starts from a new position like the stage's: the same pieces, Black's king in the same kind of place (a corner, the edge or the middle) and mate at most two moves nearer. Black holds out as long as possible. Any move that keeps a forced mate counts. When it lets the king out of the box or makes the mate two or more moves slower, the box says so and names the method's move, e.g. "Qc5+ wins too, but isn't the method: the king got out of the box. After Kb2 the king would have stayed in." A move that would be stalemate, leaves a piece to be taken or gives up the forced mate gets a red cross and is taken back, and the box says why. **Hint** rings the piece to move, pressed again it shows the move.
+- The status counts your moves against a limit, e.g. "Move 7 of 15": the fastest mate, half as many again and two more, at most 50. At the end it says e.g. "Mated in 12 moves (fastest: 9)": "Mate!" in green without a wrong move or a hint, which counts as done, else "Mate" in grey with how many; past the limit, "Out of moves". **Again** starts from the same position; **Next stage** goes on to the next stage, or the next lesson's first, learning or practising as before.
+- For practice, every position of the lesson's pieces is worked out with its moves to mate when the topic or a lesson is chosen, one lesson at a time: under 0.1 s for the queen or the rook, about 2 to 3 s for the others. Until then the status says "Preparing".
+
+The lessons are in `courses/checkmates.txt`, in the format of the opening courses, each stage a line with the position it starts from.
 
 ### Coordinates
 
@@ -212,9 +224,10 @@ The **Coordinates** topic trains the squares' names, with three drills: **Find t
 - `src/board.*`: rules, move generation, FEN and move notation
 - `src/pgn.*`: reading and writing games as PGN, and splitting files with several games
 - `src/openings.*`: opening names by position and each name's line
-- `src/courses.*`: reading the opening courses
+- `src/courses.*`: reading the opening courses and the checkmate lessons
 - `src/coordinates.*`: the coordinates drills' tricks and the notes after wrong answers
-- `src/studytopic.h`, `src/coordinatestopic.*`: the Study mode's topics besides the openings, and the coordinates trainer
+- `src/studytopic.h`, `src/coordinatestopic.*`, `src/checkmatestopic.*`: the Study mode's topics besides the openings, the coordinates trainer and the checkmate lessons
+- `src/mates.*`: the basic mates' positions with their moves to mate, the king's box, and how practice judges a move
 - `courses/check.py`: checking the opening courses' lines with Stockfish and Maia-3
 - `src/puzzles.*`: reading the puzzles, which moves solve them, the puzzle rating, picking a puzzle and when a missed puzzle or an opening line comes back
 - `puzzles/select.py`: picking the puzzles from lichess's puzzle database

@@ -1,0 +1,231 @@
+# Checkmate lessons, written as the opening courses in courses.txt: each lesson a course for White, each stage a line
+# with a "fen" field, the position it starts from, before its moves. Practice starts from a position like the stage's
+# start: the same pieces, Black's king in the same kind of place (a corner, the edge or the middle) and mate up to
+# two moves nearer. Each of White's moves mates as fast as the method allows, and each of Black's holds out longest.
+
+course Two rooks
+side white
+about Two rooks mate without help from the king. One rook keeps the king off a rank, the other checks on the next
+    one, and they take turns until the king is on the edge.
+
+line The ladder
+about The rooks take turns: one cuts off a rank, the other checks on the next. When the king comes near a rook, that
+    rook moves to the far side of the board, out of reach.
+fen 8/8/8/2k5/8/8/7R/6RK w - - 0 1
+moves 1. Rh4 {The rook cuts off the 4th rank: the king cannot go below it. [%cal Gh4a4]} Kd5
+    2. Rg5+ {Check on the 5th rank: the king has to go up. [%cal Rg5d5,Gh4a4]} Ke6
+    3. Rh6+ {The other rook checks on the 6th rank. [%cal Rh6e6,Gg5a5]} Kf7
+    4. Ra5 {Rg7+ would put the rook next to the king, which would take it. The rook goes to the far side first.
+    [%cal Ya5a7]} Kg7 {The king goes for the other rook.}
+    5. Rb6 {That rook goes to the far side too, still keeping the 6th rank. [%cal Gb6h6]} Kf7
+    6. Ra7+ {Check on the 7th rank. [%cal Ra7f7,Gb6h6]} Ke8
+    7. Rb8# {Mate: one rook checks on the 8th rank, the other keeps the king off the 7th. [%cal Rb8e8,Ga7h7]}
+
+course Queen
+side white
+about A queen and king mate a lone king on the edge. The queen shrinks the box the king can move in, best from a
+    knight's move away, and the king comes up for the mate. Careful with stalemate: the lone king must always have a
+    move, or the game is a draw.
+
+line Final mate
+about The queen keeps the king in the corner, on h8 and h7. The white king walks over, and the queen mates beside
+    it.
+fen 7k/8/8/6Q1/8/8/8/4K3 w - - 0 1
+moves 1. Ke2 {The queen cannot mate alone: the king has to come. Black's king can only go between h8 and h7.
+    [%csl Yh8,Yh7]} Kh7
+    2. Ke3 Kh8
+    3. Ke4 {Careful: with the king on h8, Qg6 would be stalemate, as the king would have no move and not be in
+    check.} Kh7
+    4. Ke5 Kh8
+    5. Kf6 {The king is close enough to protect g7. [%cal Gf6g7]} Kh7
+    6. Qg7# {Mate: the king protects the queen. [%cal Gf6g7]}
+
+line Shrink the box
+about The squares the king can reach without stepping onto an attacked square are its box, tinted on the board. A
+    queen a knight's move from the king shrinks the box without giving check. Once the king is in a corner, the white
+    king comes for the mate.
+fen 8/8/8/2k5/8/3K4/8/7Q w - - 0 1
+moves 1. Qe4 {The queen takes the 4th rank and the e-file: the king is left with the corner above and to the left.
+    [%cal Ge4a4,Ge4e8]} Kd6
+    2. Kc4 {The king comes up to help.} Kc7
+    3. Qe6 {A knight's move from the king: the box shrinks to six squares. [%cal Ge6a6,Ge6e8]} Kb7
+    4. Qd6 {Again a knight's move away. [%cal Gd6a6,Gd6d8]} Ka7
+    5. Qc6 {Now the king can only go between a7 and b8. Time for the king to come.} Kb8
+    6. Kc5 Ka7
+    7. Qb5 {The queen makes room on c6 for the king and still keeps the box: a7 and a8. [%cal Yc5c6]} Ka8
+    8. Kc6 {Not Qb6, which would be stalemate: the king would have no move and not be in check.} Ka7
+    9. Qb7# {Mate: the king protects the queen. [%cal Gc6b7]}
+
+line Whole mate
+about From the start: the queen shrinks the box from a knight's move away, the king walks up, and the two mate
+    together.
+fen 8/8/8/4k3/8/8/8/KQ6 w - - 0 1
+moves 1. Qd3 {The queen takes the d-file and the 3rd rank. [%cal Gd3d8,Gd3h3]} Ke6
+    2. Qd4 {A knight's move from the king: the box gets smaller. [%cal Gd4d8,Gd4h4]} Kf5
+    3. Ka2 {The box is small, so the king sets off. [%cal Ya2c4]} Ke6
+    4. Kb3 Kf5
+    5. Kc4 Ke6
+    6. Qd5+ {The king is close enough to protect the queen, so the queen can push the king back. [%cal Gc4d5]} Kf6
+    7. Kc5 Kg6
+    8. Qe5 {A knight's move from the king again. [%cal Ge5e8,Ge5h5]} Kf7
+    9. Kd5 Kg6
+    10. Ke6 {The king heads for f6, next to the corner. [%cal Ye6f6]} Kh7
+    11. Qg5 {The king is caught on h7 and h8. Careful: with the king on h8, Qg6 would be stalemate.} Kh8
+    12. Kf6 {Now the king protects g7. [%cal Gf6g7]} Kh7
+    13. Qg7# {Mate.}
+
+course Rook
+side white
+about A rook and king mate a lone king on the edge. The rook cuts the king off along a rank or file, and the white
+    king comes up to protect the rook or to stand opposite the black king, so the rook can take away another rank.
+
+line Final mate
+about The rook keeps the king on the back rank. The white king follows, and when the two kings stand opposite each
+    other, the rook mates on the back rank.
+fen 4k3/R7/8/4K3/8/8/8/8 w - - 0 1
+moves 1. Kd6 {The rook keeps the king on the 8th rank, and the king comes up. [%cal Ga7h7]} Kf8
+    2. Ke6 {The king follows along the 6th rank.} Kg8
+    3. Kf6 Kh8
+    4. Kg6 {Black's king has only g8 left, in front of White's. [%csl Yg8]} Kg8
+    5. Ra8# {Mate: with the kings opposite each other, the king cannot leave the 8th rank. [%cal Ra8g8]}
+
+line Shrink the box
+about The rook cuts off the king, and the box shrinks each time the white king is close enough to protect the rook
+    on the next rank.
+fen 8/8/8/3k4/8/8/2K5/7R w - - 0 1
+moves 1. Kd3 {The king comes up first.} Ke5
+    2. Rh5+ {A check along the 5th rank. [%cal Rh5e5]} Ke6
+    3. Kd4 Kf6
+    4. Re5 {The rook moves closer, protected by the king: the box shrinks to nine squares. [%cal Gd4e5]} Kf7
+    5. Kd5 {The king walks up beside the rook.} Kf6
+    6. Kd6 Kf7
+    7. Re6 {Another rank, again protected by the king. [%cal Gd6e6]} Kf8
+    8. Re7 {The king is held on the back rank now. [%cal Ge7a7]} Kg8
+    9. Ke6 Kf8
+    10. Kf6 Kg8
+    11. Kg6 Kf8
+    12. Re6 {A waiting move: the king has only g8 left, in front of White's king. [%csl Yg8]} Kg8
+    13. Re8# {Mate on the back rank, with the kings opposite each other. [%cal Re8g8]}
+
+line Whole mate
+about From the start: the rook cuts off the king along a rank and a file, the king walks up, and rank by rank the
+    box shrinks until the mate on the edge.
+fen 8/8/8/4k3/8/8/8/K6R w - - 0 1
+moves 1. Rh4 {The rook cuts off the 4th rank. [%cal Gh4a4]} Kd5
+    2. Rg4 {The rook keeps the 4th rank and takes the g-file too. [%cal Gg4g8]} Ke5
+    3. Kb2 {The king sets off. [%cal Yb2d3]} Kd5
+    4. Kc2 Ke5
+    5. Rc4 {The rook takes the c-file as well. [%cal Gc4c8]} Kd5
+    6. Kd3 Ke5
+    7. Rd4 {Protected by the king, the rook takes the d-file. [%cal Gd3d4]} Ke6
+    8. Ke4 {The king stands in the rook's way for a moment, to come closer.} Kf6
+    9. Rd3 {The rook steps out of the king's way.} Ke6
+    10. Rd5 {Protected by the king, the rook takes the 5th rank. [%cal Ge4d5]} Kf6
+    11. Re5 Kg6
+    12. Rf5 Kg7
+    13. Ke5 Kg6
+    14. Ke6 Kg7
+    15. Rf6 {Another rank. [%cal Ge6f6]} Kg8
+    16. Rf7 {The king is held on the back rank now. [%cal Gf7a7]} Kh8
+    17. Kf6 Kg8
+    18. Kg6 {Black's king has only h8 left. [%csl Yh8]} Kh8
+    19. Rf8# {Mate on the back rank. [%cal Rf8h8]}
+
+course Two bishops
+side white
+about Two bishops and the king mate in a corner. Side by side, the bishops' diagonals make a wall the king cannot
+    cross. With the king's help they push the black king to the edge and into a corner.
+
+line Final mate
+about The king is in the corner. The bishops take away the last squares, and the king helps.
+fen 7k/8/5K2/8/4B3/4B3/8/8 w - - 0 1
+moves 1. Bh6 {The dark-squared bishop takes g7: the king is left with h8 and g8. [%cal Gh6g7]} Kg8
+    2. Kg6 {The king comes closer: Black's king can only go back to h8.} Kh8
+    3. Bg7+ {Check: the king has to go to g8. [%cal Rg7h8]} Kg8
+    4. Bd5# {Mate: the other bishop checks along the diagonal. [%cal Rd5g8]}
+
+line Whole mate
+about From the start: the bishops stand side by side in the middle, and with the king they push the black king
+    into a corner.
+fen 8/8/8/4k3/8/8/8/2B1KB2 w - - 0 1
+moves 1. Be3 {The bishops head for the middle. [%cal Yf1e4]} Ke4
+    2. Kf2 Ke5
+    3. Bd3 Ke6
+    4. Be4 {The bishops stand side by side on e3 and e4: their diagonals make a wall the king cannot cross.} Ke5
+    5. Kf3 {The king comes up behind the bishops.} Ke6
+    6. Bf4 Kf6
+    7. Kg4 Ke6
+    8. Kg5 Kd7
+    9. Kf6 {The king pushes the black king toward the a8 corner.} Kc8
+    10. Bc6 {The light-squared bishop takes b7 and d7. [%cal Gc6b7,Gc6d7]} Kd8
+    11. Bd6 {The dark-squared bishop takes c7 and e7. [%cal Gd6c7,Gd6e7]} Kc8
+    12. Ke6 Kd8
+    13. Kd5 Kc8
+    14. Kc5 Kd8
+    15. Kb6 {The king is in place, next to the corner.} Kc8
+    16. Be7 Kb8
+    17. Bd7 Ka8
+    18. Be6 {Not Bd6 yet: with the king on a8, that would be stalemate.} Kb8
+    19. Bd6+ {Check: the king has to go to a8. [%cal Rd6b8]} Ka8
+    20. Bd5# {Mate: the other bishop checks along the long diagonal. [%cal Rd5a8]}
+
+course Bishop and knight
+side white
+about The hardest of the basic mates, which can take more than 30 moves. Mate is only possible in a corner of the
+    bishop's colour, ringed on the board. A king that runs to the other corner is driven along the edge to the right
+    one.
+
+line Final mate
+about The king is in a corner of the bishop's colour. The king and bishop take away the squares, and the knight gives
+    the last check.
+fen 7k/8/5K2/8/8/2B5/8/4N3 w - - 0 1
+moves 1. Bb4 {The bishop heads for f8, to take g7. [%cal Yb4f8]} Kh7
+    2. Bf8 {The bishop takes g7. [%cal Gf8g7]} Kg8
+    3. Ke7 Kh8
+    4. Kf7 {The king takes g8 and g6: Black's king can only go between h8 and h7.} Kh7
+    5. Nf3 {The knight comes for the last check. [%cal Yf3g5]} Kh8
+    6. Bg7+ {Check: the king has to go to h7. [%cal Rg7h8]} Kh7
+    7. Ng5# {Mate: the knight checks, the bishop and king take every other square. [%cal Rg5h7]}
+
+line From the wrong corner
+about The king is in a8, a corner of the other colour, where mate is not possible. The knight and bishop take turns
+    to keep the king on the edge, and the king walks along with them, until the black king is in h8.
+fen k7/8/2K5/8/3N1B2/8/8/8 w - - 0 1
+moves 1. Ne6 {The knight heads for c7 to drive the king out of the corner. [%cal Ye6c7]} Ka7
+    2. Nc7 {The king cannot go back to a8 or b6. [%cal Gc7a8]} Kb8
+    3. Be3 {The bishop heads for a7, to take b8 away. [%cal Ye3a7]} Kc8
+    4. Ba7 {Now the king has to go along the edge toward h8. [%cal Ga7b8]} Kd8
+    5. Nd5 {The knight follows, to take e7 and c7. [%cal Gd5e7,Gd5c7]} Ke8
+    6. Bd4 Kf7
+    7. Nf4 Ke7
+    8. Kc7 Ke8
+    9. Bf6 {The bishop takes e7 and g7. [%cal Gf6e7,Gf6g7]} Kf7
+    10. Bg5 Ke8
+    11. Kc8 Kf7
+    12. Kd8 Kf8
+    13. Bf6 Kf7
+    14. Be7 Kg8
+    15. Ke8 {The king keeps the black king near h8. [%cal Ye8f7]} Kg7
+    16. Bg5 Kg8
+    17. Ne6 Kh7
+    18. Kf7 {The king takes g8 and g6.} Kh8
+    19. Bf4 Kh7
+    20. Nf8+ {Check: the king has to go to h8. [%cal Rf8h7]} Kh8
+    21. Be5# {Mate in the corner of the bishop's colour. [%cal Re5h8]}
+
+line Whole mate
+about From the start: the king, bishop and knight drive the black king to the edge. It runs to a8, a corner of the
+    wrong colour, and is driven along the 8th rank to h8.
+fen 8/8/8/4k3/8/8/8/2B1K1N1 w - - 0 1
+moves 1. Kf2 Ke4 2. Ne2 Ke5 3. Kf3 Kd5 4. Bf4 {The pieces come up together.} Kc5
+    5. Ke4 Kc6
+    6. Nd4+ Kb6
+    7. Kd5 Kb7
+    8. Kc5 Ka7
+    9. Kc6 Ka8 {The king runs to a8, a corner where mate is not possible with a dark-squared bishop.}
+    10. Ne6 Ka7 11. Nc7 Kb8 12. Be3 Kc8
+    13. Ba7 {The king has to go along the edge toward h8. [%cal Ga7b8]} Kd8
+    14. Nd5 Ke8 15. Bd4 Kf7 16. Nf4 Ke7 17. Kc7 Ke8 18. Bf6 Kf7 19. Bg5 Ke8 20. Kc8 Kf7 21. Kd8 Kf8 22. Bf6 Kf7
+    23. Be7 Kg8 24. Ke8 Kg7 25. Bg5 Kg8 26. Ne6 Kh7 27. Kf7 Kh8 28. Bf4 Kh7
+    29. Nf8+ {Check: the king has to go to h8. [%cal Rf8h7]} Kh8
+    30. Be5# {Mate in the corner of the bishop's colour. [%cal Re5h8]}

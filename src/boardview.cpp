@@ -156,6 +156,15 @@ void BoardView::setPrompt(const QString &prompt)
     update();
 }
 
+void BoardView::setTinted(uint64_t squares, const QColor &color)
+{
+    if (tinted_ == squares && tintColor_ == color)
+        return;
+    tinted_ = squares;
+    tintColor_ = color;
+    update();
+}
+
 void BoardView::setEditing(bool editing)
 {
     editing_ = editing;
@@ -616,6 +625,8 @@ void BoardView::paintEvent(QPaintEvent *)
         const QRectF r = squareRect(sq);
         if (look.source.isNull() && !blank_)
             p.fillRect(r, (fileOf(sq) + rankOf(sq)) % 2 == 0 ? dark : light);
+        if (tinted_ >> sq & 1)
+            p.fillRect(r, tintColor_);
         if (!lastMove_.isNull() && (sq == lastMove_.from || sq == lastMove_.to))
             p.fillRect(r, moveColor(sq));
         if (std::any_of(premoves_.begin(), premoves_.end(), [sq](Move m) { return sq == m.from || sq == m.to; }))

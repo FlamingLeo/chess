@@ -21,6 +21,7 @@ add_executable(chess
     src/openings.cpp src/openings.h
     src/courses.cpp src/courses.h
     src/coordinates.cpp src/coordinates.h
+    src/mates.cpp src/mates.h
     src/puzzles.cpp src/puzzles.h
     src/clock.cpp src/clock.h
     src/maia.cpp src/maia.h
@@ -36,6 +37,7 @@ add_executable(chess
     src/history.cpp src/history.h
     src/insightswindow.cpp src/insightswindow.h
     src/mainwindow.cpp src/mainwindow.h
+    src/checkmatestopic.cpp src/checkmatestopic.h
     src/coordinatestopic.cpp src/coordinatestopic.h
     src/studytopic.h
     src/moveline.cpp src/moveline.h
@@ -79,8 +81,8 @@ qt_add_resources(chess openings PREFIX "/" FILES
     openings/a.tsv openings/b.tsv openings/c.tsv openings/d.tsv openings/e.tsv
 )
 
-# the opening courses, checked by courses/check.py
-qt_add_resources(chess courses PREFIX "/" FILES courses/courses.txt)
+# the opening courses, checked by courses/check.py, and the checkmate lessons
+qt_add_resources(chess courses PREFIX "/" FILES courses/courses.txt courses/checkmates.txt)
 
 # puzzles from lichess's puzzle database (public domain), picked by puzzles/select.py
 qt_add_resources(chess puzzles PREFIX "/" FILES puzzles/puzzles.qz)

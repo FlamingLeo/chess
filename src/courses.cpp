@@ -77,6 +77,8 @@ std::string takeArrows(std::string &note, std::vector<NoteArrow> &arrows)
 std::string readMoves(const std::string &text, CourseLine &line, Course &course)
 {
     Board board;
+    if (!line.fen.empty())
+        board.setFen(line.fen);
     std::string pendingKey; // of the last move, for a note after it
     for (size_t i = 0; i < text.size();) {
         const char c = text[i];
@@ -197,6 +199,14 @@ std::string readCourses(const std::string &text, std::vector<Course> &courses)
                 return error;
             courses.back().lines.emplace_back().name = field.value;
             lineRow = field.row;
+        } else if (field.word == "fen") {
+            if (lineRow == 0)
+                return where + "a position before the first line of the course";
+            if (!courses.back().lines.back().moves.empty())
+                return where + "a position after the line's moves";
+            if (Board board; !board.setFen(field.value))
+                return where + field.value + " is not a position that can be set up";
+            courses.back().lines.back().fen = field.value;
         } else if (field.word == "moves") {
             if (lineRow == 0)
                 return where + "moves before the first line of the course";

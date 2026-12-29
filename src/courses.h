@@ -8,10 +8,11 @@
 
 namespace chess {
 
-// a line of an opening course: its moves from the usual starting position
+// a line of a course: its moves from the usual starting position, or from a position of its own
 struct CourseLine {
     std::string name;  // e.g. "Against 4...d6"
     std::string about; // what happens in it
+    std::string fen;   // the position it starts from, "" for the usual one
     std::vector<Move> moves;
 };
 

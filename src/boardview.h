@@ -48,6 +48,9 @@ public:
     bool blank() const { return blank_; }
     void setPrompt(const QString &prompt);
     QString prompt() const { return prompt_; }
+    // squares filled with a colour of their own, one bit per square, a1 the lowest: for the box a king is kept in
+    void setTinted(uint64_t squares, const QColor &color = {});
+    uint64_t tinted() const { return tinted_; }
     bool lighter() const { return lighter_; }
     // The squares of every board: an image of boards/, its top left square a light one, or two colours, the light
     // and dark squares', at first the first preset's. Lighter squares are a fifth of the way to white.
@@ -198,6 +201,8 @@ private:
     bool editing_ = false;
     bool lighter_ = false;
     bool coordinatesShown_ = true;
+    uint64_t tinted_ = 0;
+    QColor tintColor_;
     bool blank_ = false;
     QString prompt_;
     int selected_ = -1;

@@ -58,6 +58,7 @@
 #include "boardlook.h"
 #include "boardview.h"
 #include "checklist.h"
+#include "checkmatestopic.h"
 #include "clock.h"
 #include "coordinatestopic.h"
 #include "evalgraph.h"
@@ -917,7 +918,7 @@ MainWindow::MainWindow()
     puzzlesButton_->setToolTip(tr("Solve puzzles"));
     studyButton_ = new QPushButton(tr("Study"));
     studyButton_->setObjectName("study");
-    studyButton_->setToolTip(tr("Learn and practise openings and coordinates"));
+    studyButton_->setToolTip(tr("Learn and practise openings, checkmates and coordinates"));
     analysisButton_ = new QPushButton(tr("Analysis"));
     analysisButton_->setObjectName("analysis");
     analysisButton_->setToolTip(tr("Analyse positions with Stockfish"));
@@ -1318,13 +1319,14 @@ MainWindow::MainWindow()
     topicChoice_ = new QComboBox;
     topicChoice_->setObjectName("topic");
     topicChoice_->addItem(tr("Openings"));
-    topics_ = {new CoordinatesTopic(view_, this)};
+    topics_ = {new CheckmatesTopic(view_, this), new CoordinatesTopic(view_, this)};
     for (StudyTopic *topic : topics_) {
         topicChoice_->addItem(topic->name());
         connect(topic, &StudyTopic::changed, this, [this, topic] {
             if (topic == topic_)
                 refresh();
         });
+        connect(topic, &StudyTopic::sound, this, [this](Sound sound) { sounds_->play(sound); });
     }
     topicChoice_->setCurrentIndex(std::max(0, topicChoice_->findText(QSettings().value("studyTopic").toString())));
     courseChoice_ = new QComboBox;
@@ -1421,7 +1423,14 @@ MainWindow::MainWindow()
     auto *chooseLayout = new QVBoxLayout(chooseBox_);
     auto *topicLabel = new QLabel(tr("Topic:"));
     auto *courseLabel = new QLabel(tr("Course:"));
-    const int labelWidth = std::max(topicLabel->sizeHint().width(), courseLabel->sizeHint().width());
+    std::vector<QLabel *> rowLabels{topicLabel, courseLabel};
+    for (StudyTopic *topic : topics_)
+        for (QLabel *label : topic->chooser()->findChildren<QLabel *>())
+            if (label->property("rowLabel").toBool())
+                rowLabels.push_back(label);
+    int labelWidth = 0;
+    for (QLabel *label : rowLabels)
+        labelWidth = std::max(labelWidth, label->sizeHint().width());
     auto *topicRow = new QHBoxLayout;
     topicRow->addWidget(topicLabel);
     topicRow->addWidget(topicChoice_, 1);
@@ -1433,7 +1442,7 @@ MainWindow::MainWindow()
     courseRow->addWidget(courseLabel);
     courseRow->addWidget(courseChoice_, 1);
     courseLayout->addLayout(courseRow);
-    for (QLabel *label : {topicLabel, courseLabel})
+    for (QLabel *label : rowLabels)
         label->setFixedWidth(labelWidth);
     courseLayout->addWidget(courseLines_);
     auto *studyButtons = new QHBoxLayout;
@@ -2644,6 +2653,8 @@ void MainWindow::refreshTopic()
     QFrame *notes = topic_->notesSection();
     if (const QString sheet = sectionSheet(qPrintable(notes->objectName())); notes->styleSheet() != sheet)
         notes->setStyleSheet(sheet);
+    if (QLabel *label = topic_->notesLabel())
+        label->setText(richText(topic_->notes(), textLook(label, palette().color(QPalette::Base))));
 }
 
 void MainWindow::refreshModeBar()
@@ -3045,6 +3056,8 @@ bool MainWindow::botThinking() const
 void MainWindow::moveChosen(int from, int to)
 {
     // a move of the game, one tried again in an earlier position of the review, or one in the review's shown position
+    if (topic_)
+        return;
     const bool retrying = retryPly_ >= 0;
     if (puzzles_     ? !puzzleTurn()
         : openings_ ? !lineTurn()
