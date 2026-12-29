@@ -76,6 +76,12 @@ double standardDeviation(const std::vector<double> &values)
 
 } // namespace
 
+Evaluation lineAfter(const EngineLine &line)
+{
+    const Score score = line.score.mate ? Score{true, line.score.value > 0 ? 1 - line.score.value : -line.score.value} : Score{false, -line.score.value};
+    return {EngineLine{score, line.moves.empty() ? std::vector<Move>{} : std::vector<Move>(line.moves.begin() + 1, line.moves.end())}};
+}
+
 double winPercent(Score score)
 {
     const int cp = score.mate ? (score.value > 0 ? 1000 : -1000) : std::clamp(score.value, -1000, 1000);

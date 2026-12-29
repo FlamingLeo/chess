@@ -34,6 +34,9 @@ struct EngineLine {
 // there is one line without moves: checkmate (mate 0) or stalemate (0).
 using Evaluation = std::vector<EngineLine>;
 
+// A line seen from the position after its first move: its score for the opponent and its other moves.
+Evaluation lineAfter(const EngineLine &line);
+
 // The chances in percent (0 to 100) of the side a score is for, as lichess computes them: a logistic curve over
 // centipawns capped at ±1000, which a mate counts as.
 double winPercent(Score score);

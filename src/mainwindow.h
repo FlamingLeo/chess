@@ -273,8 +273,9 @@ private:
     };
     static Chip scoreChip(chess::Score score, chess::Color side);
     // What the review says about a move or the start position: its label if it has one, a title; the evaluation
-    // before and after a move; Maia-3's rating, how often players of it play the move and the best one, and what they
-    // get from the position in practice, with what those mean; the move's time; why; the best line's moves and the
+    // before and after a move; Maia-3's rating, how often players of it play the move and the best one, and what
+    // players get in practice from the position before the move and after it, with what those mean; the move's time;
+    // why; the best line's moves and the
     // opponent's best reply where they are shown; at the start each phase's row. A move's rows show a dash where
     // they have nothing, others are blank.
     struct Comment {
@@ -284,7 +285,7 @@ private:
         std::vector<Chip> evaluation = {};
         int rating = 0;
         QString maia = {};
-        std::optional<Chip> practical = {};
+        std::optional<Chip> practical = {}, practicalAfter = {};
         QString maiaTip = {};
         QString practicalTip = {};
         QString time = {};
@@ -334,9 +335,9 @@ private:
     void updateBranch();
     Comment branchComment() const;
     // the comment on a move Stockfish has judged, named as in "2. Nf3", made in `before`; `trap` says why a tricky move
-    // is tricky, where that is known
+    // is tricky, where that is known; with `answerHidden` neither the best line nor a reason naming the best move
     Comment judgedComment(const QString &name, const chess::Board &before, chess::Move move, chess::Label label, const chess::Evaluation &evalBefore,
-                          const chess::Evaluation &evalAfter, const chess::Evaluation *threat, const QString &trap = {}) const;
+                          const chess::Evaluation &evalAfter, const chess::Evaluation *threat, const QString &trap = {}, bool answerHidden = false) const;
     // the row of the branch in the move list, -1 without one; the row and column of the game's move `index`, below
     // the branch's row if it is under it
     int branchRow() const;
@@ -416,10 +417,11 @@ private:
     chess::Phases phases_;
     std::array<std::array<std::optional<double>, 2>, 3> phaseAccuracy_{};
     int bookMoves_ = 0;
-    // trying a move again: the position it was made in, the move tried, what it is
+    // trying a move again: the position it was made in, the move tried, what it is and Stockfish's lines after it
     int retryPly_ = -1;
     chess::Move retryMove_{};
     std::optional<chess::Label> retryLabel_;
+    std::optional<chess::Evaluation> retryEval_;
     int retryId_ = 0; // Stockfish's evaluations for retries have negative ids, the latest one is wanted
     // what Maia-3 makes of the reviewed game's moves: whether it is installed, scoring them, what it found and why it
     // could not; each side's moves and estimated rating
@@ -539,6 +541,8 @@ private:
     QWidget *practicalRow_;
     QLabel *practicalLabel_;
     QLabel *practical_;
+    QLabel *practicalArrow_;
+    QLabel *practicalAfter_;
     QWidget *timeRow_;
     QLabel *timeLabel_;
     QLabel *timeText_;

@@ -1094,8 +1094,14 @@ MainWindow::MainWindow()
     auto *practical = new QWidget;
     auto *practicalLayout = new QHBoxLayout(practical);
     practicalLayout->setContentsMargins(0, 0, 0, 0);
+    practicalLayout->setSpacing(3);
     practical_ = text("practical", font());
+    practicalArrow_ = text("practicalArrow", font());
+    practicalArrow_->setText(QStringLiteral("\u2192"));
+    practicalAfter_ = text("practicalAfter", font());
     practicalLayout->addWidget(practical_);
+    practicalLayout->addWidget(practicalArrow_);
+    practicalLayout->addWidget(practicalAfter_);
     practicalLayout->addStretch(1);
     practicalRow_ = addRow(facts, "practical", practicalLabel_, practical);
     timeText_ = new ElidedLabel;
@@ -3808,6 +3814,7 @@ void MainWindow::showPly(int ply)
     retryPly_ = -1;
     retryMove_ = {};
     retryLabel_.reset();
+    retryEval_.reset();
     // back one move, out of the branch or to the start is a plain move
     if (ply != from || fromBranch)
         showSound(positionAt(ply), ply == from - 1 || ply == from || ply == 0);
@@ -4610,6 +4617,7 @@ void MainWindow::stopReview()
     retryPly_ = -1;
     retryMove_ = {};
     retryLabel_.reset();
+    retryEval_.reset();
     --retryId_;
     branchPly_ = -1;
     branch_.clear();
@@ -4760,6 +4768,7 @@ void MainWindow::evaluated(int id, const std::vector<EngineLine> &lines)
         // what the move tried again is worth, from the opponent's best reply
         const Score after = lines.empty() ? Score{} : lines.front().score;
         retryLabel_ = classify(chancesLost(evals_[retryPly_]->front().score, after), false);
+        retryEval_ = lines;
     }
     refresh();
 }
@@ -5159,18 +5168,21 @@ MainWindow::Comment MainWindow::moveComment(int ply) const
             comment.maia += tr(", best %1").arg(percent(best.moves.front()));
         if (gameRatings_[sideAt(i)] > 0) {
             comment.maiaTip = tr("How often players of this rating play these moves.");
-            comment.practicalTip = tr("What players of this rating get from the position on average.");
+            comment.practicalTip = tr("What players of this rating get from the position before the move on average.");
         } else if (ratings_[sideAt(i)]) {
             comment.maiaTip = tr("How often players of this side's estimated rating play these moves.");
-            comment.practicalTip = tr("What players of this side's estimated rating get from the position on average.");
+            comment.practicalTip = tr("What players of this side's estimated rating get from the position before the move on average.");
         } else {
             comment.maiaTip = tr("How often players of this side's rating play these moves.");
-            comment.practicalTip = tr("What players of this side's rating get from the position on average.");
+            comment.practicalTip = tr("What players of this side's rating get from the position before the move on average.");
             for (QString *tip : {&comment.maiaTip, &comment.practicalTip})
                 *tip += ' ' + tr("The player's rating is not known, so 1500 is assumed.");
         }
+        comment.practicalTip += ' ' + tr("After the arrow: what players of the opponent's rating get from the position after the move.");
         if (const std::optional<double> win = practicalWin(i))
             comment.practical = scoreChip(scoreOfWinPercent(*win), sideAt(i));
+        if (const std::optional<double> win = comment.practical ? practicalWin(ply) : std::nullopt)
+            comment.practicalAfter = scoreChip(scoreOfWinPercent(*win), sideAt(ply));
     }
     return comment;
 }
@@ -5191,7 +5203,7 @@ MainWindow::Comment MainWindow::branchComment() const
 
 // The verdict, the evaluation before and after the move, why, the best line and the opponent's best reply
 MainWindow::Comment MainWindow::judgedComment(const QString &name, const Board &before, Move move, Label label, const Evaluation &evalBefore,
-                                              const Evaluation &evalAfter, const Evaluation *threat, const QString &trap) const
+                                              const Evaluation &evalAfter, const Evaluation *threat, const QString &trap, bool answerHidden) const
 {
     using Kind = Reason::Kind;
     Board after = before;
@@ -5199,7 +5211,9 @@ MainWindow::Comment MainWindow::judgedComment(const QString &name, const Board &
     const EngineLine &best = evalBefore.front(), &reply = evalAfter.front();
     // why: a mate first; then what makes a move brilliant or great, or the trap of a tricky one; then what the board
     // shows; then how the position stands
-    const Reason found = explainMove(before, move, label, evalBefore, evalAfter, threat);
+    Reason found = explainMove(before, move, label, evalBefore, evalAfter, threat);
+    if (answerHidden && (found.kind == Kind::MissesMate || found.kind == Kind::MissedWin || found.kind == Kind::MissedRecapture))
+        found = {};
     const bool mate = found.kind == Kind::AllowsMate || found.kind == Kind::MissesMate || found.kind == Kind::ForcesMate;
     QString why;
     if (!mate && label == Label::Tricky && !trap.isEmpty())
@@ -5213,7 +5227,7 @@ MainWindow::Comment MainWindow::judgedComment(const QString &name, const Board &
                     .move = true,
                     .evaluation = {scoreChip(best.score, before.sideToMove()), scoreChip(reply.score, after.sideToMove())},
                     .why = why};
-    if (!best.moves.empty())
+    if (!best.moves.empty() && !answerHidden)
         comment.best = lineText(before, best.moves, int(best.moves.size()));
     if (!reply.moves.empty())
         comment.reply = lineText(after, reply.moves, int(reply.moves.size()));
@@ -5348,9 +5362,12 @@ void MainWindow::showComment(const Comment &comment)
     maiaText_->setText(comment.maia.isEmpty() ? none : comment.maia);
     caption(practicalLabel_, tr("In practice"), comment.practical.has_value());
     showChip(practical_, comment.practical, none);
+    showChip(practicalAfter_, comment.practicalAfter, QString());
+    practicalArrow_->setVisible(comment.practicalAfter.has_value());
+    practicalAfter_->setVisible(comment.practicalAfter.has_value());
     for (QLabel *label : {maiaLabel_, maiaText_})
         label->setToolTip(comment.maiaTip);
-    for (QLabel *label : {practicalLabel_, practical_})
+    for (QLabel *label : {practicalLabel_, practical_, practicalArrow_, practicalAfter_})
         label->setToolTip(comment.practicalTip);
     caption(timeLabel_, tr("Time"), !comment.time.isEmpty());
     timeText_->setText(comment.time.isEmpty() ? none : comment.time);
@@ -5721,9 +5738,11 @@ void MainWindow::refreshReview(const Board &shown)
         } else {
             view_->setBadge(retryMove_.to, *retryLabel_);
             const Label label = *retryLabel_;
-            showComment({.label = label,
-                         .title = verdict(label, move) + (label == Label::Best ? QStringLiteral("!") : QString()),
-                         .why = label >= Label::Inaccuracy ? tr("Try again.") : QString()});
+            Comment comment = judgedComment(move, positionAt(retryPly_), retryMove_, label, *evals_[retryPly_], *retryEval_, nullptr, {},
+                                            label >= Label::Inaccuracy);
+            if (label == Label::Best)
+                comment.title += QStringLiteral("!");
+            showComment(comment);
         }
         retry_->setText(tr("Try again"));
         retry_->setEnabled(retryLabel_ && *retryLabel_ >= Label::Inaccuracy);
@@ -5779,6 +5798,7 @@ void MainWindow::retryClicked()
     }
     retryMove_ = {};
     retryLabel_.reset();
+    retryEval_.reset();
     --retryId_;
     refresh();
 }
@@ -5789,6 +5809,7 @@ void MainWindow::tryMove(Move m)
 {
     retryMove_ = m;
     retryLabel_.reset();
+    retryEval_.reset();
     Board board = positionAt(retryPly_);
     board.makeMove(m);
     for (Sound s : soundsAfterMove(board, true))
@@ -5797,14 +5818,17 @@ void MainWindow::tryMove(Move m)
     for (const EngineLine &line : before)
         if (!line.moves.empty() && line.moves[0] == m) {
             retryLabel_ = classify(std::max(0.0, winPercent(before.front().score) - winPercent(line.score)) / 100, &line == &before.front());
+            retryEval_ = lineAfter(line);
             break;
         }
     if (!retryLabel_) {
         const Result result = board.result();
         if (result == Result::Checkmate) {
             retryLabel_ = Label::Best;
+            retryEval_ = Evaluation{EngineLine{Score{true, 0}, {}}};
         } else if (result == Result::Stalemate) {
             retryLabel_ = classify(chancesLost(before.front().score, Score{}), false);
+            retryEval_ = Evaluation{EngineLine{}};
         } else {
             std::string fen;
             QStringList uci;
@@ -5993,6 +6017,7 @@ void MainWindow::showBranch(int shown)
     retryPly_ = -1;
     retryMove_ = {};
     retryLabel_.reset();
+    retryEval_.reset();
     if (moved)
         showSound(shownBoard(), back);
     refresh();
