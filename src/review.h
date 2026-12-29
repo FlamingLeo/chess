@@ -16,6 +16,7 @@ namespace chess {
 struct Score {
     bool mate = false;
     int value = 0;
+    bool operator==(const Score &) const = default;
 };
 
 // Whether a score is Stockfish's for a position the endgame tablebases decide as won or lost: 20000 centipawns less
@@ -87,6 +88,13 @@ std::string pgnEval(Score score, Color side);
 // "??" Blunder, "" for the others.
 std::string labelMark(Label label);
 
+// How a position stands for a side, by the side's chances (winPercent): winning from winningChances percent
+// (about +2.0), better from betterChances (about +0.7), level between those of the two sides.
+enum class Standing { Losing, Worse, Level, Better, Winning };
+inline constexpr double betterChances = 56;
+inline constexpr double winningChances = 68;
+Standing standing(double win);
+
 // What a move gives up, in pawns (knight and bishop 3, rook 5, queen 9): the mover's material before it less what
 // the mover is left with after the opponent's best captures straight after it (captures and queen promotions; every
 // move while in check, a mate counting as a loss of 100), in all and in pieces other than pawns along the same
@@ -125,6 +133,14 @@ struct Reason {
         MissedWin,       // `move` would have won material
         MissedRecapture, // `move` would have taken back won[0], the piece that took the mover's on the last move
         Threatens,       // with another move, the mover would win material, starting with `move`
+        // the reasons of labelReason, for the move `played`:
+        GivesUp,      // the move gives up won[] for given[], and forces mate in `mate`, or else `move`, the next best, leaves `score`
+        OnlyGood,     // only the moves in `good` keep the chances; `move`, the next best, leaves `score`
+        MissedChance, // the opponent's last move gave chances away that the move does not take
+        Turns,        // the position stood `from` for the mover and stands `to` after the move
+        LosesGround,  // the move loses chances, but the position stands `to` for the mover as before
+        Keeps,        // after the move the position stands `to` for the mover
+        Ends,         // the move ends the game: `ending`
     };
     Kind kind = Kind::None;
     int mate = 0;
@@ -134,11 +150,26 @@ struct Reason {
     std::vector<std::pair<PieceType, int>> won = {};
     std::vector<PieceType> given = {};
     bool exact = true;
+    std::string played = {};            // in SAN
+    std::vector<std::string> good = {}; // in SAN, `played` first
+    Score score = {};                   // for the mover
+    Standing from = Standing::Level, to = Standing::Level;
+    Result ending = Result::Ongoing;
     bool operator==(const Reason &) const = default;
 };
 // `board` is the position before `move`; `before` and `after` are Stockfish's lines there and after the move, and
 // `threat` its lines in threatPosition(board, move), where it searched that.
 Reason explainMove(const Board &board, Move move, Label label, const Evaluation &before, const Evaluation &after, const Evaluation *threat = nullptr);
+// Why a move got its label where explainMove does not tell it, from the board and Stockfish's lines there,
+// `before`, all of them, and after the move, `after`; none for a book move. First how a move that ends the game ends
+// it. Brilliant: what the move gives up (the
+// pieces of the captures straight after it, as in sacrificedMaterial, less those that trade evenly, inexact where that
+// is not what it gives up in all) and the mate it forces, or else the next best move's score. Great, and Best or
+// Excellent where the listed moves that keep the chances (as for Great) are followed by one that loses greatGap or
+// more: those moves and the next one's score. Miss: the move alone. Inaccuracy, Mistake and Blunder: how the
+// position stood with the best move and stands after the move, Turns where those differ. Else how it stands after
+// the move.
+Reason labelReason(const Board &board, Move move, Label label, const Evaluation &before, const Evaluation &after);
 // The position after `move` with the mover to move again, to search what it threatens; empty if the opponent is in
 // check there or the game has ended.
 std::optional<Board> threatPosition(Board board, Move move);

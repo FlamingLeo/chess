@@ -538,6 +538,36 @@ bool givesUpPiece(const Board &board, Move move)
     return given.material >= 1 && given.pieces >= 2;
 }
 
+// The listed lines around `move`: the moves known to keep the chances (losing at most 0.02 against the best line),
+// `move` first; the first line that does not and what it loses; and the best line other than `move`'s
+struct Alternatives {
+    std::vector<Move> keeping;
+    const EngineLine *next = nullptr;
+    double nextLoss = 0;
+    const EngineLine *other = nullptr;
+};
+
+Alternatives alternatives(const Evaluation &before, Move move)
+{
+    Alternatives out{{move}};
+    const double bestWin = winPercent(before.front().score);
+    for (const EngineLine &line : before) {
+        const double loss = std::max(0.0, bestWin - winPercent(line.score)) / 100;
+        if (line.moves.empty())
+            continue;
+        if (line.moves[0] != move && !out.other)
+            out.other = &line;
+        if (loss <= 0.02) {
+            if (line.moves[0] != move)
+                out.keeping.push_back(line.moves[0]);
+        } else if (!out.next) {
+            out.next = &line;
+            out.nextLoss = loss;
+        }
+    }
+    return out;
+}
+
 // What makes a move tricky, as bits: 1 it gives up a piece, 2 it threatens mate, 4 it threatens material. Where its
 // threats are not searched yet, a move other than a capture threatens both if `unknownThreatens`, else nothing.
 int tricks(const Board &board, Move move, const Evaluation *threat, bool unknownThreatens)
@@ -581,35 +611,88 @@ std::optional<Label> moveLabel(const std::vector<std::optional<Evaluation>> &eva
 
     // the moves known to keep the chances, what the best of the other listed moves loses, and the chances the best
     // listed move other than this one leaves
-    const double bestWin = winPercent(best.score);
-    std::vector<Move> keeping{move};
-    std::optional<double> nextLoss, winWithout;
-    for (const EngineLine &line : *before) {
-        const double loss = std::max(0.0, bestWin - winPercent(line.score)) / 100;
-        if (line.moves.empty())
-            continue;
-        if (line.moves[0] != move && !winWithout)
-            winWithout = winPercent(line.score);
-        if (loss <= 0.02) {
-            if (line.moves[0] != move)
-                keeping.push_back(line.moves[0]);
-        } else if (!nextLoss) {
-            nextLoss = loss;
-        }
-    }
+    const Alternatives others = alternatives(*before, move);
     const double winAfter = 100 - winPercent(after->front().score);
-    if (moveChance(*chances, rating, uciName(move)) < hardToFind && winWithout && *winWithout < brilliantWithout && winAfter >= brilliantAfter &&
-        givesUpPiece(board, move))
+    if (moveChance(*chances, rating, uciName(move)) < hardToFind && others.other && winPercent(others.other->score) < brilliantWithout &&
+        winAfter >= brilliantAfter && givesUpPiece(board, move))
         return Label::Brilliant;
     double found = 0;
-    for (Move m : keeping)
+    for (Move m : others.keeping)
         found += moveChance(*chances, rating, uciName(m));
-    if (nextLoss && *nextLoss >= greatGap && found < hardToFind)
+    if (others.next && others.nextLoss >= greatGap && found < hardToFind)
         return Label::Great;
     return label;
 }
 
 } // namespace
+
+Standing standing(double win)
+{
+    return win >= winningChances         ? Standing::Winning
+           : win >= betterChances        ? Standing::Better
+           : win > 100 - betterChances   ? Standing::Level
+           : win > 100 - winningChances  ? Standing::Worse
+                                         : Standing::Losing;
+}
+
+Reason labelReason(const Board &board, Move move, Label label, const Evaluation &before, const Evaluation &after)
+{
+    using Kind = Reason::Kind;
+    if (label == Label::Book || before.empty() || after.empty())
+        return {};
+    const Color side = board.sideToMove();
+    Board start = board;
+    const std::string played = start.san(move);
+    const EngineLine &best = before.front(), &reply = after.front();
+    const Alternatives others = alternatives(before, move);
+    // the end of the game
+    Board end = board;
+    end.makeMove(move);
+    if (const Result ending = end.result(); ending != Result::Ongoing) {
+        Reason reason{Kind::Ends};
+        reason.played = played;
+        reason.ending = ending;
+        return reason;
+    }
+    const auto other = [&](Reason reason, const EngineLine *line) {
+        reason.played = played;
+        if (line) {
+            reason.move = start.san(line->moves[0]);
+            reason.score = line->score;
+        }
+        return reason;
+    };
+
+    // what it gives up, by the captures straight after it, and the mate it forces or what the next best leaves
+    if (label == Label::Brilliant) {
+        const Outcome out = playOut(board, {move}, 1, side);
+        const bool exact = !out.promotes && !holdsMate(out.balance) && -out.net() == sacrificedMaterial(board, move).material;
+        Reason reason = withPieces(Kind::GivesUp, {}, out.taken[1], out.taken[0], exact);
+        if (reply.score.mate && reply.score.value < 0) {
+            reason.mate = -reply.score.value;
+            reason.played = played;
+            return reason;
+        }
+        return other(reason, others.other);
+    }
+    // the only moves that keep the chances
+    const bool kept = label == Label::Great || label == Label::Best || label == Label::Excellent;
+    if (kept && others.next && others.nextLoss >= greatGap) {
+        Reason reason{Kind::OnlyGood};
+        for (Move m : others.keeping)
+            reason.good.push_back(start.san(m));
+        return other(reason, others.next);
+    }
+    if (label == Label::Miss)
+        return other({Kind::MissedChance}, nullptr);
+    // how the position stands
+    const Standing was = standing(winPercent(best.score)), now = standing(100 - winPercent(reply.score));
+    Reason reason{label >= Label::Inaccuracy ? (was != now ? Kind::Turns : Kind::LosesGround) : Kind::Keeps};
+    reason.played = played;
+    reason.from = was;
+    reason.to = now;
+    return reason;
+}
 
 std::vector<std::optional<Label>> labelMoves(const std::vector<std::optional<Evaluation>> &evals, const Board &start, const std::vector<Move> &moves,
                                              int bookMoves, const std::vector<MoveChances> &chances, std::array<int, 2> ratings,

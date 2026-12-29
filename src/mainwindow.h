@@ -333,9 +333,10 @@ private:
     void askBranch(size_t index);
     void updateBranch();
     Comment branchComment() const;
-    // the comment on a move Stockfish has judged, named as in "2. Nf3", made in `before`
+    // the comment on a move Stockfish has judged, named as in "2. Nf3", made in `before`; `trap` says why a tricky move
+    // is tricky, where that is known
     Comment judgedComment(const QString &name, const chess::Board &before, chess::Move move, chess::Label label, const chess::Evaluation &evalBefore,
-                          const chess::Evaluation &evalAfter, const chess::Evaluation *threat) const;
+                          const chess::Evaluation &evalAfter, const chess::Evaluation *threat, const QString &trap = {}) const;
     // the row of the branch in the move list, -1 without one; the row and column of the game's move `index`, below
     // the branch's row if it is under it
     int branchRow() const;

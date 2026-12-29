@@ -41,6 +41,7 @@
 #include <QTabBar>
 #include <QTableWidget>
 #include <QThread>
+#include <QTextDocument>
 #include <QTimer>
 #include <QToolButton>
 #include <QTreeWidget>
@@ -419,8 +420,8 @@ std::optional<double> barWin(const std::optional<Evaluation> &eval, Color side)
     return score.mate || tablebaseScore(score) ? std::optional(win > 50 ? 100.0 : 0.0) : win;
 }
 
-// whether the review shows Stockfish's best move, as an arrow and in its line: where it was not the move played and
-// that is not best or a book move
+// whether the review shows Stockfish's best move as an arrow and in Maia-3's row: where it was not the move played
+// and that is not best or a book move
 bool bestShown(Label label, const EngineLine &best, Move played)
 {
     return label != Label::Best && label != Label::Book && !best.moves.empty() && best.moves.front() != played;
@@ -4999,12 +5000,28 @@ QString materialText(const Reason &reason)
     return reason.given.empty() ? wonText : translated("%1 for %2").arg(wonText, givenText);
 }
 
+// how a position stands for the mover, naming the side ahead, as in "White is better": now, before, or still
+enum class Tense { Now, Before, Still };
+QString standingText(Standing standing, Color mover, Tense tense)
+{
+    static const char *const texts[3][3] = {
+        {QT_TRANSLATE_NOOP("MainWindow", "%1 is winning"), QT_TRANSLATE_NOOP("MainWindow", "%1 is better"), QT_TRANSLATE_NOOP("MainWindow", "the game is level")},
+        {QT_TRANSLATE_NOOP("MainWindow", "%1 was winning"), QT_TRANSLATE_NOOP("MainWindow", "%1 was better"), QT_TRANSLATE_NOOP("MainWindow", "the game was level")},
+        {QT_TRANSLATE_NOOP("MainWindow", "%1 is still winning"), QT_TRANSLATE_NOOP("MainWindow", "%1 is still better"),
+         QT_TRANSLATE_NOOP("MainWindow", "the game is still level")}};
+    const int ahead = int(standing) - int(Standing::Level);
+    const QString text = translated(texts[int(tense)][2 - std::abs(ahead)]);
+    if (ahead == 0)
+        return text;
+    return text.arg((ahead > 0) == (mover == White) ? translated("White") : translated("Black"));
+}
+
 } // namespace
 
 QString reasonText(const Reason &reason, Color mover)
 {
     using Kind = Reason::Kind;
-    const QString move = markMove(QString::fromStdString(reason.move));
+    const QString move = markMove(QString::fromStdString(reason.move)), played = markMove(QString::fromStdString(reason.played));
     switch (reason.kind) {
     case Kind::None:
         return {};
@@ -5028,6 +5045,49 @@ QString reasonText(const Reason &reason, Color mover)
         return translated("%1 would have taken back the %2.").arg(move, translated(pieceNouns[reason.won[0].first]));
     case Kind::Threatens:
         return translated("This threatens %1, winning %2.").arg(move, materialText(reason));
+    case Kind::GivesUp: {
+        const QString what = materialText(reason);
+        if (reason.mate == 1)
+            return translated("%1 gives up %2 and mates next move.").arg(played, what);
+        if (reason.mate > 1)
+            return translated("%1 gives up %2 and forces mate in %3.").arg(played, what).arg(reason.mate);
+        if (reason.move.empty())
+            return translated("%1 gives up %2.").arg(played, what);
+        return translated("%1 gives up %2. Next best: %3\u00a0(%4).").arg(played, what, move, scoreText(reason.score, mover));
+    }
+    case Kind::OnlyGood: {
+        QStringList good;
+        for (const std::string &m : reason.good)
+            good << markMove(QString::fromStdString(m));
+        if (good.size() == 1)
+            return translated("Only %1 is good here. Next best: %2\u00a0(%3).").arg(good[0], move, scoreText(reason.score, mover));
+        return translated("Only %1 are good here. Next best: %2\u00a0(%3).")
+            .arg(translated("%1 and %2").arg(good.mid(0, good.size() - 1).join(", "), good.back()), move, scoreText(reason.score, mover));
+    }
+    case Kind::MissedChance:
+        return translated("%1 lets %2's mistake go unpunished.").arg(played, mover == White ? translated("Black") : translated("White"));
+    case Kind::Turns:
+        return translated("After %1, %2; before, %3.").arg(played, standingText(reason.to, mover, Tense::Now), standingText(reason.from, mover, Tense::Before));
+    case Kind::LosesGround:
+        return translated("%1 loses ground; %2.").arg(played, standingText(reason.to, mover, Tense::Still));
+    case Kind::Keeps:
+        return translated("After %1, %2.").arg(played, standingText(reason.to, mover, Tense::Now));
+    case Kind::Ends:
+        switch (reason.ending) {
+        case Result::Checkmate:
+            return translated("%1 is checkmate.").arg(played);
+        case Result::Stalemate:
+            return translated("%1 is stalemate.").arg(played);
+        case Result::FiftyMoves:
+            return translated("%1 draws by the fifty-move rule.").arg(played);
+        case Result::Repetition:
+            return translated("%1 draws by repetition.").arg(played);
+        case Result::InsufficientMaterial:
+            return translated("%1 leaves too little material to mate: a draw.").arg(played);
+        case Result::Ongoing:
+            break;
+        }
+        return {};
     }
     return {};
 }
@@ -5068,7 +5128,17 @@ MainWindow::Comment MainWindow::moveComment(int ply) const
     const Move played = positionAt(ply).lastMove();
     const EngineLine &best = evals_[i]->front();
     const Evaluation *threat = i < int(threatEvals_.size()) && threatEvals_[i] ? &*threatEvals_[i] : nullptr;
-    Comment comment = judgedComment(moveName(i), positionAt(i), played, label, *evals_[i], *evals_[ply], threat);
+    // the trap of a tricky move: the opponent's practical chances after it against Stockfish's
+    QString trap;
+    if (const std::optional<double> win = label == Label::Tricky ? practicalWin(ply) : std::nullopt) {
+        const Color opponent = sideAt(ply);
+        Board board = positionAt(i);
+        trap = tr("%1 sets a trap: %2 with best play, but %3 on average against %4 at %5.")
+                   .arg(markMove(QString::fromStdString(board.san(played))), scoreText(evals_[ply]->front().score, opponent),
+                        scoreText(scoreOfWinPercent(*win), opponent), opponent == White ? tr("White") : tr("Black"))
+                   .arg(chanceRating(opponent));
+    }
+    Comment comment = judgedComment(moveName(i), positionAt(i), played, label, *evals_[i], *evals_[ply], threat, trap);
     comment.chart = i;
     // the clock after the move, and the time it took from the mover's clock after their move before
     if (i < int(clocks_.size()) && clocks_[i] >= 0) {
@@ -5119,22 +5189,33 @@ MainWindow::Comment MainWindow::branchComment() const
     return judgedComment(name, before, b.move, *b.label, evalBefore, *b.eval, b.threat ? &*b.threat : nullptr);
 }
 
-// The verdict, the evaluation before and after the move, why, and after a bad move or one the opponent mates after
-// the best line and the opponent's best reply
+// The verdict, the evaluation before and after the move, why, the best line and the opponent's best reply
 MainWindow::Comment MainWindow::judgedComment(const QString &name, const Board &before, Move move, Label label, const Evaluation &evalBefore,
-                                              const Evaluation &evalAfter, const Evaluation *threat) const
+                                              const Evaluation &evalAfter, const Evaluation *threat, const QString &trap) const
 {
+    using Kind = Reason::Kind;
     Board after = before;
     after.makeMove(move);
     const EngineLine &best = evalBefore.front(), &reply = evalAfter.front();
+    // why: a mate first; then what makes a move brilliant or great, or the trap of a tricky one; then what the board
+    // shows; then how the position stands
+    const Reason found = explainMove(before, move, label, evalBefore, evalAfter, threat);
+    const bool mate = found.kind == Kind::AllowsMate || found.kind == Kind::MissesMate || found.kind == Kind::ForcesMate;
+    QString why;
+    if (!mate && label == Label::Tricky && !trap.isEmpty())
+        why = trap;
+    else if (found.kind == Kind::None || label == Label::Brilliant || (label == Label::Great && !mate))
+        why = reasonText(labelReason(before, move, label, evalBefore, evalAfter), before.sideToMove());
+    else
+        why = reasonText(found, before.sideToMove());
     Comment comment{.label = label,
                     .title = verdict(label, name),
                     .move = true,
                     .evaluation = {scoreChip(best.score, before.sideToMove()), scoreChip(reply.score, after.sideToMove())},
-                    .why = reasonText(explainMove(before, move, label, evalBefore, evalAfter, threat), before.sideToMove())};
-    if (bestShown(label, best, move))
+                    .why = why};
+    if (!best.moves.empty())
         comment.best = lineText(before, best.moves, int(best.moves.size()));
-    if ((label >= Label::Inaccuracy || (reply.score.mate && reply.score.value > 0)) && !reply.moves.empty())
+    if (!reply.moves.empty())
         comment.reply = lineText(after, reply.moves, int(reply.moves.size()));
     return comment;
 }
@@ -5147,10 +5228,20 @@ void MainWindow::sizeComment(int rows, bool tabs)
     // best line if that is more; why takes what a move's other sections leave
     const int frame = 2 * (sectionPad + sectionBorder);
     const int lines = fontMetrics().lineSpacing();
+    // two lines of why as high as rich text makes them, where a move drawn as an image or a minus sign from a taller
+    // font can be higher than the font's line; with or without piece icons
+    QTextDocument probe;
+    probe.setDocumentMargin(0);
+    probe.setDefaultFont(why_->font());
+    TextLook look = textLook(why_, palette().color(QPalette::Base));
+    look.pieceIcons = true;
+    const QString line = markMove(QStringLiteral("Nf3")) + QChar(0x2212);
+    probe.setHtml(richText(line + '\n' + line, look));
+    const int why = std::max(2 * lines, int(std::ceil(probe.size().height())));
     factsBox_->setFixedHeight(rows * commentRowHeight_ + (rows - 1) * rowGap + frame);
     bestBox_->setFixedHeight(2 * commentRowHeight_ + rowGap + frame);
     const int start = 2 * (commentRowHeight_ + frame) + 4 * lines + 3 * rowGap + frame + 2 * sectionGap;
-    sectionsHeight_ = std::max(factsBox_->height() + 2 * lines + frame + bestBox_->height() + 2 * sectionGap, start);
+    sectionsHeight_ = std::max(factsBox_->height() + why + frame + bestBox_->height() + 2 * sectionGap, start);
     whyBox_->setFixedHeight(sectionsHeight_ - factsBox_->height() - bestBox_->height() - 2 * sectionGap);
     byRatingPage_->setFixedHeight(sectionsHeight_);
     loadingBox_->setFixedHeight(sectionsHeight_);
