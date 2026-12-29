@@ -178,6 +178,102 @@ moves 1. e4 e5 2. Nf3 Nc6 3. d4 d6 {Holds e5 instead of taking. [%cal Gd6e5]}
     4. d5 {Gains space and drives the knight from c6. [%cal Rd5c6]} Nce7
     5. c4 {Supports d5. White has more space and a simple plan: Nc3, Be2 and castling. [%cal Gc4d5]}
 
+course Ruy Lopez
+side white
+about 1.e4 e5 2.Nf3 Nc6 3.Bb5. The bishop attacks the knight that protects e5. White castles, protects e4 and
+    prepares d4 with c3. Against ...a6 and ...b5 the bishop steps back to a4 and b3, where it aims at f7.
+
+line Main line: Closed, 8.h3
+about Black develops with ...Nf6, ...Be7 and ...b5 and castles. 8.h3 keeps the bishop on c8 out of g4 and
+    avoids 8.c3 d5, the Marshall Gambit. After 7...d6 instead, 8.c3 O-O 9.h3 gives the same position.
+moves 1. e4 {Takes the centre and opens the way for the queen and the bishop on f1. [%cal Ge4d5,Ge4f5]} e5
+    2. Nf3 {Develops with an attack on e5. [%cal Rf3e5]} Nc6 {Protects e5. [%cal Gc6e5]}
+    3. Bb5 {The Ruy Lopez. The bishop attacks the knight that protects e5. [%cal Rb5c6,Gc6e5]}
+    a6 {Attacks the bishop. [%cal Ra6b5]}
+    4. Ba4 {The bishop steps back but still aims at the knight on c6. [%cal Ra4c6]}
+    Nf6 {Develops with an attack on e4. [%cal Rf6e4]}
+    5. O-O {Castles. The pawn on e4 can wait: after 5...Nxe4, 6.d4 opens the centre while Black's king is still
+    on e8.} Be7 {Develops and gets ready to castle. [%cal Ye8g8]}
+    6. Re1 {Protects e4. [%cal Ge1e4]} b5 {Drives the bishop away. [%cal Rb5a4]}
+    7. Bb3 {The bishop stays on the diagonal and aims at f7. [%cal Rb3f7]} O-O
+    8. h3 {Keeps the bishop on c8 out of g4, where it would pin the knight. [%cal Gh3g4]}
+    d6 {Protects e5 and opens the way for the bishop on c8. [%cal Gd6e5]}
+    9. c3 {Prepares d4 and gives the bishop on b3 a way back to c2. [%cal Yd2d4,Yb3c2]}
+
+line Against 4...b5
+about 4...b5 drives the bishop to b3 at once. When Black's bishop comes to c5, White plays c3 and d4, and the
+    pawns gain time on the bishop and then on the knight on f6.
+moves 1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 b5 {Drives the bishop away. [%cal Rb5a4]}
+    5. Bb3 {The bishop stays on the diagonal and aims at f7. [%cal Rb3f7]}
+    Nf6 {Develops with an attack on e4. [%cal Rf6e4]} 6. O-O Bc5 {Develops and aims at f2. [%cal Rc5f2]}
+    7. c3 {Prepares d4, which attacks the bishop. [%cal Yd2d4]} O-O
+    8. d4 {Attacks the bishop and e5. [%cal Rd4c5,Rd4e5]} exd4
+    9. cxd4 {Two pawns in the centre, and the bishop is attacked again. [%cal Rd4c5]} Bb6 {The bishop steps back.}
+    10. e5 {Attacks the knight, and d5 next would attack the other knight. [%cal Re5f6,Yd4d5]}
+
+line Open, 5...Nxe4
+about Black takes the pawn on e4. White opens the centre with d4 while Black's king is still on e8, and wins
+    the pawn back with dxe5.
+moves 1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Nxe4 {Takes the pawn on e4.}
+    6. d4 {Attacks e5 and opens the centre while Black's king is still on e8. [%cal Rd4e5]} b5
+    7. Bb3 d5 {Protects the knight on e4. [%cal Gd5e4]}
+    8. dxe5 {Wins the pawn back. The pawn on e5 keeps Black's pieces off d6 and f6. [%cal Ge5d6,Ge5f6]}
+    Be6 {Protects d5. [%cal Ge6d5]}
+    9. c3 {Gives the bishop on b3 a way back to c2 and keeps Black's knights off d4 and b4. [%cal Yb3c2,Gc3d4,Gc3b4]}
+
+line Against 5...Bc5
+about 5...Bc5 puts the bishop on an active square. c3 and d4 attack the bishop with pawns, and after the trade
+    on d4 the pawn on e5 drives the knight from f6.
+moves 1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Bc5 {Develops and aims at f2. [%cal Rc5f2]}
+    6. c3 {Prepares d4, which attacks the bishop. [%cal Yd2d4]} O-O
+    7. d4 {Attacks the bishop and e5. [%cal Rd4c5,Rd4e5]} exd4
+    8. cxd4 {Two pawns in the centre, and the bishop is attacked again. [%cal Rd4c5]}
+    Ba7 {The bishop steps back and stays on the diagonal toward f2.}
+    9. e5 {Attacks the knight. [%cal Re5f6]} Nd5 {The knight goes to the centre.}
+    10. Nc3 {Develops with an attack on the knight. [%cal Rc3d5]}
+
+line Steinitz, 3...d6
+about 3...d6 protects e5 but shuts in the bishop on f8. White takes the centre with d4, and after the trades on
+    d4 White's queen stands in the centre while Black has little room.
+moves 1. e4 e5 2. Nf3 Nc6 3. Bb5 d6 {Protects e5. [%cal Gd6e5]}
+    4. d4 {Attacks e5 and takes the centre. [%cal Rd4e5]} exd4
+    5. Nxd4 {Takes back and attacks the knight on c6 a second time. [%cal Rd4c6,Rb5c6]}
+    Bd7 {Protects the knight on c6. [%cal Gd7c6]}
+    6. Nc3 {Develops and protects e4. [%cal Gc3e4]} Nxd4 {Trades knights.}
+    7. Bxd7+ {Trades bishops first, with check. [%cal Rd7e8]} Qxd7
+    8. Qxd4 {Takes back. The queen stands strongly in the centre.} Nf6
+    9. Bg5 {Develops and attacks the knight. After Bxf6 only the g-pawn can take back, which leaves Black's
+    pawns broken. [%cal Rg5f6]}
+
+line Berlin, 3...Nf6
+about 3...Nf6 attacks e4. d3 protects the pawn, and White keeps a quiet, solid centre with c3, castling and h3.
+moves 1. e4 e5 2. Nf3 Nc6 3. Bb5 Nf6 {The Berlin Defense: develops with an attack on e4. [%cal Rf6e4]}
+    4. d3 {Protects e4 and opens the way for the bishop on c1. [%cal Gd3e4]} Bc5 {Develops and aims at f2. [%cal Rc5f2]}
+    5. c3 {Keeps Black's knight off d4 and prepares d4 for later. [%cal Gc3d4]} O-O
+    6. O-O d6 {Protects e5. [%cal Gd6e5]}
+    7. h3 {Keeps the bishop on c8 out of g4, where it would pin the knight. [%cal Gh3g4]}
+
+line Classical, 3...Bc5
+about 3...Bc5 aims at f2. c3 prepares d4, which drives the bishop back and gains space, and e5 then drives the
+    knight from f6.
+moves 1. e4 e5 2. Nf3 Nc6 3. Bb5 Bc5 {Develops and aims at f2. [%cal Rc5f2]}
+    4. c3 {Prepares d4, which attacks the bishop. [%cal Yd2d4]} Nf6 {Develops with an attack on e4. [%cal Rf6e4]}
+    5. O-O O-O 6. d4 {Attacks the bishop and e5. [%cal Rd4c5,Rd4e5]} exd4
+    7. cxd4 {Two pawns in the centre, and the bishop is attacked again. [%cal Rd4c5]} Bb6 {The bishop steps back.}
+    8. e5 {Attacks the knight. [%cal Re5f6]} Nd5 {The knight goes to the centre.}
+    9. Bg5 {Attacks the queen: with Black's e-pawn gone, nothing stands between g5 and d8. [%cal Rg5d8]}
+
+line Bird, 3...Nd4
+about 3...Nd4 offers a trade of knights. After 4.Nxd4 exd4 White castles and puts the bishop on c4 and then b3,
+    aimed at f7. Black's pawn moves on the queenside cost time, and Qf3 threatens mate on f7.
+moves 1. e4 e5 2. Nf3 Nc6 3. Bb5 Nd4 {Attacks the bishop and the knight on f3. [%cal Rd4b5,Rd4f3]}
+    4. Nxd4 {Trades knights.} exd4 5. O-O {Castles.} c6 {Attacks the bishop. [%cal Rc6b5]}
+    6. Bc4 {Steps back and aims at f7. [%cal Rc4f7]} b5 {Attacks the bishop again. [%cal Rb5c4]}
+    7. Bb3 {The bishop stays on the diagonal toward f7. [%cal Rb3f7]}
+    a5 {Threatens ...a4, which traps the bishop. [%cal Ya5a4]}
+    8. a4 {Stops ...a4 and attacks b5. [%cal Ra4b5]} b4
+    9. Qf3 {Threatens Qxf7, mate: the bishop on b3 backs up the queen. [%cal Rf3f7,Gb3f7]}
+
 course London System
 side white
 about 1.d4 and 2.Bf4. The bishop comes out before e3 closes it in. Against almost anything Black plays, White
@@ -421,3 +517,243 @@ moves 1. e4 c6 2. Nf3 d5 {Attacks e4. [%cal Rd5e4]} 3. e5 {Gains space.}
     4. d4 e6 {Protects d5 and opens the way for the bishop on f8. [%cal Ge6d5]}
     5. h3 {Attacks the bishop. [%cal Rh3g4]} Bxf3 {Takes the knight instead of stepping back.}
     6. Qxf3 c5 {Attacks d4, the base of White's chain of pawns. [%cal Rc5d4]}
+
+course Sicilian Defense
+side black
+about 1.e4 c5, the Accelerated Dragon. Black trades the c-pawn for White's d-pawn, puts the bishop on g7 on
+    the long diagonal and plays ...d5 in one move when White's pieces allow it.
+
+line Main line: 7.f3
+about White develops with Nc3 and Be3 and prepares to castle long with f3 and Qd2. Black castles first and
+    strikes at once with ...d5, before White's king is safe.
+moves 1. e4 c5 {The Sicilian Defense: fights for d4 from the side. [%cal Gc5d4]}
+    2. Nf3 Nc6 {Develops and fights for d4. [%cal Gc6d4]}
+    3. d4 {Opens the centre.} cxd4 {Trades the c-pawn for White's centre pawn.}
+    4. Nxd4 g6 {The Accelerated Dragon: the bishop goes to g7. [%cal Yf8g7]}
+    5. Nc3 Bg7 {Aims at d4 along the long diagonal. [%cal Rg7d4]}
+    6. Be3 Nf6 {Develops and attacks e4. [%cal Rf6e4]}
+    7. f3 {Protects e4 and prepares Qd2 and castling long. [%cal Gf3e4]} O-O {Castles first.}
+    8. Qd2 d5 {Strikes in the centre before White castles. After the trades Black's pieces are free. [%cal Rd5e4]}
+    9. exd5 Nxd5 {Takes back and attacks the knight on c3 and the bishop on e3. [%cal Rd5c3,Rd5e3]}
+    10. Nxd5 Qxd5 {Takes back. The queen, the bishop on g7 and the knight on c6 attack d4, which White protects
+    only twice. [%cal Rd5d4,Rg7d4,Rc6d4]}
+
+line Against 7.Bc4
+about After 7.Bc4 O-O 8.O-O the knight on f6 can take e4: after 9.Nxe4 d5 the pawn attacks the bishop and the
+    knight together, and Black wins the piece back.
+moves 1. e4 c5 2. Nf3 Nc6 3. d4 cxd4 4. Nxd4 g6 5. Nc3 Bg7 6. Be3 Nf6
+    7. Bc4 {Develops and aims at f7. [%cal Rc4f7]} O-O 8. O-O {Castles, but leaves e4 loose.}
+    Nxe4 {Takes the pawn. The knight looks lost, but ...d5 wins the piece back. [%cal Yd7d5]}
+    9. Nxe4 d5 {Attacks the bishop and the knight at once. [%cal Rd5c4,Rd5e4]}
+    10. Nxc6 {Takes first, with an attack on the queen. [%cal Rc6d8]}
+    bxc6 {Takes back. The pawn on d5 still attacks the bishop and the knight, so Black wins one of them back.
+    [%cal Rd5c4,Rd5e4]}
+
+line Against 5.Nxc6
+about 5.Nxc6 bxc6 gives Black a pawn on c6 that supports ...d5, and the b-file opens for a rook. Black develops
+    with ...Bg7 and ...Nf6, castles and plays ...d6.
+moves 1. e4 c5 2. Nf3 Nc6 3. d4 cxd4 4. Nxd4 g6 5. Nxc6 {Trades knights.}
+    bxc6 {Takes back toward the centre: the pawn on c6 supports ...d5, and the b-file opens for a rook. [%cal Gc6d5,Ya8b8]}
+    6. Nc3 Bg7 {Aims at the knight on c3 down the long diagonal. [%cal Rg7c3]}
+    7. Bd2 {Protects the knight on c3. [%cal Gd2c3]} Nf6 {Develops and attacks e4. [%cal Rf6e4]}
+    8. Bd3 {Protects e4. [%cal Gd3e4]} O-O
+    9. O-O d6 {Keeps White's pawn off e5 and opens the way for the bishop on c8. [%cal Gd6e5]}
+
+line Against 3.Bc4
+about White aims the bishop at f7. ...e6 closes the bishop's diagonal and prepares ...d5, which drives it away.
+    After 2.Bc4 e6 3.Nf3 Nc6 the same position comes up.
+moves 1. e4 c5 2. Nf3 Nc6 3. Bc4 {Develops and aims at f7. [%cal Rc4f7]}
+    e6 {Closes the bishop's diagonal to f7 and prepares ...d5. [%cal Yd7d5]}
+    4. O-O d5 {Attacks the bishop and e4. [%cal Rd5c4,Rd5e4]}
+    5. exd5 exd5 {Takes back. The pawn on d5 attacks the bishop again. [%cal Rd5c4]}
+    6. Bb5 {Pins the knight to the king. [%cal Rb5c6]} Nf6 {Develops and gets ready to castle. [%cal Ye8g8]}
+    7. Re1+ {Gives check along the open e-file. [%cal Re1e8]} Be7 {Blocks the check. Black castles next. [%cal Ye8g8]}
+
+line Rossolimo, 3.Bb5
+about 3.Bb5 attacks the knight that fights for d4. Black prepares ...Bg7 anyway; after Bxc6 Black takes back with
+    the b-pawn, toward the centre, and plays ...d5.
+moves 1. e4 c5 2. Nf3 Nc6 3. Bb5 {The Rossolimo Variation: attacks the knight. [%cal Rb5c6]}
+    g6 {Prepares ...Bg7. [%cal Yf8g7]} 4. Bxc6 {Gives up the bishop to double Black's pawns.}
+    bxc6 {Takes back toward the centre. [%cal Gc6d5]}
+    5. O-O Bg7 {The bishop goes to the long diagonal. [%cal Gg7d4]}
+    6. c3 Nf6 {Develops and attacks e4. [%cal Rf6e4]}
+    7. Re1 {Protects e4. [%cal Ge1e4]} O-O 8. d4 cxd4 9. cxd4 d5 {Strikes at e4. [%cal Rd5e4]}
+    10. e5 {Attacks the knight. [%cal Re5f6]} Ne4 {The knight jumps to the centre, where the pawn on d5 protects it. [%cal Gd5e4]}
+
+line Alapin, 2.c3
+about 2.c3 prepares d4. Black attacks e4 at once with ...Nf6, and the knight goes to d5 when e5 attacks it.
+    After the trade on d4, Black attacks White's centre with ...d6 and ...Nc6.
+moves 1. e4 c5 2. c3 {Prepares d4. [%cal Yd2d4]} Nf6 {Attacks e4. [%cal Rf6e4]}
+    3. e5 {Attacks the knight. [%cal Re5f6]} Nd5 {The knight goes to the centre.}
+    4. d4 cxd4 5. cxd4 d6 {Attacks e5, the front of White's centre. [%cal Rd6e5]}
+    6. Nf3 Nc6 {Attacks d4 and e5 again. [%cal Rc6d4,Rc6e5]}
+    7. Bc4 {Attacks the knight on d5. [%cal Rc4d5]} Nb6 {Steps back with an attack on the bishop. [%cal Rb6c4]}
+    8. Bb5 {Pins the knight on c6 to the king. [%cal Rb5c6]} dxe5 9. Nxe5 Bd7 {Blocks the pin, so the knight on
+    c6 can move again. [%cal Gd7c6]}
+
+line Against 2.d4
+about 2.d4 cxd4 3.Qxd4 brings White's queen out early, and ...Nc6 attacks it with a gain of time. Against 3.c3,
+    3...Nf6 4.e5 Nd5 leads to the same positions as against 2.c3.
+moves 1. e4 c5 2. d4 cxd4 {Takes the pawn.} 3. Qxd4 Nc6 {Develops with an attack on the queen. [%cal Rc6d4]}
+    4. Qd1 {The queen goes back.} g6 5. Nf3 Bg7 {The bishop goes to the long diagonal. [%cal Gg7d4]}
+    6. Nc3 Nf6 {Develops and attacks e4. Black castles next. [%cal Rf6e4,Ye8g8]}
+
+line Grand Prix, 2.Nc3 and 3.f4
+about White plays f4 and Nf3 and aims the bishop at f7. Black puts the bishop on g7, closes the diagonal to f7
+    with ...e6 and develops the other knight to e7, ready for ...d5.
+moves 1. e4 c5 2. Nc3 Nc6 3. f4 {The Grand Prix Attack: prepares Nf3 and an attack on the kingside. [%cal Yf4f5]}
+    g6 4. Nf3 Bg7 {Aims at the knight on c3 down the long diagonal. [%cal Rg7c3]}
+    5. Bc4 {Develops and aims at f7. [%cal Rc4f7]} e6 {Closes the bishop's diagonal to f7 and prepares ...d5. [%cal Yd7d5]}
+    6. O-O Nge7 {Develops, ready to castle and to play ...d5 with an attack on the bishop. [%cal Yd7d5,Ye8g8]}
+
+course French Defense
+side black
+about 1.e4 e6 and 2...d5. Black attacks e4 with a pawn that e6 protects. Against 3.Nc3 and 3.Nd2 Black takes
+    on e4, the Rubinstein Variation. Against 3.e5 Black attacks d4, the base of White's chain of pawns, with
+    ...c5, ...Nc6 and ...Qb6.
+
+line Main line: Rubinstein, 7.Bg5
+about Black takes on e4 and trades a pair of knights with ...Nd7 and ...Ngf6, develops with ...Be7 and castles.
+    Later ...b6 and ...Bb7 bring out the bishop on c8. After 3.Nd2 dxe4 4.Nxe4 the same positions come up.
+moves 1. e4 e6 {The French Defense: prepares ...d5. [%cal Yd7d5]}
+    2. d4 d5 {Attacks e4. The pawn on e6 protects d5. [%cal Rd5e4,Ge6d5]}
+    3. Nc3 {Protects e4. [%cal Gc3e4]} dxe4 {Takes. Black gives up the centre for easy development.}
+    4. Nxe4 Nd7 {Prepares ...Ngf6: when White trades on f6, the other knight takes back. [%cal Yg8f6]}
+    5. Nf3 Ngf6 {Offers a trade of knights. [%cal Rf6e4]}
+    6. Nxf6+ Nxf6 {Takes back with the knight, so Black's pawns stay whole.}
+    7. Bg5 {Pins the knight to the queen. [%cal Rg5f6,Rg5d8]}
+    Be7 {Breaks the pin and gets ready to castle. [%cal Ge7f6,Ye8g8]}
+    8. Bd3 O-O 9. O-O b6 {Prepares ...Bb7, where the bishop on c8 gets out from behind the pawn on e6. [%cal Yc8b7]}
+
+line Rubinstein, 6.Bd3
+about After 6.Bd3 Black trades on e4 and brings the other knight to f6. Then ...c5 attacks d4, and Black
+    develops easily.
+moves 1. e4 e6 2. d4 d5 3. Nc3 dxe4 4. Nxe4 Nd7 5. Nf3 Ngf6
+    6. Bd3 {Develops and protects the knight on e4. [%cal Gd3e4]} Nxe4 {Trades knights.}
+    7. Bxe4 Nf6 {Attacks the bishop. [%cal Rf6e4]} 8. Bd3 c5 {Attacks d4. [%cal Rc5d4]}
+    9. dxc5 Bxc5 {Takes back and develops. Black castles next. [%cal Ye8g8]}
+
+line Advance, 6.Bd3
+about After 3.e5 Black attacks d4 with ...c5, ...Nc6 and ...Qb6. After 6.Bd3 cxd4 7.cxd4 Black plays ...Bd7
+    first, because 7...Nxd4? 8.Nxd4 Qxd4 9.Bb5+ wins the queen, and then takes the pawn on d4.
+moves 1. e4 e6 2. d4 d5 3. e5 {The Advance Variation: gains space and closes the centre.}
+    c5 {Attacks d4, the base of White's chain of pawns. [%cal Rc5d4]}
+    4. c3 {Protects d4. [%cal Gc3d4]} Nc6 {Attacks d4 again. [%cal Rc6d4,Rc5d4]}
+    5. Nf3 {Protects d4. [%cal Gf3d4]} Qb6 {Backs up the pawn on c5 against d4 and attacks b2. [%cal Gb6c5,Rb6b2]}
+    6. Bd3 {Develops, but blocks the queen's protection of d4.} cxd4 7. cxd4
+    Bd7 {Prepares to take on d4: once the knight on c6 moves, the bishop covers b5. At once, 7...Nxd4? 8.Nxd4
+    Qxd4 9.Bb5+ wins the queen.}
+    8. O-O {Offers the pawn on d4.} Nxd4 {Takes the pawn and attacks the knight on f3. [%cal Rd4f3]}
+    9. Nxd4 Qxd4 {Black is a pawn up, and White is ahead in development in return.}
+
+line Advance, 6.Be2
+about After 6.Be2 cxd4 7.cxd4 the knight comes to f5 by way of e7. With the knights on c6 and f5 and the queen
+    on b6, three pieces attack d4.
+moves 1. e4 e6 2. d4 d5 3. e5 c5 4. c3 Nc6 5. Nf3 Qb6 6. Be2 {Develops and gets ready to castle.} cxd4
+    7. cxd4 Nge7 {Heads for f5, where the knight attacks d4. [%cal Ye7f5]}
+    8. O-O Nf5 {Three pieces attack d4: the knights on c6 and f5 and the queen. [%cal Rc6d4,Rf5d4,Rb6d4]}
+
+line Against 2.Nf3
+about 2.Nf3 d5 3.e5 c5 4.d4 is the Advance Variation without c3, the same position as after 2.d4 d5 3.e5 c5
+    4.Nf3. Black takes on d4 at once, trades knights on c6 and attacks e5 with the queen.
+moves 1. e4 e6 2. Nf3 d5 {Attacks e4. [%cal Rd5e4]} 3. e5 {Gains space.} c5 {Fights for d4. [%cal Gc5d4]}
+    4. d4 cxd4 {Takes at once, before c3 can protect d4.}
+    5. Nxd4 Nc6 {Develops with an attack on the knight. [%cal Rc6d4]}
+    6. Nxc6 bxc6 {Takes back toward the centre. The pawn on c6 protects d5. [%cal Gc6d5]}
+    7. Nc3 Qc7 {Attacks e5, which no White piece protects. [%cal Rc7e5]}
+
+line Exchange, 4.Nf3
+about After 3.exd5 exd5 the pawns stand the same on both sides. Black develops like White and pins the knight
+    with ...Bg4.
+moves 1. e4 e6 2. d4 d5 3. exd5 {The Exchange Variation.} exd5 {Takes back. The position is open and level.}
+    4. Nf3 Nf6 {Develops and protects d5. [%cal Gf6d5]} 5. Bd3 Bd6 {Develops. Black castles next. [%cal Ye8g8]}
+    6. O-O O-O 7. Bg5 {Pins the knight to the queen. [%cal Rg5f6,Rg5d8]}
+    Bg4 {Pins White's knight the same way. [%cal Rg4f3,Rg4d1]}
+    8. Nbd2 Nbd7 {Develops and protects the knight on f6. [%cal Gd7f6]}
+
+line Exchange, 4.Nc3
+about With White's knight on c3, d5 needs care. After 6.Bg5 Black protects d5 with ...c6 before castling,
+    because 6...O-O? 7.Bxf6 Qxf6 8.Nxd5 loses the pawn.
+moves 1. e4 e6 2. d4 d5 3. exd5 exd5 4. Nc3 Nf6 {Develops and protects d5. [%cal Gf6d5]}
+    5. Nf3 Bd6 6. Bg5 {Pins the knight that protects d5, which the knight on c3 attacks. [%cal Rg5f6,Rc3d5]}
+    c6 {Protects d5 with a pawn: 6...O-O? 7.Bxf6 Qxf6 8.Nxd5 wins the pawn on d5. [%cal Gc6d5]}
+    7. Bd3 O-O {Castles. The pawn on d5 is safe.}
+    8. O-O Bg4 {Pins the knight to the queen. [%cal Rg4f3,Rg4d1]}
+
+course King's Indian Defense
+side black
+about 1.d4 Nf6 with ...g6, ...Bg7, ...d6 and castling. Black lets White take the centre with c4 and e4 and then
+    strikes back at it with ...e5 or ...c5. When White closes the centre with d5, Black plays on the kingside.
+
+line Main line: Classical, 9.Bg5
+about White develops with Nf3 and Be2 and castles. Black plays ...e5 and ...Nc6; after d5 the knight goes to
+    e7, and Black gains space on the kingside with ...h6 and ...g5, then brings a knight to f4 by way of h5.
+moves 1. d4 Nf6 {Develops and keeps White's pawn off e4. [%cal Gf6e4]} 2. c4 g6 {Prepares ...Bg7. [%cal Yf8g7]}
+    3. Nc3 Bg7 {The bishop goes to the long diagonal.} 4. e4 {Takes the centre.}
+    d6 {Keeps White's pawn off e5 and prepares ...e5. [%cal Gd6e5,Ye7e5]}
+    5. Nf3 O-O {Castles.} 6. Be2 e5 {Strikes at d4. [%cal Re5d4]}
+    7. O-O Nc6 {Attacks d4 again. [%cal Rc6d4,Re5d4]}
+    8. d5 {Closes the centre with an attack on the knight. [%cal Rd5c6]}
+    Ne7 {Steps back toward the kingside, where Black plays. [%cal Ye7g6]}
+    9. Bg5 {Develops and attacks the knight on f6. [%cal Rg5f6]} h6 {Attacks the bishop. [%cal Rh6g5]}
+    10. Bh4 {The bishop stays on the diagonal toward f6. [%cal Rh4f6]}
+    g5 {Drives the bishop away and gains space on the kingside. [%cal Rg5h4]}
+    11. Bg3 Nh5 {Attacks the bishop and prepares ...Nf4. [%cal Rh5g3,Yh5f4]}
+    12. Nd2 Nf4 {The knight lands on a strong square: the pawns on e5 and g5 protect it. [%cal Ge5f4,Gg5f4]}
+
+line Petrosian, 7.d5
+about 7.d5 closes the centre at once. Black plays ...a5 to keep White's b-pawn back and brings the knight to c5
+    by way of a6, where it attacks e4.
+moves 1. d4 Nf6 2. c4 g6 3. Nc3 Bg7 4. e4 d6 5. Nf3 O-O 6. Be2 e5
+    7. d5 {Closes the centre and gains space.}
+    a5 {Keeps White's b-pawn off b4, so that a knight can stand on c5. [%cal Ga5b4,Yb8a6]}
+    8. O-O Na6 {Heads for c5. [%cal Ya6c5]} 9. a3 {Prepares b4.} Nc5 {Attacks e4. [%cal Rc5e4]}
+
+line Exchange, 7.dxe5
+about After 7.dxe5 dxe5 8.Qxd8 Rxd8 the queens are gone. 9.Nxe5 takes a pawn, but 9...Nxe4 wins it back,
+    because the bishop on g7 then attacks the knight on e5.
+moves 1. d4 Nf6 2. c4 g6 3. Nc3 Bg7 4. e4 d6 5. Nf3 O-O 6. Be2 e5 7. dxe5 {Trades in the centre.} dxe5
+    8. Qxd8 Rxd8 9. Nxe5 {Takes the pawn on e5.}
+    Nxe4 {Takes a pawn back and opens the bishop's diagonal: the knight on e5 is now attacked. After 10.Nxf7?,
+    10...Bxc3+ wins material. [%cal Rg7e5]}
+    10. Nxe4 Bxe5 {Wins the pawn back. Material is level.}
+
+line Against 6.Bd3
+about 6.Bd3 protects e4 but stands in the queen's way on the d-file. Black plays ...e5; after d5 the knight comes
+    to c5 by way of a6 and attacks the bishop on d3.
+moves 1. d4 Nf6 2. c4 g6 3. Nc3 Bg7 4. e4 d6 5. Nf3 O-O 6. Bd3 {Develops and protects e4. [%cal Gd3e4]}
+    e5 {Strikes at d4. [%cal Re5d4]} 7. d5 a5 {Keeps White's b-pawn off b4, so that a knight can stand on c5. [%cal Ga5b4,Yb8a6]}
+    8. O-O Na6 {Heads for c5. [%cal Ya6c5]} 9. a3 Nc5 {Attacks the bishop on d3 and e4. [%cal Rc5d3,Rc5e4]}
+
+line Four Pawns, 5.f4
+about 5.f4 builds a big centre with four pawns. Black castles and strikes at once with ...c5 and ...e6, then
+    puts the rook on e8 against e4.
+moves 1. d4 Nf6 2. c4 g6 3. Nc3 Bg7 4. e4 d6 5. f4 {The Four Pawns Attack: four pawns in the centre.} O-O
+    6. Nf3 c5 {Strikes at d4 at once. [%cal Rc5d4]} 7. d5 e6 {Attacks d5 and opens the e-file. [%cal Re6d5]}
+    8. Be2 exd5 9. cxd5 Re8 {The rook attacks e4 along the open file. [%cal Re8e4]}
+
+line Against 4.Nf3 and 5.Bg5
+about White develops the bishop to g5 before playing e4. Black plays ...d6 and ...Nbd7 and strikes at the centre
+    with ...e5.
+moves 1. d4 Nf6 2. c4 g6 3. Nc3 Bg7 4. Nf3 O-O 5. Bg5 {Develops and attacks the knight on f6. [%cal Rg5f6]}
+    d6 6. e3 Nbd7 {Protects the knight on f6 and prepares ...e5. [%cal Gd7f6,Ye7e5]}
+    7. Bd3 e5 {Strikes at d4. [%cal Re5d4]}
+
+line London, 2.Bf4
+about Against the London System Black fianchettoes, castles and plays ...d6, ...Nbd7 and ...e5. When White takes
+    on e5, 9.Nxe5? loses a piece to 9...Nxe5 10.Bxe5 Qxd3.
+moves 1. d4 Nf6 2. Bf4 g6 3. e3 Bg7 4. Nf3 O-O
+    5. Bd3 d6 {Keeps White's pieces off e5 and prepares ...e5. [%cal Gd6e5,Ye7e5]}
+    6. c3 Nbd7 {Prepares ...e5. [%cal Ye7e5,Gd7e5]}
+    7. Nbd2 e5 {Strikes at d4 and blocks the bishop on f4. [%cal Re5d4,Re5f4]}
+    8. dxe5 dxe5 {Takes back. Now 9.Nxe5? Nxe5 10.Bxe5 loses the bishop on d3 to the queen.}
+    9. Nxe5 {Takes the pawn on e5.}
+    Nxe5 {Takes back. The queen and the knight now attack the bishop on d3: after 10.Bxe5 Qxd3 Black is a piece
+    up. [%cal Rd8d3,Re5d3]}
+
+line Against 2.Nf3 and 3.e3
+about White develops quietly with e3, Bd3 and Nbd2. Black castles, plays ...d6 and ...Nbd7 and strikes with ...e5.
+    After the trade on e5 the knight goes to c5 and attacks the bishop on d3.
+moves 1. d4 Nf6 2. Nf3 g6 3. e3 Bg7 4. Bd3 O-O 5. Nbd2 d6 {Prepares ...e5. [%cal Ye7e5]}
+    6. O-O Nbd7 {Prepares ...e5. [%cal Ye7e5,Gd7e5]} 7. Re1 e5 {Strikes at d4. [%cal Re5d4]}
+    8. dxe5 dxe5 9. e4 Nc5 {Attacks the bishop on d3 and e4. [%cal Rc5d3,Rc5e4]}
