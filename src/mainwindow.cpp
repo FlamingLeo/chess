@@ -59,6 +59,7 @@
 #include "boardview.h"
 #include "checklist.h"
 #include "clock.h"
+#include "coordinatestopic.h"
 #include "evalgraph.h"
 #include "history.h"
 #include "insightswindow.h"
@@ -730,6 +731,8 @@ MainWindow::MainWindow()
     // the status card: an icon two lines high, then the bold title over the lines under it, in the middle of the card
     statusCard_ = new QFrame;
     statusCard_->setObjectName("statusCard");
+    // no higher than its contents, also where a study topic leaves room for the moves free
+    statusCard_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
     status_ = new QLabel;
     status_->setObjectName("status");
     status_->setWordWrap(true);
@@ -912,16 +915,16 @@ MainWindow::MainWindow()
     puzzlesButton_ = new QPushButton(tr("Puzzles"));
     puzzlesButton_->setObjectName("puzzles");
     puzzlesButton_->setToolTip(tr("Solve puzzles"));
-    openingsButton_ = new QPushButton(tr("Openings"));
-    openingsButton_->setObjectName("openings");
-    openingsButton_->setToolTip(tr("Learn and practise openings"));
+    studyButton_ = new QPushButton(tr("Study"));
+    studyButton_->setObjectName("study");
+    studyButton_->setToolTip(tr("Learn and practise openings and coordinates"));
     analysisButton_ = new QPushButton(tr("Analysis"));
     analysisButton_->setObjectName("analysis");
     analysisButton_->setToolTip(tr("Analyse positions with Stockfish"));
     auto *modes = new QButtonGroup(this);
     auto *modeBar = new QHBoxLayout;
     modeBar->setSpacing(0);
-    for (QPushButton *button : {playButton_, puzzlesButton_, openingsButton_, analysisButton_}) {
+    for (QPushButton *button : {playButton_, puzzlesButton_, studyButton_, analysisButton_}) {
         button->setCheckable(true);
         QFont font = button->font();
         font.setBold(true);
@@ -1312,6 +1315,18 @@ MainWindow::MainWindow()
     nextLine_ = new QPushButton(tr("Next line"));
     nextLine_->setObjectName("nextLine");
     setAccent(nextLine_, true);
+    topicChoice_ = new QComboBox;
+    topicChoice_->setObjectName("topic");
+    topicChoice_->addItem(tr("Openings"));
+    topics_ = {new CoordinatesTopic(view_, this)};
+    for (StudyTopic *topic : topics_) {
+        topicChoice_->addItem(topic->name());
+        connect(topic, &StudyTopic::changed, this, [this, topic] {
+            if (topic == topic_)
+                refresh();
+        });
+    }
+    topicChoice_->setCurrentIndex(std::max(0, topicChoice_->findText(QSettings().value("studyTopic").toString())));
     courseChoice_ = new QComboBox;
     courseChoice_->setObjectName("course");
     courseLines_ = new QTreeWidget;
@@ -1389,9 +1404,9 @@ MainWindow::MainWindow()
     puzzleBoxes->setContentsMargins(0, 0, 0, 0);
     puzzleBoxes->addWidget(puzzleBox);
     puzzleBoxes->addWidget(chooseBox);
-    auto *lineBox = new QGroupBox(tr("Line"));
-    lineBox->setObjectName("lineBox");
-    auto *lineLayout = new QVBoxLayout(lineBox);
+    lineBox_ = new QGroupBox(tr("Line"));
+    lineBox_->setObjectName("lineBox");
+    auto *lineLayout = new QVBoxLayout(lineBox_);
     lineLayout->addWidget(lineFacts_);
     auto *lineButtons = new QHBoxLayout;
     lineButtons->addWidget(lineHintButton_);
@@ -1399,10 +1414,27 @@ MainWindow::MainWindow()
     lineButtons->addWidget(linePlayOn_);
     lineLayout->addLayout(lineButtons);
     lineLayout->addWidget(nextLine_);
-    auto *courseBox = new QGroupBox(tr("Choose a line"));
-    courseBox->setObjectName("courseBox");
-    auto *courseLayout = new QVBoxLayout(courseBox);
-    courseLayout->addWidget(courseChoice_);
+    // the Study mode: the topic's box, then the box to choose in: the topic, and the openings' course, line and ways
+    // to play it, or another topic's choices; the labels of the topic and the course as wide as each other
+    chooseBox_ = new QGroupBox;
+    chooseBox_->setObjectName("courseBox");
+    auto *chooseLayout = new QVBoxLayout(chooseBox_);
+    auto *topicLabel = new QLabel(tr("Topic:"));
+    auto *courseLabel = new QLabel(tr("Course:"));
+    const int labelWidth = std::max(topicLabel->sizeHint().width(), courseLabel->sizeHint().width());
+    auto *topicRow = new QHBoxLayout;
+    topicRow->addWidget(topicLabel);
+    topicRow->addWidget(topicChoice_, 1);
+    chooseLayout->addLayout(topicRow);
+    openingsChooser_ = new QWidget;
+    auto *courseLayout = new QVBoxLayout(openingsChooser_);
+    courseLayout->setContentsMargins(0, 0, 0, 0);
+    auto *courseRow = new QHBoxLayout;
+    courseRow->addWidget(courseLabel);
+    courseRow->addWidget(courseChoice_, 1);
+    courseLayout->addLayout(courseRow);
+    for (QLabel *label : {topicLabel, courseLabel})
+        label->setFixedWidth(labelWidth);
     courseLayout->addWidget(courseLines_);
     auto *studyButtons = new QHBoxLayout;
     studyButtons->addWidget(learnLine_);
@@ -1413,12 +1445,22 @@ MainWindow::MainWindow()
     mixButtons->addWidget(mixCourse_);
     mixButtons->addWidget(mixAll_);
     courseLayout->addLayout(mixButtons);
-    openingsBox_ = new QWidget;
-    openingsBox_->setObjectName("openingsBox");
-    auto *openingsBoxes = new QVBoxLayout(openingsBox_);
-    openingsBoxes->setContentsMargins(0, 0, 0, 0);
-    openingsBoxes->addWidget(lineBox);
-    openingsBoxes->addWidget(courseBox);
+    chooseLayout->addWidget(openingsChooser_);
+    studyBox_ = new QWidget;
+    studyBox_->setObjectName("studyBox");
+    auto *studyBoxes = new QVBoxLayout(studyBox_);
+    studyBoxes->setContentsMargins(0, 0, 0, 0);
+    studyBoxes->addWidget(lineBox_);
+    for (StudyTopic *topic : topics_) {
+        studyBoxes->addWidget(topic->exerciseBox());
+        chooseLayout->addWidget(topic->chooser());
+        topic->exerciseBox()->hide();
+        topic->chooser()->hide();
+        for (QPushButton *button : topic->exerciseBox()->findChildren<QPushButton *>())
+            if (button->property("accent").toBool())
+                setAccent(button, true);
+    }
+    studyBoxes->addWidget(chooseBox_);
 
     // the analysis board: Stockfish's depth and best lines, each a line high also while empty and cut to the box's
     // width by refreshAnalysis, so a long one does not widen the panel
@@ -1589,11 +1631,13 @@ MainWindow::MainWindow()
     side->addWidget(reviewBox_);
     side->addWidget(commentBox_);
     side->addWidget(moves_, 1);
+    // the room of the moves where a study topic has none, so that its boxes stay at the bottom
+    side->addStretch();
     side->addLayout(browse);
     side->addWidget(gameBox);
     side->addWidget(newGameBox);
     side->addWidget(puzzleBox_);
-    side->addWidget(openingsBox_);
+    side->addWidget(studyBox_);
     side->addWidget(analysisBox);
     side->addWidget(editorBox);
 
@@ -1776,12 +1820,18 @@ MainWindow::MainWindow()
     connect(nextKey_, &QPushButton::clicked, this, &MainWindow::nextKeyMove);
     connect(retry_, &QPushButton::clicked, this, &MainWindow::retryClicked);
     connect(playButton_, &QPushButton::clicked, this, [this] {
-        if (puzzles_ || openings_ || analysis_)
+        if (puzzles_ || studying() || analysis_)
             setUpGame(true);
     });
     connect(puzzlesButton_, &QPushButton::clicked, this, &MainWindow::puzzlesClicked);
-    connect(openingsButton_, &QPushButton::clicked, this, &MainWindow::openingsClicked);
+    connect(studyButton_, &QPushButton::clicked, this, &MainWindow::studyClicked);
     connect(courseChoice_, &QComboBox::currentIndexChanged, this, &MainWindow::showCourse);
+    connect(topicChoice_, &QComboBox::currentIndexChanged, this, [this](int index) {
+        if (studying())
+            showTopic(index);
+        else
+            QSettings().setValue("studyTopic", topicChoice_->itemText(index));
+    });
     const auto chosenLine = [this] { return courseLines_->indexOfTopLevelItem(courseLines_->currentItem()); };
     connect(learnLine_, &QPushButton::clicked, this, [this, chosenLine] { startLine(courseChoice_->currentIndex(), chosenLine(), Study::Learn); });
     connect(practiseLine_, &QPushButton::clicked, this, [this, chosenLine] { startLine(courseChoice_->currentIndex(), chosenLine(), Study::Practise); });
@@ -2021,7 +2071,7 @@ void MainWindow::newGame(Color user, const std::string &fen, const std::vector<M
     savedPgn_.clear();
     stopAnalysis();
     stopPuzzles();
-    stopOpenings();
+    stopStudy();
     stopBot();
     stopReview();
     stopClock();
@@ -2278,7 +2328,7 @@ void MainWindow::showPuzzle(int index)
     stopReview();
     puzzleTimer_->stop();
     wrongTimer_->stop();
-    stopOpenings();
+    stopStudy();
     fillPuzzleFilters();
     puzzles_ = true;
     puzzleIndex_ = index;
@@ -2539,6 +2589,72 @@ const std::vector<Course> &MainWindow::courses()
 }
 
 // The courses' list once, at the course of the last run, then the usual position without a line.
+// the Study mode's topic last chosen
+void MainWindow::studyClicked()
+{
+    if (!studying())
+        showTopic(topicChoice_->currentIndex());
+}
+
+// The Study mode's topic: the openings, or another topic's boxes and board, with no game; kept for the next run.
+void MainWindow::showTopic(int index)
+{
+    QSettings().setValue("studyTopic", topicChoice_->itemText(index));
+    if (index == 0) {
+        openingsClicked();
+        return;
+    }
+    StudyTopic *topic = topics_[size_t(index - 1)];
+    if (topic == topic_)
+        return;
+    clearGame();
+    stopStudy();
+    view_->setPosition(board_, false);
+    view_->setHint(-1, -1);
+    view_->setThreat(-1, -1);
+    view_->setBadge(-1);
+    view_->setEvaluationBar(false);
+    view_->setPlayers({}, std::nullopt);
+    view_->setLighter(false);
+    view_->clearMarks();
+    showClocks();
+    topic_ = topic;
+    topic_->start();
+    refresh();
+}
+
+void MainWindow::stopTopic()
+{
+    if (!topic_)
+        return;
+    topic_->stop();
+    topic_ = nullptr;
+}
+
+// A study topic other than the openings: its status, the mode bar and the panel; the board is the topic's. Nothing
+// to save or review.
+void MainWindow::refreshTopic()
+{
+    showStatus(topic_->status(), false);
+    refreshModeBar();
+    refreshPanel();
+    save_->setEnabled(false);
+    statusSave_->setVisible(false);
+    statusSaved_->setVisible(false);
+    QFrame *notes = topic_->notesSection();
+    if (const QString sheet = sectionSheet(qPrintable(notes->objectName())); notes->styleSheet() != sheet)
+        notes->setStyleSheet(sheet);
+}
+
+void MainWindow::refreshModeBar()
+{
+    QPushButton *mode = puzzles_ ? puzzlesButton_ : studying() ? studyButton_ : analysis_ ? analysisButton_ : playButton_;
+    for (QPushButton *button : {playButton_, puzzlesButton_, studyButton_, analysisButton_}) {
+        button->setChecked(button == mode);
+        setAccent(button, button == mode);
+    }
+}
+
 void MainWindow::openingsClicked()
 {
     if (openings_)
@@ -2588,6 +2704,31 @@ void MainWindow::startLine(int course, int line, Study study)
 {
     if (course < 0 || course >= int(courses().size()) || line >= int(courses()[size_t(course)].lines.size()))
         return;
+    stopTopic();
+    clearGame();
+    openings_ = true;
+    lineCourse_ = course;
+    lineIndex_ = line;
+    study_ = study;
+    lineWrong_ = lineHint_ = 0;
+    lineHinted_ = lineDone_ = false;
+    user_ = courses()[size_t(course)].side;
+    view_->setFlipped(user_ == Black);
+    view_->clearMarks();
+    view_->setPosition(board_, false);
+    if (line >= 0 && (study == Study::Learn || study == Study::Practise)) {
+        if (courseChoice_->currentIndex() != course)
+            courseChoice_->setCurrentIndex(course);
+        courseLines_->setCurrentItem(courseLines_->topLevelItem(line));
+    }
+    if (line >= 0 && user_ != board_.sideToMove())
+        lineTimer_->start(puzzleDelayMs);
+    refresh();
+}
+
+// no game, puzzle, review or analysis running: the usual position without moves
+void MainWindow::clearGame()
+{
     stopAnalysis();
     stopBot();
     stopReview();
@@ -2613,24 +2754,6 @@ void MainWindow::startLine(int course, int line, Study study)
     board_ = Board();
     firstSide_ = board_.sideToMove();
     firstMoveNumber_ = board_.fullmoveNumber();
-    openings_ = true;
-    lineCourse_ = course;
-    lineIndex_ = line;
-    study_ = study;
-    lineWrong_ = lineHint_ = 0;
-    lineHinted_ = lineDone_ = false;
-    user_ = courses()[size_t(course)].side;
-    view_->setFlipped(user_ == Black);
-    view_->clearMarks();
-    view_->setPosition(board_, false);
-    if (line >= 0 && (study == Study::Learn || study == Study::Practise)) {
-        if (courseChoice_->currentIndex() != course)
-            courseChoice_->setCurrentIndex(course);
-        courseLines_->setCurrentItem(courseLines_->topLevelItem(line));
-    }
-    if (line >= 0 && user_ != board_.sideToMove())
-        lineTimer_->start(puzzleDelayMs);
-    refresh();
 }
 
 // A line learned in the chosen course, or in any, picked at random: of those due if any are.
@@ -2739,8 +2862,10 @@ void MainWindow::lineHintClicked()
     refresh();
 }
 
-void MainWindow::stopOpenings()
+// out of the Study mode: no line, no other topic
+void MainWindow::stopStudy()
 {
+    stopTopic();
     view_->setNoteArrows({});
     openings_ = false;
     lineCourse_ = lineIndex_ = -1;
@@ -3280,7 +3405,7 @@ void MainWindow::refreshLevel()
 
 bool MainWindow::gameOver()
 {
-    return replay_ || puzzles_ || openings_ || analysis_ || resigned_ || drawAgreed_ || flagged_ || board_.result() != Result::Ongoing;
+    return replay_ || puzzles_ || studying() || analysis_ || resigned_ || drawAgreed_ || flagged_ || board_.result() != Result::Ongoing;
 }
 
 double MainWindow::userScore()
@@ -3453,6 +3578,10 @@ void MainWindow::paletteIcons()
 
 void MainWindow::refresh()
 {
+    if (topic_) {
+        refreshTopic();
+        return;
+    }
     // the board at the shown move, the later moves taken back, or the position of a move tried again, or a wrong move
     // in a puzzle or opening line, or the position being edited; it only takes moves at the latest position, the move
     // to try, or on the analysis board or in a review at the shown position
@@ -3574,12 +3703,7 @@ void MainWindow::refresh()
     for (QPushButton *button : {playOn_, analysisPlayOn_})
         button->setEnabled(canPlayOn());
     setAccent(review_, !reviewing_ && review_->isEnabled());
-    // the mode bar
-    QPushButton *mode = puzzles_ ? puzzlesButton_ : openings_ ? openingsButton_ : analysis_ ? analysisButton_ : playButton_;
-    for (QPushButton *button : {playButton_, puzzlesButton_, openingsButton_, analysisButton_}) {
-        button->setChecked(button == mode);
-        setAccent(button, button == mode);
-    }
+    refreshModeBar();
 
     // move list, one row per move number, and the branch's row without a number under the row of the move it starts
     // after
@@ -3742,7 +3866,7 @@ void MainWindow::startAnalysis()
         viewPly_ = -1;
     }
     stopPuzzles();
-    stopOpenings();
+    stopStudy();
     stopBot();
     stopReview();
     stopClock();
@@ -4184,7 +4308,7 @@ QString MainWindow::openText(const std::string &marked, const QString &source, c
     const bool analysing = analysis_;
     stopAnalysis();
     stopPuzzles();
-    stopOpenings();
+    stopStudy();
     stopBot();
     stopReview();
     stopClock();
@@ -4248,7 +4372,7 @@ void MainWindow::saveClicked()
 
 void MainWindow::keepGame()
 {
-    if (!QSettings().value("keepGames", false).toBool() || puzzles_ || openings_ || analysis_ || userMoves() == 0)
+    if (!QSettings().value("keepGames", false).toBool() || puzzles_ || studying() || analysis_ || userMoves() == 0)
         return;
     KeptGame game;
     game.played = QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm").toStdString();
@@ -4405,7 +4529,7 @@ void MainWindow::reviewClicked()
         refresh();
         return;
     }
-    if (!stockfishInstalled_ || !gameOver() || puzzles_ || openings_)
+    if (!stockfishInstalled_ || !gameOver() || puzzles_ || studying())
         return;
     reviewing_ = true;
     stockfishError_.clear();
@@ -4480,7 +4604,7 @@ void MainWindow::stopReview()
 // whether the game shows Stockfish's help: any switch of Settings > While playing on, in a game against Maia-3
 bool MainWindow::helping() const
 {
-    return stockfishInstalled_ && maiaInstalled_ && !reviewing_ && !puzzles_ && !openings_ && !analysis_ && !replay_ &&
+    return stockfishInstalled_ && maiaInstalled_ && !reviewing_ && !puzzles_ && !studying() && !analysis_ && !replay_ &&
            (liveBar_->isChecked() || liveFeedback_->isChecked() || liveBest_->isChecked() || liveThreat_->isChecked());
 }
 
@@ -5367,12 +5491,11 @@ void MainWindow::showRating()
     rating_->setToolTip(tip);
 }
 
-// the review's graph, summary, comment, evaluation bar, best move arrow, label badge and buttons
-void MainWindow::refreshReview(const Board &shown)
+// The game's widgets, the review's, the puzzles', the Study mode's or the analysis board's or the position editor's;
+// the others hidden before these are shown, as each show lays out the window at once, which grows to fit both. In the
+// Study mode the openings' boxes or the topic's, and for a topic other than the openings no moves.
+void MainWindow::refreshPanel()
 {
-    // the game's widgets, the review's, the puzzles', the opening courses', the analysis board's or the position
-    // editor's; the others hidden before these are shown, as each show lays out the window at once, which grows to fit
-    // both
     // shows Play on instead of Resign once the game is over
     std::vector<QWidget *> play = {gameBox_, newGameBox_, takeBack_, gameOver() ? playOn_ : resign_, review_};
     if (drawsOn())
@@ -5384,15 +5507,33 @@ void MainWindow::refreshReview(const Board &shown)
                                            {puzzleBox_},
                                            {analysisBox_},
                                            {editorBox_},
-                                           {openingsBox_}};
-    const std::vector<QWidget *> &visible = sets[reviewing_ ? 1 : puzzles_ ? 2 : openings_ ? 5 : editing_ ? 4 : analysis_ ? 3 : 0];
+                                           {studyBox_}};
+    std::vector<QWidget *> visible = sets[reviewing_ ? 1 : puzzles_ ? 2 : studying() ? 5 : editing_ ? 4 : analysis_ ? 3 : 0];
+    std::vector<QWidget *> managed = {gameBox_, newGameBox_, takeBack_, resign_, offerDraw_, playOn_, review_, reviewBox_, commentBox_,
+                                      nextKey_, retry_, puzzleBox_, studyBox_, analysisBox_, editorBox_, lineBox_, openingsChooser_,
+                                      moves_, back_, forward_, flip_, opening_};
+    if (openings_)
+        visible.insert(visible.end(), {lineBox_, openingsChooser_});
+    if (!topic_)
+        visible.insert(visible.end(), {moves_, back_, forward_, flip_, opening_});
+    for (StudyTopic *topic : topics_) {
+        managed.insert(managed.end(), {topic->exerciseBox(), topic->chooser()});
+        if (topic == topic_)
+            visible.insert(visible.end(), {topic->exerciseBox(), topic->chooser()});
+    }
+    chooseBox_->setTitle(topic_ ? topic_->chooseTitle() : tr("Choose a line"));
     gameBox_->setTitle(reviewing_ ? tr("Review") : QString());
-    for (QWidget *widget : std::initializer_list<QWidget *>{gameBox_, newGameBox_, takeBack_, resign_, offerDraw_, playOn_, review_, reviewBox_,
-                                                            commentBox_, nextKey_, retry_, puzzleBox_, openingsBox_, analysisBox_, editorBox_})
+    for (QWidget *widget : managed)
         if (std::find(visible.begin(), visible.end(), widget) == visible.end())
             widget->setVisible(false);
     for (QWidget *widget : visible)
         widget->setVisible(true);
+}
+
+// the review's graph, summary, comment, evaluation bar, best move arrow, label badge and buttons
+void MainWindow::refreshReview(const Board &shown)
+{
+    refreshPanel();
     view_->setEvaluationBar(reviewing_ || (analysis_ && !editing_ && stockfishInstalled_) || (helping() && liveBar_->isChecked()));
     view_->setHint(-1, -1);
     view_->setThreat(-1, -1);

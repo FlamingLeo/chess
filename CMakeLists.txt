@@ -20,6 +20,7 @@ add_executable(chess
     src/pgn.cpp src/pgn.h
     src/openings.cpp src/openings.h
     src/courses.cpp src/courses.h
+    src/coordinates.cpp src/coordinates.h
     src/puzzles.cpp src/puzzles.h
     src/clock.cpp src/clock.h
     src/maia.cpp src/maia.h
@@ -35,6 +36,8 @@ add_executable(chess
     src/history.cpp src/history.h
     src/insightswindow.cpp src/insightswindow.h
     src/mainwindow.cpp src/mainwindow.h
+    src/coordinatestopic.cpp src/coordinatestopic.h
+    src/studytopic.h
     src/moveline.cpp src/moveline.h
     src/movetext.cpp src/movetext.h
     src/sounds.cpp src/sounds.h

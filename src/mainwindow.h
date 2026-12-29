@@ -14,6 +14,7 @@
 #include "pgn.h"
 #include "puzzles.h"
 #include "review.h"
+#include "studytopic.h"
 
 class BoardView;
 class CheckList;
@@ -106,16 +107,8 @@ public:
     std::optional<qint64> thinkingMs() const { return thinkingMs_; }
 
 private:
-    // What the status card shows: a colour for what is happening, a mark ("✓", "×", "½", "!" or "i") or else the
-    // king of the side it is about, a bold title and the lines under it.
-    enum class Tone { Neutral, Good, Busy, Bad, Draw };
-    struct Status {
-        QString title;
-        QStringList details = {};
-        Tone tone = Tone::Neutral;
-        QString mark = {};
-        chess::Color king = chess::White;
-    };
+    using Tone = StatusTone;
+    using Status = StatusText;
     void showStatus(const Status &status, bool review);
     TextLook textLook(const QLabel *label, const QColor &background) const;
 
@@ -140,6 +133,13 @@ private:
     // the opening courses: a line learned with its moves shown, practised from memory, or practised as one picked at
     // random of the lines learned in a course or in all of them
     enum class Study { Learn, Practise, MixCourse, MixAll };
+    // the Study mode: the openings or another topic
+    bool studying() const { return openings_ || topic_; }
+    void studyClicked();
+    void showTopic(int index);
+    void stopTopic();
+    void refreshTopic();
+    void clearGame();
     void openingsClicked();
     void showCourse(int course);
     void startLine(int course, int line, Study study);
@@ -149,7 +149,7 @@ private:
     void lineFinished();
     void nextLineClicked();
     void lineHintClicked();
-    void stopOpenings();
+    void stopStudy();
     // whether the user can make a move in the line now
     bool lineTurn() const;
     Status lineStatus() const;
@@ -306,6 +306,8 @@ private:
     QString dimText(const QString &text) const;
     bool byRatingLoading(int i) const;
     void refreshReview(const chess::Board &shown);
+    void refreshPanel();
+    void refreshModeBar();
     void showRating();
     int chanceRating(chess::Color side) const;
     std::optional<double> moveSeconds(int i) const;
@@ -675,18 +677,25 @@ private:
     bool lineDone_ = false;
     QTimer *lineTimer_; // until the opponent's next move
     std::map<std::pair<std::string, std::string>, std::optional<chess::Review>> lineReviews_;
-    QPushButton *openingsButton_;
-    QWidget *openingsBox_;
+    QPushButton *studyButton_;
+    QWidget *studyBox_;
+    QGroupBox *lineBox_;
     QFrame *lineFacts_; // the section around lineNote_
     QLabel *lineNote_;
     QPushButton *lineHintButton_;
     QPushButton *lineAgain_;
     QPushButton *linePlayOn_;
     QPushButton *nextLine_;
+    QGroupBox *chooseBox_; // the topics and the topic's choices
+    QComboBox *topicChoice_;
+    QWidget *openingsChooser_;
     QComboBox *courseChoice_;
     QTreeWidget *courseLines_;
     QPushButton *learnLine_;
     QPushButton *practiseLine_;
     QPushButton *mixCourse_;
     QPushButton *mixAll_;
+    // the Study mode's topics besides the openings, in the Topic list after them, and the one shown
+    std::vector<StudyTopic *> topics_;
+    StudyTopic *topic_ = nullptr;
 };

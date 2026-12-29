@@ -40,6 +40,14 @@ public:
     void setEditing(bool editing);
     // lighter squares, for a position off the game's moves
     void setLighter(bool lighter);
+    // For the coordinates trainer: the letters and numbers along the edges shown or not; all squares in one colour,
+    // with lines between them; a text in large letters over the middle of the board, "" for none.
+    void setCoordinatesShown(bool shown);
+    bool coordinatesShown() const { return coordinatesShown_; }
+    void setBlank(bool blank);
+    bool blank() const { return blank_; }
+    void setPrompt(const QString &prompt);
+    QString prompt() const { return prompt_; }
     bool lighter() const { return lighter_; }
     // The squares of every board: an image of boards/, its top left square a light one, or two colours, the light
     // and dark squares', at first the first preset's. Lighter squares are a fifth of the way to white.
@@ -189,6 +197,9 @@ private:
     bool flipped_ = false;
     bool editing_ = false;
     bool lighter_ = false;
+    bool coordinatesShown_ = true;
+    bool blank_ = false;
+    QString prompt_;
     int selected_ = -1;
     bool wasSelected_ = false; // the pressed piece was already selected before the press
     bool pressed_ = false;     // the pressed piece follows the mouse

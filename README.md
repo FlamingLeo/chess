@@ -45,7 +45,7 @@ If that folder exists (`$XDG_DATA_HOME/syzygy` if that is set), the game gives i
 
 ## Playing
 
-The buttons at the top of the column choose what the board is for: **Play** (games against Maia-3), **Puzzles**, **Openings** or **Analysis**. Under the moves are ◀, ▶ and **Flip board**, then the boxes of the mode: in Play, one with the game's buttons and one with the choices for a new game. The **Game** menu has New game, Open game…, Paste game…, Save game…, Insights… and Quit (Ctrl+Q); the **Settings** menu has the settings below.
+The buttons at the top of the column choose what the board is for: **Play** (games against Maia-3), **Puzzles**, **Study** (openings and coordinates) or **Analysis**. Under the moves are ◀, ▶ and **Flip board**, then the boxes of the mode: in Play, one with the game's buttons and one with the choices for a new game. The **Game** menu has New game, Open game…, Paste game…, Save game…, Insights… and Quit (Ctrl+Q); the **Settings** menu has the settings below.
 
 - Move a piece by clicking it and then its target square, or by dragging it. Dots show where it can go, rings show captures. Any of your pieces can be picked up, also one that cannot move.
 - When a pawn reaches the last rank, pick the new piece from the column that opens.
@@ -110,9 +110,13 @@ The puzzles are 105,242 of the 6,193,530 in [lichess's puzzle database](https://
 python3 puzzles/select.py lichess_db_puzzle.csv.zst puzzles/puzzles.qz
 ```
 
-## Openings
+## Study
 
-**Openings** teaches openings in courses. For White: the Italian Game (8 lines), the Vienna Game (6), the Scotch Game (5) and the Ruy Lopez (8) after 1.e4 e5, the London System (6) and the Queen's Gambit (7). For Black against 1.e4: the Scandinavian Defense (5), the Caro-Kann Defense (7), the Sicilian Defense (8, the Accelerated Dragon) and the French Defense (7); against 1.d4: the King's Indian Defense (8). The courses for Black are played with the board turned around. Each course has its main line first, then lines against the opponent's other common replies, e.g. in the Vienna Game the gambit accepted and declined. It shows the **Line** box, with the line's notes, Hint, Again, Play on and Next line, over **Choose a line**, with the course, its lines and the ways to play one. **Play** goes back to a new game, as do Puzzles, Analysis and opening or pasting a game.
+**Study** has topics, chosen in the **Topic** list at the top of the box at the bottom: **Openings** and **Coordinates**. The topic is kept for the next run. **Play** goes back to a new game, as do Puzzles, Analysis and opening or pasting a game.
+
+### Openings
+
+The **Openings** topic teaches openings in courses. For White: the Italian Game (8 lines), the Vienna Game (6), the Scotch Game (5) and the Ruy Lopez (8) after 1.e4 e5, the London System (6) and the Queen's Gambit (7). For Black against 1.e4: the Scandinavian Defense (5), the Caro-Kann Defense (7), the Sicilian Defense (8, the Accelerated Dragon) and the French Defense (7); against 1.d4: the King's Indian Defense (8). The courses for Black are played with the board turned around. Each course has its main line first, then lines against the opponent's other common replies, e.g. in the Vienna Game the gambit accepted and declined. It shows the **Line** box, with the line's notes, Hint, Again, Play on and Next line, over **Choose a line**, with the topic, the course, its lines and the ways to play one.
 
 - The course list shows how many of its lines you learned, e.g. "Italian Game (1 of 8)". Each line shows its state: New, Due, Tomorrow, In 3 days or Mastered. The first due line is chosen, else the first new one.
 - **Learn** plays the chosen line from the usual position. The opponent's moves come after a moment, and a blue arrow, fading a little and back, shows each of yours (it stays still with **Animation** off). The box shows the notes on the opponent's last move and on the move to play next. Another move gets a red cross and is taken back.
@@ -127,6 +131,14 @@ The courses are in `courses/courses.txt`, where the file's first lines describe 
 ```sh
 "$(dirname "$(readlink -f ~/.local/bin/maia3-uci)")/python" -I courses/check.py
 ```
+
+### Coordinates
+
+The **Coordinates** topic trains the squares' names, with three drills: **Find the square** (a square's name is shown over the board; click the square), **Name the square** (a square is ringed; type its name, e.g. e4) and **Light or dark** (a square's name is shown over a board without colours; answer with the Light or Dark button, or L or D). The board has no letters and numbers along its edges and no pieces, and no moves are listed. It shows the **Drill** box, with the notes, the answer field or buttons, Again and Next trick, over **Choose a drill**, with the drills, **From Black's side** and the ways to play one.
+
+- **Learn** goes through the drill's tricks one at a time, each explained in the box with its squares ringed or the pieces in their starting places, then four squares to find, name or tell the colour of using it. A wrong answer is ringed in red and the box says what would have helped; the same square comes again. **Next trick** goes on once the four are right. The tricks for the squares: the quarters (files a to d are the queen's side, ranks 1 to 4 White's half), the pieces' files and ranks, the long diagonals (on a1 to h8 the file's number matches the rank, on a8 to h1 they add up to 9) and the centre. For the colours: the corners (a1 dark, h1 light), counting (file number plus rank, even for dark), diagonals keeping their colour and the queens on their colour.
+- **Practise** is a round of 30 seconds with squares from the whole board, counting the right answers. A wrong answer is ringed in red and the right square in green, with the note that fits in the box, and the next square comes at once. At the end the status shows the score and the best, and the box the squares missed.
+- Each drill shows its state: New, Learned, or the best score, e.g. "Best 21". **From Black's side** turns the board around and has best scores of its own. Double-click a drill to learn it.
 
 ## Reviewing
 
@@ -173,7 +185,7 @@ The courses are in `courses/courses.txt`, where the file's first lines describe 
 
 ## Analysis board
 
-**Analysis** takes the moves of the game on the board, also one opened, pasted or being reviewed, at the shown move, and shows the analysis box instead of the game's boxes. Opening or pasting a game or position while it is open opens it there. **Play** goes back to a new game; **Puzzles** and **Openings** also close it.
+**Analysis** takes the moves of the game on the board, also one opened, pasted or being reviewed, at the shown move, and shows the analysis box instead of the game's boxes. Opening or pasting a game or position while it is open opens it there. **Play** goes back to a new game; **Puzzles** and **Study** also close it.
 
 - Move either side, by clicking or dragging; there is no opponent and no clock. A move at an earlier position replaces the moves after it, except the line's own next move, which just goes forward to it. Left, Right and the move list step through the line. At a checkmate or a draw the box shows the result instead of lines, e.g. 1-0 and "White wins by checkmate."
 - Stockfish searches the shown position deeper and deeper, up to depth 24, with one program of as many threads as a review runs programs (4 on an 8-thread processor) and 64 MB of memory per thread. The box shows the depth reached and, in a section of their own, the best three lines, each with White's evaluation in a chip as in the review (light where White is ahead, dark where Black is) and as many moves as fit. The bar beside the board shows the evaluation, and an arrow the best move. Each new position shown starts a new search.
@@ -201,6 +213,8 @@ The courses are in `courses/courses.txt`, where the file's first lines describe 
 - `src/pgn.*`: reading and writing games as PGN, and splitting files with several games
 - `src/openings.*`: opening names by position and each name's line
 - `src/courses.*`: reading the opening courses
+- `src/coordinates.*`: the coordinates drills' tricks and the notes after wrong answers
+- `src/studytopic.h`, `src/coordinatestopic.*`: the Study mode's topics besides the openings, and the coordinates trainer
 - `courses/check.py`: checking the opening courses' lines with Stockfish and Maia-3
 - `src/puzzles.*`: reading the puzzles, which moves solve them, the puzzle rating, picking a puzzle and when a missed puzzle or an opening line comes back
 - `puzzles/select.py`: picking the puzzles from lichess's puzzle database

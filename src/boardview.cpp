@@ -35,6 +35,13 @@ Squares &squares()
     return s;
 }
 
+// `t` of the way from `a` to `b`
+QColor mix(const QColor &a, const QColor &b, qreal t)
+{
+    const auto channel = [t](int x, int y) { return qRound(x + (y - x) * t); };
+    return QColor(channel(a.red(), b.red()), channel(a.green(), b.green()), channel(a.blue(), b.blue()));
+}
+
 // a fifth of the way to white
 QColor towardWhite(const QColor &c)
 {
@@ -128,6 +135,24 @@ void BoardView::setLighter(bool lighter)
     if (lighter == lighter_)
         return;
     lighter_ = lighter;
+    update();
+}
+
+void BoardView::setCoordinatesShown(bool shown)
+{
+    coordinatesShown_ = shown;
+    update();
+}
+
+void BoardView::setBlank(bool blank)
+{
+    blank_ = blank;
+    update();
+}
+
+void BoardView::setPrompt(const QString &prompt)
+{
+    prompt_ = prompt;
     update();
 }
 
@@ -561,7 +586,14 @@ void BoardView::paintEvent(QPaintEvent *)
     // squares: the image scaled to the board, or the colours; then highlights
     Squares &look = squares();
     const QColor light = lighter_ ? towardWhite(look.light) : look.light, dark = lighter_ ? towardWhite(look.dark) : look.dark;
-    if (!look.source.isNull()) {
+    if (blank_) {
+        p.fillRect(board, mix(light, dark, 0.5));
+        p.setPen(QPen(mix(light, dark, 0.8), 1));
+        for (int i = 1; i < 8; ++i) {
+            p.drawLine(QPointF(board.left() + i * s, board.top()), QPointF(board.left() + i * s, board.bottom()));
+            p.drawLine(QPointF(board.left(), board.top() + i * s), QPointF(board.right(), board.top() + i * s));
+        }
+    } else if (!look.source.isNull()) {
         const qreal ratio = devicePixelRatioF();
         const int pixels = qRound(board.width() * ratio);
         if (look.scaled.width() != pixels || look.scaled.devicePixelRatio() != ratio) {
@@ -582,7 +614,7 @@ void BoardView::paintEvent(QPaintEvent *)
     };
     for (int sq = 0; sq < 64; ++sq) {
         const QRectF r = squareRect(sq);
-        if (look.source.isNull())
+        if (look.source.isNull() && !blank_)
             p.fillRect(r, (fileOf(sq) + rankOf(sq)) % 2 == 0 ? dark : light);
         if (!lastMove_.isNull() && (sq == lastMove_.from || sq == lastMove_.to))
             p.fillRect(r, moveColor(sq));
@@ -608,7 +640,7 @@ void BoardView::paintEvent(QPaintEvent *)
     font.setBold(true);
     p.setFont(font);
     const qreal pad = s * 0.05;
-    for (int i = 0; i < 8; ++i) {
+    for (int i = 0; i < 8 && coordinatesShown_; ++i) {
         const int fileSquare = flipped_ ? makeSquare(i, 7) : makeSquare(i, 0);
         const QRectF fr = squareRect(fileSquare).adjusted(pad, pad, -pad, -pad / 2);
         p.setPen((fileOf(fileSquare) + rankOf(fileSquare)) % 2 == 0 ? light : dark);
@@ -681,6 +713,19 @@ void BoardView::paintEvent(QPaintEvent *)
         drawMark(p, from, to, markColor);
     if (const int to = squareAt(mousePos_); markFrom_ >= 0 && to >= 0 && to != markFrom_)
         drawMark(p, markFrom_, to, markColor);
+    // the prompt, light with a dark edge so that it reads on both colours of squares
+    if (!prompt_.isEmpty()) {
+        QFont big = p.font();
+        big.setPixelSize(int(s * 2));
+        big.setBold(true);
+        QPainterPath text;
+        text.addText(0, 0, big, prompt_);
+        const QRectF bounds = text.boundingRect();
+        text.translate(board.center() - bounds.center());
+        p.setPen(QPen(QColor(0, 0, 0, 130), s * 0.06));
+        p.setBrush(QColor(255, 255, 255, 185));
+        p.drawPath(text);
+    }
     // names, taken pieces and clocks, over pieces of the top row taller than their squares: the side at the top of
     // the board above it, the other below
     const Color top = flipped_ ? White : Black;
