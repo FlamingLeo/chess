@@ -4787,7 +4787,8 @@ void MainWindow::updateReview()
     Board board = start;
     for (int i = 0; i < int(labels_.size()) && i < int(threatAsked_.size()); ++i) {
         const bool tricky = i < int(bestThreatAsked_.size()) && trickyCandidate(board, moves[size_t(i)], labels_[i], i);
-        if (labels_[i] && *labels_[i] != Label::Book && (*labels_[i] <= Label::Good || tricky) && !threatAsked_[i])
+        const bool judged = labels_[i] && (*labels_[i] != Label::Book || (i + 1 < int(labels_.size()) && labels_[i + 1] && *labels_[i + 1] != Label::Book));
+        if (judged && !threatAsked_[i])
             askThreat(i);
         if (tricky && !bestThreatAsked_[i])
             askBestThreat(i);
@@ -4875,13 +4876,13 @@ bool MainWindow::practicalScoring() const
     return std::any_of(practicalEvals_.begin(), practicalEvals_.end(), unknown) || std::any_of(chartEvals_.begin(), chartEvals_.end(), unknown);
 }
 
-// Asks Stockfish what the move after `ply` moves threatens, a good move's. A capture's threats are not told, so
-// there is nothing to search after one, nor where the opponent is in check or the game has ended.
+// Asks Stockfish what the move after `ply` moves threatens, for the reasons of that move and the next one. There is
+// nothing to search where the opponent is in check after it or the game has ended.
 void MainWindow::askThreat(int ply)
 {
     threatAsked_[ply] = true;
     const Move move = positionAt(ply + 1).lastMove();
-    const std::optional<Board> flipped = move.isCapture() ? std::nullopt : threatPosition(positionAt(ply), move);
+    const std::optional<Board> flipped = threatPosition(positionAt(ply), move);
     if (!flipped) {
         threatEvals_[ply] = Evaluation{};
         return;
@@ -5025,6 +5026,88 @@ QString standingText(Standing standing, Color mover, Tense tense)
     return text.arg((ahead > 0) == (mover == White) ? translated("White") : translated("Black"));
 }
 
+// what a move does, as words after the move: "develops the knight"; castling as two things where it is the only one
+QString deedText(const Deed &deed, bool alone)
+{
+    using Kind = Deed::Kind;
+    const QString piece = translated(pieceNouns[deed.piece]), other = translated(pieceNouns[deed.other]);
+    const QString square = deed.square >= 0 ? QString::fromStdString(squareName(deed.square)) : QString();
+    const QString move = markMove(QString::fromStdString(deed.move));
+    switch (deed.kind) {
+    case Kind::TakesBack:
+        return translated("takes back the %1").arg(piece);
+    case Kind::Wins: {
+        Reason material;
+        material.won = deed.won;
+        material.given = deed.given;
+        material.exact = deed.exact;
+        return translated("wins %1").arg(materialText(material));
+    }
+    case Kind::Trades:
+        return deed.piece == deed.other ? translated("trades %1").arg(translated(piecePlurals[deed.piece])) : translated("trades the %1 for the %2").arg(piece, other);
+    case Kind::Promotes:
+        return translated("promotes to a %1").arg(piece);
+    case Kind::Saves:
+        return translated("moves the attacked %1 to safety").arg(piece);
+    case Kind::Defends:
+        return translated("defends the %1 on %2").arg(piece, square);
+    case Kind::Stops:
+        return deed.mate > 1 ? translated("stops the mate starting with %1").arg(move) : translated("stops %1").arg(move);
+    case Kind::Attacks:
+        return translated("attacks the %1 on %2").arg(piece, square);
+    case Kind::Pins:
+        return translated("pins the %1 to the %2").arg(piece, other);
+    case Kind::Castles:
+        return alone ? translated("brings the king to safety and the rook into play") : translated("brings the king to safety");
+    case Kind::Develops:
+        return translated("develops the %1").arg(piece);
+    case Kind::ClaimsCentre:
+        return translated("claims the centre");
+    case Kind::Frees:
+        return translated("frees the %1 on %2").arg(piece, square);
+    case Kind::PreparesCastling:
+        return translated("prepares to castle");
+    case Kind::OpenFile:
+        return translated("puts the rook on the open %1-file").arg(square.left(1));
+    case Kind::HalfOpenFile:
+        return translated("puts the rook on the half-open %1-file").arg(square.left(1));
+    case Kind::ConnectsRooks:
+        return translated("connects the rooks");
+    case Kind::PushesPassed:
+        return translated("pushes the passed pawn");
+    case Kind::CreatesPassed:
+        return square.isEmpty() ? translated("creates a passed pawn") : translated("creates a passed pawn on %1").arg(square);
+    case Kind::KingToPassed:
+        return translated("brings the king closer to the passed pawn on %1").arg(square);
+    case Kind::KingToCentre:
+        return translated("brings the king towards the centre");
+    case Kind::KingToPawns:
+        return translated("brings the king closer to the pawns");
+    case Kind::Blocks:
+        return translated("blocks the passed pawn on %1").arg(square);
+    case Kind::Prepares:
+        return translated("prepares %1").arg(move);
+    }
+    return {};
+}
+
+// one or two things a move does, joined by "and"
+QString deedsText(const std::vector<Deed> &deeds)
+{
+    if (deeds.size() == 1)
+        return deedText(deeds[0], true);
+    return translated("%1 and %2").arg(deedText(deeds[0], false), deedText(deeds[1], false));
+}
+
+// moves in a sentence: "Nf3", "Nf3 and O-O"
+QString movesText(const std::vector<std::string> &moves)
+{
+    QStringList marked;
+    for (const std::string &m : moves)
+        marked << markMove(QString::fromStdString(m));
+    return marked.size() == 1 ? marked[0] : translated("%1 and %2").arg(marked.mid(0, marked.size() - 1).join(", "), marked.back());
+}
+
 } // namespace
 
 QString reasonText(const Reason &reason, Color mover)
@@ -5079,8 +5162,21 @@ QString reasonText(const Reason &reason, Color mover)
         return translated("After %1, %2; before, %3.").arg(played, standingText(reason.to, mover, Tense::Now), standingText(reason.from, mover, Tense::Before));
     case Kind::LosesGround:
         return translated("%1 loses ground; %2.").arg(played, standingText(reason.to, mover, Tense::Still));
-    case Kind::Keeps:
-        return translated("After %1, %2.").arg(played, standingText(reason.to, mover, Tense::Now));
+    case Kind::Does:
+        return translated("%1 %2.").arg(played, deedsText(reason.deeds));
+    case Kind::LetsReply:
+        return translated("%1 allows %2, which %3.").arg(played, move, deedsText(reason.deeds));
+    case Kind::BetterWas:
+        if (!reason.deeds.empty())
+            return translated("%1 was better: it %2.").arg(move, deedsText(reason.deeds));
+        return translated("%1 was better, with %2 to follow.").arg(move, movesText(reason.line));
+    case Kind::Continues: {
+        const QString side = mover == White ? translated("White") : translated("Black");
+        if (reason.line.size() == 1)
+            return translated("Stockfish's plan for %1: %2.").arg(side, markMove(QString::fromStdString(reason.line[0])));
+        return translated("Stockfish's plan for %1: %2, then %3.")
+            .arg(side, markMove(QString::fromStdString(reason.line[0])), markMove(QString::fromStdString(reason.line[1])));
+    }
     case Kind::Ends:
         switch (reason.ending) {
         case Result::Checkmate:
@@ -5136,7 +5232,7 @@ MainWindow::Comment MainWindow::moveComment(int ply) const
     const Label label = *labels_[i];
     const Move played = positionAt(ply).lastMove();
     const EngineLine &best = evals_[i]->front();
-    const Evaluation *threat = i < int(threatEvals_.size()) && threatEvals_[i] ? &*threatEvals_[i] : nullptr;
+    const auto threatAt = [&](int k) { return k >= 0 && k < int(threatEvals_.size()) && threatEvals_[k] ? &*threatEvals_[k] : nullptr; };
     // the trap of a tricky move: the opponent's practical chances after it against Stockfish's
     QString trap;
     if (const std::optional<double> win = label == Label::Tricky ? practicalWin(ply) : std::nullopt) {
@@ -5147,7 +5243,7 @@ MainWindow::Comment MainWindow::moveComment(int ply) const
                         scoreText(scoreOfWinPercent(*win), opponent), opponent == White ? tr("White") : tr("Black"))
                    .arg(chanceRating(opponent));
     }
-    Comment comment = judgedComment(moveName(i), positionAt(i), played, label, *evals_[i], *evals_[ply], threat, trap);
+    Comment comment = judgedComment(moveName(i), positionAt(i), played, label, *evals_[i], *evals_[ply], threatAt(i), threatAt(i - 1), trap);
     comment.chart = i;
     // the clock after the move, and the time it took from the mover's clock after their move before
     if (i < int(clocks_.size()) && clocks_[i] >= 0) {
@@ -5198,30 +5294,23 @@ MainWindow::Comment MainWindow::branchComment() const
     if (!b.label)
         return {.title = markMove(name), .move = true, .loading = !b.eval || !(k == 0 ? evals_[size_t(branchPly_)] : branch_[k - 1].eval)};
     const Evaluation &evalBefore = k == 0 ? *evals_[size_t(branchPly_)] : *branch_[k - 1].eval;
-    return judgedComment(name, before, b.move, *b.label, evalBefore, *b.eval, b.threat ? &*b.threat : nullptr);
+    const std::optional<Evaluation> &opponentThreat = k > 0 ? branch_[k - 1].threat : branchPly_ > 0 ? threatEvals_[size_t(branchPly_ - 1)] : std::nullopt;
+    return judgedComment(name, before, b.move, *b.label, evalBefore, *b.eval, b.threat ? &*b.threat : nullptr, opponentThreat ? &*opponentThreat : nullptr);
 }
 
 // The verdict, the evaluation before and after the move, why, the best line and the opponent's best reply
 MainWindow::Comment MainWindow::judgedComment(const QString &name, const Board &before, Move move, Label label, const Evaluation &evalBefore,
-                                              const Evaluation &evalAfter, const Evaluation *threat, const QString &trap, bool answerHidden) const
+                                              const Evaluation &evalAfter, const Evaluation *threat, const Evaluation *opponentThreat,
+                                              const QString &trap, bool answerHidden) const
 {
     using Kind = Reason::Kind;
     Board after = before;
     after.makeMove(move);
     const EngineLine &best = evalBefore.front(), &reply = evalAfter.front();
-    // why: a mate first; then what makes a move brilliant or great, or the trap of a tricky one; then what the board
-    // shows; then how the position stands
-    Reason found = explainMove(before, move, label, evalBefore, evalAfter, threat);
-    if (answerHidden && (found.kind == Kind::MissesMate || found.kind == Kind::MissedWin || found.kind == Kind::MissedRecapture))
-        found = {};
-    const bool mate = found.kind == Kind::AllowsMate || found.kind == Kind::MissesMate || found.kind == Kind::ForcesMate;
-    QString why;
-    if (!mate && label == Label::Tricky && !trap.isEmpty())
-        why = trap;
-    else if (found.kind == Kind::None || label == Label::Brilliant || (label == Label::Great && !mate))
-        why = reasonText(labelReason(before, move, label, evalBefore, evalAfter), before.sideToMove());
-    else
-        why = reasonText(found, before.sideToMove());
+    // why: the trap of a tricky move unless the move allows or misses a mate, else the review's reason
+    const Reason reason = moveReason(before, move, label, evalBefore, evalAfter, threat, opponentThreat, answerHidden);
+    const bool mate = reason.kind == Kind::AllowsMate || reason.kind == Kind::MissesMate || reason.kind == Kind::ForcesMate;
+    const QString why = !mate && label == Label::Tricky && !trap.isEmpty() ? trap : reasonText(reason, before.sideToMove());
     Comment comment{.label = label,
                     .title = verdict(label, name),
                     .move = true,
@@ -5738,8 +5827,9 @@ void MainWindow::refreshReview(const Board &shown)
         } else {
             view_->setBadge(retryMove_.to, *retryLabel_);
             const Label label = *retryLabel_;
-            Comment comment = judgedComment(move, positionAt(retryPly_), retryMove_, label, *evals_[retryPly_], *retryEval_, nullptr, {},
-                                            label >= Label::Inaccuracy);
+            const std::optional<Evaluation> &opponentThreat = retryPly_ > 0 ? threatEvals_[size_t(retryPly_ - 1)] : std::nullopt;
+            Comment comment = judgedComment(move, positionAt(retryPly_), retryMove_, label, *evals_[retryPly_], *retryEval_, nullptr,
+                                            opponentThreat ? &*opponentThreat : nullptr, {}, label >= Label::Inaccuracy);
             if (label == Label::Best)
                 comment.title += QStringLiteral("!");
             showComment(comment);
@@ -6068,9 +6158,9 @@ void MainWindow::updateBranch()
     for (size_t k = 0; k < branch_.size(); ++k) {
         BranchMove &b = branch_[k];
         b.label = labels[size_t(branchPly_) + k];
-        if (b.label && *b.label != Label::Book && *b.label <= Label::Good && !b.threatAsked) {
+        if (b.label && !b.threatAsked) {
             b.threatAsked = true;
-            const std::optional<Board> flipped = b.move.isCapture() ? std::nullopt : threatPosition(board, b.move);
+            const std::optional<Board> flipped = threatPosition(board, b.move);
             if (flipped) {
                 b.threatId = branchIds + branchRequests_++;
                 stockfish_->evaluateLine(b.threatId, QString::fromStdString(flipped->fen()), {});

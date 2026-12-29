@@ -124,6 +124,45 @@ Sacrifice sacrificedMaterial(Board board, Move move);
 // something and does not start with a capture the mover could make before the move.
 inline constexpr int reasonPlies = 4;
 inline constexpr int threatGain = 2;
+// One thing a move does, which a sentence names after the move, as in "Nc6 develops the knight"
+struct Deed {
+    enum class Kind {
+        TakesBack,        // takes back `piece`, which took on the last move
+        Wins,             // wins won[] for given[], as in Reason, by the captures it starts
+        Trades,           // trades `piece` for `other`
+        Promotes,         // promotes to `piece`
+        Saves,            // moves `piece`, which the opponent threatened to take, to safety
+        Defends,          // defends `piece` on `square`, which the opponent threatened to take
+        Stops,            // stops the opponent's `move`, which mates in `mate` moves if `mate`
+        Attacks,          // attacks `piece` on `square`, which can be taken for gain
+        Pins,             // pins `piece` on `square` to `other`
+        Castles,          //
+        Develops,         // brings `piece` out from its first square
+        ClaimsCentre,     // a pawn to the centre in the opening
+        Frees,            // frees `piece` on `square`, a bishop on its first square
+        PreparesCastling, // clears the way for castling
+        OpenFile,         // puts the rook on the open file of `square`
+        HalfOpenFile,     // puts the rook on the file of `square`, which has only the opponent's pawns
+        ConnectsRooks,    // leaves the rooks on the first rank with nothing between them
+        PushesPassed,     // pushes a passed pawn
+        CreatesPassed,    // makes a passed pawn, the moved one or the one on `square`
+        KingToPassed,     // in the endgame, brings the king closer to the passed pawn on `square`
+        KingToCentre,     // in the endgame, brings the king towards the centre
+        KingToPawns,      // in the endgame, brings the king closer to the pawns
+        Blocks,           // stands in front of the opponent's passed pawn on `square`
+        Prepares,         // makes `move` possible, the one Stockfish would play next
+    };
+    Kind kind;
+    PieceType piece = NoPiece, other = NoPiece;
+    int square = -1;
+    std::string move = {}; // in SAN
+    int mate = 0;
+    std::vector<std::pair<PieceType, int>> won = {};
+    std::vector<PieceType> given = {};
+    bool exact = true;
+    bool operator==(const Deed &) const = default;
+};
+
 struct Reason {
     enum class Kind {
         None,
@@ -142,8 +181,11 @@ struct Reason {
         MissedChance, // the opponent's last move gave chances away that the move does not take
         Turns,        // the position stood `from` for the mover and stands `to` after the move
         LosesGround,  // the move loses chances, but the position stands `to` for the mover as before
-        Keeps,        // after the move the position stands `to` for the mover
         Ends,         // the move ends the game: `ending`
+        Does,         // the move does `deeds`
+        LetsReply,    // the move allows the opponent's `move`, which does `deeds`
+        BetterWas,    // `move`, the best move, would have done `deeds`, or else been followed by the mover's moves `line`
+        Continues,    // Stockfish expects the mover's moves `line` next
     };
     Kind kind = Kind::None;
     int mate = 0;
@@ -158,21 +200,70 @@ struct Reason {
     Score score = {};                   // for the mover
     Standing from = Standing::Level, to = Standing::Level;
     Result ending = Result::Ongoing;
+    std::vector<Deed> deeds = {};
+    std::vector<std::string> line = {}; // in SAN
     bool operator==(const Reason &) const = default;
 };
 // `board` is the position before `move`; `before` and `after` are Stockfish's lines there and after the move, and
 // `threat` its lines in threatPosition(board, move), where it searched that.
 Reason explainMove(const Board &board, Move move, Label label, const Evaluation &before, const Evaluation &after, const Evaluation *threat = nullptr);
+// Up to two things `move` does from `board`, of different kinds and on different squares (that of a capture for
+// Prepares), in the order a sentence names them (castling and developing first, the others in the order below). `after` is Stockfish's line after the move, its score for the opponent; `threat` its
+// line in threatPosition(board, move) and `opponentThreat` its line in `board` with the opponent to move instead,
+// where it searched those. Only Promotes for a move that takes nothing where `after` starts by taking the moved
+// piece for gain (by the captures from there). In this order:
+// - Promotes; then for a capture TakesBack where the last move took on its square a piece worth at least as much as
+//   the one it takes back, else Wins where the captures
+//   along `after` gain at least a pawn (pieces traded evenly left out, those taken later first), or Trades where they
+//   gain nothing and the moved piece, worth as much as the one it takes, is taken back.
+// - Against what `opponentThreat` wins, where `after` does not start with its first move unless that mates: where
+//   that move takes the moved piece and wins a mate or at least a pawn, Saves if the piece now stands where it cannot
+//   be taken for gain and `after` does not take it in the opponent's next two moves; a mate `after` no longer holds
+//   (Stops); at least a pawn by captures starting with that move, where the move gives no check: Stops where the move
+//   takes the piece that would make it, else, where `after` does not take the threatened piece in the opponent's
+//   next two moves, Defends where the piece has more defenders, else Stops where that move is no longer possible or
+//   no longer wins a pawn by the captures after it; else, for a move that takes nothing and gives no check, at least
+//   10% of the chances, where its first move is no longer possible or its piece can now be taken there for gain
+//   (Stops).
+// - Pins: a bishop, rook or queen moved in front of the opponent's piece with a more valuable one behind it, the king
+//   or one worth more than the moved piece, where the piece in front cannot take it and `after` does not take the
+//   moved piece next.
+// - Attacks: the moved piece, where it cannot be taken for gain itself and `after` does not take it next, attacks the
+//   opponent's most valuable piece other than the king that it can take for gain (undefended, or worth more than the
+//   attacker), could not be before and Wins does not take.
+// - Castles; Develops (a knight or bishop from its first square); ConnectsRooks; OpenFile or HalfOpenFile for a rook
+//   moved to another file.
+// - PushesPassed; CreatesPassed (the most advanced pawn that became passed, unless that is the moved one and `after`
+//   takes it next); Blocks.
+// - In the endgame (at most 6 knights, bishops, rooks and queens), a king move that brings the king closer:
+//   KingToPassed, else KingToCentre, else KingToPawns.
+// - PreparesCastling: castling would be possible after it with the mover to move again, and was not before, nor was
+//   the mover in check.
+// - Up to move 12 and before the endgame: ClaimsCentre for a pawn to d4 or e4 (d5 or e5 for Black); Frees for a
+//   bishop on its first square that reaches at least 2 more squares.
+// - Prepares: `threat`'s first move, other than castling, where it was not possible before the move and the mover was
+//   not in check; of the moved piece, only a capture it could not make from where it stood, where it cannot be taken
+//   for gain and `after` does not take it next.
+std::vector<Deed> moveDeeds(const Board &board, Move move, const EngineLine &after, const EngineLine *threat = nullptr,
+                            const EngineLine *opponentThreat = nullptr);
 // Why a move got its label where explainMove does not tell it, from the board and Stockfish's lines there,
-// `before`, all of them, and after the move, `after`; none for a book move. First how a move that ends the game ends
-// it. Brilliant: what the move gives up (the
-// pieces of the captures straight after it, as in sacrificedMaterial, less those that trade evenly, inexact where that
-// is not what it gives up in all) and the mate it forces, or else the next best move's score. Great, and Best or
-// Excellent where the listed moves that keep the chances (as for Great) are followed by one that loses greatGap or
-// more: those moves and the next one's score. Miss: the move alone. Inaccuracy, Mistake and Blunder: how the
-// position stood with the best move and stands after the move, Turns where those differ. Else how it stands after
-// the move.
-Reason labelReason(const Board &board, Move move, Label label, const Evaluation &before, const Evaluation &after);
+// `before`, all of them, and after the move, `after`, and as for moveDeeds; none for a book move. First how a move
+// that ends the game ends it. Brilliant: what the move gives up (the pieces of the captures straight after it, as in
+// sacrificedMaterial, less those that trade evenly, inexact where that is not what it gives up in all) and the mate it
+// forces, or else the next best move's score. Great, where the listed moves that keep the chances are followed by one
+// that loses greatGap or more: those moves and the next one's score. Miss: the move alone. Inaccuracy, Mistake and
+// Blunder: what the opponent's best reply does (one of Promotes, Wins, Saves, Pins, Attacks, PushesPassed,
+// CreatesPassed, KingToPassed); else, unless `answerHidden`, what the best move would have done that the move does
+// not (and no mate stopped where `after` holds none for the opponent), or else its line;
+// else how the position stood with the best move and stands after the move, Turns where those differ. Other moves:
+// what they do, where the opponent mates only Promotes, TakesBack, Wins, Trades, Saves and Stops and else nothing;
+// else for Best and Excellent the only good moves as for Great; else the mover's next two moves in `after`.
+Reason labelReason(const Board &board, Move move, Label label, const Evaluation &before, const Evaluation &after, const Evaluation *threat = nullptr,
+                   const Evaluation *opponentThreat = nullptr, bool answerHidden = false);
+// The review's reason for a move: explainMove's, but with `answerHidden` none that names the best move; labelReason's
+// where explainMove has none, for Brilliant, and for Great without a mate.
+Reason moveReason(const Board &board, Move move, Label label, const Evaluation &before, const Evaluation &after, const Evaluation *threat,
+                  const Evaluation *opponentThreat, bool answerHidden);
 // The position after `move` with the mover to move again, to search what it threatens; empty if the opponent is in
 // check there or the game has ended.
 std::optional<Board> threatPosition(Board board, Move move);
