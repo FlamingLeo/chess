@@ -98,18 +98,24 @@ protected:
     }
 };
 
-// a label of one line that ends in "…" where its text does not fit
+// a label of one line that ends in "…" where its text does not fit; then the tooltip starts with the whole text
 class ElidedLabel : public QLabel {
 public:
     QSize minimumSizeHint() const override { return {0, QLabel::minimumSizeHint().height()}; }
 
 protected:
+    QString shownText() const { return fontMetrics().elidedText(text(), Qt::ElideRight, contentsRect().width()); }
     void paintEvent(QPaintEvent *) override
     {
         QPainter painter(this);
-        const QRect room = contentsRect();
-        style()->drawItemText(&painter, room, int(alignment()), palette(), isEnabled(), fontMetrics().elidedText(text(), Qt::ElideRight, room.width()),
-                              foregroundRole());
+        style()->drawItemText(&painter, contentsRect(), int(alignment()), palette(), isEnabled(), shownText(), foregroundRole());
+    }
+    bool event(QEvent *event) override
+    {
+        if (event->type() != QEvent::ToolTip || shownText() == text())
+            return QLabel::event(event);
+        QToolTip::showText(static_cast<QHelpEvent *>(event)->globalPos(), toolTip().isEmpty() ? text() : text() + '\n' + toolTip(), this);
+        return true;
     }
 };
 
@@ -770,13 +776,12 @@ MainWindow::MainWindow()
     statusSave_->hide();
     cardLayout->addWidget(statusSave_, 0, Qt::AlignVCenter);
 
-    opening_ = new QLabel;
+    opening_ = new ElidedLabel;
     opening_->setObjectName("opening");
-    opening_->setWordWrap(true);
     // a line high also while empty, so the move list does not move down when the first name appears
     opening_->setMinimumHeight(opening_->fontMetrics().lineSpacing());
 
-    // long texts wrap instead of widening the side panel
+    // long texts wrap, or the opening's name is cut short, instead of widening the side panel
     for (QLabel *label : {status_, statusDetail_, opening_}) {
         QSizePolicy policy = label->sizePolicy();
         policy.setHorizontalPolicy(QSizePolicy::Ignored);
@@ -2882,15 +2887,16 @@ void MainWindow::refreshOpenings()
     lineNote_->setText(richText(note, textLook(lineNote_, palette().color(QPalette::Base))));
     if (const QString sheet = sectionSheet("lineFacts"); lineFacts_->styleSheet() != sheet)
         lineFacts_->setStyleSheet(sheet);
-    // the notes' arrows while the board shows the line's latest position: green protects, red attacks, yellow is a plan
+    // the notes' arrows, faint under the move to play, while the board shows the line's latest position: green
+    // protects, red attacks, yellow is a plan
     std::vector<BoardView::Arrow> arrows;
     if (running && viewPly_ < 0)
         for (const NoteArrow &a : lineNoteArrows(course, course.lines[size_t(lineIndex_)], lineNoteFirst()))
             arrows.push_back({a.from, a.to,
-                              a.color == 'G'   ? QColor(21, 120, 27, 170)
-                              : a.color == 'R' ? QColor(200, 40, 40, 170)
-                              : a.color == 'Y' ? QColor(225, 160, 0, 190)
-                                               : QColor(40, 110, 200, 170)});
+                              a.color == 'G'   ? QColor(21, 120, 27, 75)
+                              : a.color == 'R' ? QColor(200, 40, 40, 75)
+                              : a.color == 'Y' ? QColor(225, 160, 0, 90)
+                                               : QColor(40, 110, 200, 75)});
     view_->setNoteArrows(arrows);
     if (!running || viewPly_ >= 0)
         return;
@@ -2902,7 +2908,7 @@ void MainWindow::refreshOpenings()
         const Move next = course.lines[size_t(lineIndex_)].moves[size_t(board_.plies())];
         const int shown = study_ == Study::Learn ? 2 : lineHint_;
         if (shown > 0)
-            view_->setHint(next.from, shown >= 2 ? next.to : next.from);
+            view_->setHint(next.from, shown >= 2 ? next.to : next.from, true);
     }
 }
 

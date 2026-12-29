@@ -66,8 +66,8 @@ public:
     // can pick up any of its pieces, also ones that cannot move. While it is locked, `premoves` are the moves
     // `premover` may premove next, picking up its pieces the same way.
     void setMovable(std::vector<chess::Move> moves, std::vector<chess::Move> premoves = {}, chess::Color premover = chess::White);
-    // 0 turns the animation off
-    void setAnimationMs(int ms) { animationMs_ = ms; }
+    // 0 turns the animation off, also the hint's pulse
+    void setAnimationMs(int ms);
     bool animating() const;
     const std::vector<Slide> &slides() const { return slides_; }
 
@@ -86,9 +86,13 @@ public:
     const std::vector<int> &markedSquares() const { return markedSquares_; }
     const std::vector<std::pair<int, int>> &arrows() const { return arrows_; }
 
-    // a move, as an arrow in a colour of its own, or a square, as a ring in that colour when `to` is `from`; -1 for none
-    void setHint(int from, int to);
+    // a move, as an arrow in a colour of its own, or a square, as a ring in that colour when `to` is `from`; -1 for none.
+    // With `pulse`, for the move to play in a lesson, it is more opaque and fades a little and back, or stays nearly
+    // opaque while the animations are off; a new move's arrow starts opaque.
+    void setHint(int from, int to, bool pulse = false);
     std::pair<int, int> hint() const { return hint_; }
+    bool hintPulses() const { return hintPulse_; }
+    int hintAlpha() const; // the hint's opacity now, 0 to 255
     // a threat: the move the side not to move would make, as a red arrow; -1 for none
     void setThreat(int from, int to);
     std::pair<int, int> threat() const { return threat_; }
@@ -168,6 +172,7 @@ private:
     void toggleMark(int from, int to);
     int barWidth() const;
     void drawMark(QPainter &painter, int from, int to, const QColor &color) const;
+    void updatePulse();
     void drawEvaluationBar(QPainter &painter) const;
     void updateCursor(QPointF pos);
 
@@ -194,6 +199,10 @@ private:
     std::vector<std::pair<int, int>> arrows_;
     int markFrom_ = -1; // square where a right-button drag started
     std::pair<int, int> hint_{-1, -1};
+    bool hintPulse_ = false;
+    std::pair<int, int> pulsed_{-1, -1}; // the last hint that pulsed
+    QElapsedTimer pulseClock_;           // since it appeared
+    QTimer *pulseTimer_;                 // repaints the hint while it pulses
     std::pair<int, int> threat_{-1, -1};
     std::vector<Arrow> noteArrows_;
     int badgeSquare_ = -1;

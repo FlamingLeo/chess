@@ -10,6 +10,7 @@
 #include <QTimer>
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <numeric>
 
 #include "badges.h"
@@ -71,6 +72,10 @@ BoardView::BoardView(QWidget *parent)
         }
         update();
     });
+    pulseTimer_ = new QTimer(this);
+    pulseTimer_->setInterval(25);
+    connect(pulseTimer_, &QTimer::timeout, this,
+            [this] { update(squareRect(hint_.first).united(squareRect(hint_.second)).toAlignedRect().adjusted(-1, -1, 1, 1)); });
 }
 
 void BoardView::setPosition(const Board &board, bool animate, const std::vector<Move> &premoves)
@@ -246,10 +251,43 @@ void BoardView::setMovable(std::vector<Move> moves, std::vector<Move> premoves, 
     update();
 }
 
-void BoardView::setHint(int from, int to)
+void BoardView::setHint(int from, int to, bool pulse)
 {
     hint_ = {from, to};
+    hintPulse_ = pulse && from >= 0 && to >= 0;
+    if (hintPulse_ && hint_ != pulsed_) {
+        pulsed_ = hint_;
+        pulseClock_.start();
+    }
+    updatePulse();
     update();
+}
+
+int BoardView::hintAlpha() const
+{
+    if (!hintPulse_)
+        return hintColor.alpha();
+    if (animationMs_ == 0)
+        return 245;
+    // from 245 to 155 and back in 1.4 s
+    constexpr int period = 1400;
+    return qRound(200 + 45 * std::cos(2 * std::numbers::pi * double(pulseClock_.elapsed() % period) / period));
+}
+
+void BoardView::setAnimationMs(int ms)
+{
+    animationMs_ = ms;
+    updatePulse();
+    update();
+}
+
+// the pulse runs while the hint pulses and the animations are on
+void BoardView::updatePulse()
+{
+    if (!hintPulse_ || animationMs_ == 0)
+        pulseTimer_->stop();
+    else if (!pulseTimer_->isActive())
+        pulseTimer_->start();
 }
 
 void BoardView::setThreat(int from, int to)
@@ -636,7 +674,7 @@ void BoardView::paintEvent(QPaintEvent *)
     for (const Arrow &a : noteArrows_)
         drawMark(p, a.from, a.to, a.color);
     if (hint_.first >= 0 && hint_.second >= 0)
-        drawMark(p, hint_.first, hint_.second, hintColor);
+        drawMark(p, hint_.first, hint_.second, QColor(hintColor.red(), hintColor.green(), hintColor.blue(), hintAlpha()));
     if (threat_.first >= 0 && threat_.second >= 0)
         drawMark(p, threat_.first, threat_.second, threatColor);
     for (auto [from, to] : arrows_)
