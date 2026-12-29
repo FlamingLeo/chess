@@ -41,8 +41,8 @@ QString drillKey(Drill drill)
 CoordinatesTopic::CoordinatesTopic(BoardView *view, QObject *parent)
     : StudyTopic(parent), view_(view)
 {
-    // the drill: its notes, the answers for naming a square and its colour, and its buttons
-    note_ = new QLabel;
+    // the drill: the answers for naming a square and its colour, its buttons, and its notes
+    note_ = new NoteLabel;
     note_->setObjectName("drillNote");
     note_->setTextFormat(Qt::RichText);
     note_->setWordWrap(true);
@@ -50,8 +50,6 @@ CoordinatesTopic::CoordinatesTopic(BoardView *view, QObject *parent)
     QSizePolicy policy = note_->sizePolicy();
     policy.setHorizontalPolicy(QSizePolicy::Ignored);
     note_->setSizePolicy(policy);
-    // higher than the openings' notes, as this topic has no moves to list
-    note_->setFixedHeight(8 * note_->fontMetrics().lineSpacing());
     notes_ = new QFrame;
     notes_->setObjectName("drillNotes");
     auto *notesLayout = new QVBoxLayout(notes_);
@@ -78,7 +76,6 @@ CoordinatesTopic::CoordinatesTopic(BoardView *view, QObject *parent)
     box_ = new QGroupBox(tr("Drill"));
     box_->setObjectName("drillBox");
     auto *boxLayout = new QVBoxLayout(box_);
-    boxLayout->addWidget(notes_);
     boxLayout->addWidget(answer_);
     auto *colours = new QHBoxLayout;
     colours->addWidget(light_);
@@ -88,6 +85,7 @@ CoordinatesTopic::CoordinatesTopic(BoardView *view, QObject *parent)
     buttons->addWidget(again_);
     buttons->addWidget(nextTrick_);
     boxLayout->addLayout(buttons);
+    boxLayout->addWidget(notes_);
 
     // the drills with their states, the side, and the ways to play one
     drills_ = new QTreeWidget;
@@ -100,6 +98,7 @@ CoordinatesTopic::CoordinatesTopic(BoardView *view, QObject *parent)
     drills_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     drills_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     drills_->setToolTip(tr("Double-click a drill to learn it"));
+    drills_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     for (Drill drill : drills)
         drills_->addTopLevelItem(new QTreeWidgetItem({drillName(drill), QString()}));
     drills_->setFixedHeight(3 * drills_->sizeHintForRow(0) + 2 * drills_->frameWidth());

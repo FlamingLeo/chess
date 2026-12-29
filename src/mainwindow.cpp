@@ -1416,8 +1416,9 @@ MainWindow::MainWindow()
     lineButtons->addWidget(linePlayOn_);
     lineLayout->addLayout(lineButtons);
     lineLayout->addWidget(nextLine_);
-    // the Study mode: the topic's box, then the box to choose in: the topic, and the openings' course, line and ways
-    // to play it, or another topic's choices; the labels of the topic and the course as wide as each other
+    // the Study mode: the box to choose in, with the topic, and the openings' course, line and ways to play it, or
+    // another topic's choices, the labels of the topic and the course as wide as each other; over it the line's box,
+    // under it another topic's box, whose notes can then grow without moving anything
     chooseBox_ = new QGroupBox;
     chooseBox_->setObjectName("courseBox");
     auto *chooseLayout = new QVBoxLayout(chooseBox_);
@@ -1460,6 +1461,7 @@ MainWindow::MainWindow()
     auto *studyBoxes = new QVBoxLayout(studyBox_);
     studyBoxes->setContentsMargins(0, 0, 0, 0);
     studyBoxes->addWidget(lineBox_);
+    studyBoxes->addWidget(chooseBox_);
     for (StudyTopic *topic : topics_) {
         studyBoxes->addWidget(topic->exerciseBox());
         chooseLayout->addWidget(topic->chooser());
@@ -1469,7 +1471,6 @@ MainWindow::MainWindow()
             if (button->property("accent").toBool())
                 setAccent(button, true);
     }
-    studyBoxes->addWidget(chooseBox_);
 
     // the analysis board: Stockfish's depth and best lines, each a line high also while empty and cut to the box's
     // width by refreshAnalysis, so a long one does not widen the panel
@@ -1640,8 +1641,6 @@ MainWindow::MainWindow()
     side->addWidget(reviewBox_);
     side->addWidget(commentBox_);
     side->addWidget(moves_, 1);
-    // the room of the moves where a study topic has none, so that its boxes stay at the bottom
-    side->addStretch();
     side->addLayout(browse);
     side->addWidget(gameBox);
     side->addWidget(newGameBox);
@@ -1649,6 +1648,8 @@ MainWindow::MainWindow()
     side->addWidget(studyBox_);
     side->addWidget(analysisBox);
     side->addWidget(editorBox);
+    // the room of the moves where a study topic has none, under the topic's boxes
+    side->addStretch();
 
     // the menus: the game and the files, and the settings
     auto *menuBar = new QMenuBar;
