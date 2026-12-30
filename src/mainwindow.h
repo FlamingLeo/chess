@@ -158,7 +158,9 @@ private:
     void clearGame();
     void openingsClicked();
     void showCourse(int course);
-    void startLine(int course, int line, Study study);
+    void startLine(int course, int line, Study study, bool preview = false);
+    // The line chosen in the list, as Learn starts it, but the opponent's first move waits for Learn or Practise.
+    void previewLine(int line);
     void mixLine(bool all);
     void lineMove(chess::Move m);
     void lineStep();
@@ -757,8 +759,8 @@ private:
 
     // the opening courses: whether they are shown, the line on the board by its course and its index there (-1 for
     // none) and how it is played; its wrong moves, the hint shown for the user's next move (1 the piece, 2 the move),
-    // whether a hint was shown, and whether it is done. The lines learned, by course and line name, with when each
-    // comes back, none once mastered; kept for the next run.
+    // whether a hint was shown, whether it is done, and whether it is only shown, from previewLine. The lines learned,
+    // by course and line name, with when each comes back, none once mastered; kept for the next run.
     bool openings_ = false;
     int lineCourse_ = -1;
     int lineIndex_ = -1;
@@ -767,6 +769,7 @@ private:
     int lineHint_ = 0;
     bool lineHinted_ = false;
     bool lineDone_ = false;
+    bool linePreview_ = false;
     QTimer *lineTimer_; // until the opponent's next move
     std::map<std::pair<std::string, std::string>, std::optional<chess::Review>> lineReviews_;
     QPushButton *studyButton_;

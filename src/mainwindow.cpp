@@ -18,6 +18,7 @@
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QHeaderView>
+#include <QIcon>
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
@@ -727,6 +728,24 @@ QPixmap floppyPixmap(const QColor &ink, int size, qreal ratio)
     painter.fillRect(QRectF(12, 4.8, 2, 3), ink);
     painter.drawRect(QRectF(6.5, 13, 11, 7.5));
     return pixmap;
+}
+
+// a square in the colour of `side` with a grey border, for the side an opening course teaches
+QIcon sideMark(Color side)
+{
+    QIcon icon;
+    for (const int size : {16, 32}) {
+        QPixmap pixmap(size, size);
+        pixmap.fill(Qt::transparent);
+        QPainter painter(&pixmap);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.scale(size / 16.0, size / 16.0);
+        painter.setPen(QPen(QColor(128, 128, 128), 1));
+        painter.setBrush(side == White ? QColor(250, 250, 250) : QColor(30, 30, 30));
+        painter.drawRoundedRect(QRectF(2.5, 2.5, 11, 11), 2, 2);
+        icon.addPixmap(pixmap);
+    }
+    return icon;
 }
 
 // the reason for a draw by the rules, as a line under "Draw"
@@ -1946,6 +1965,11 @@ MainWindow::MainWindow()
     connect(practiseLine_, &QPushButton::clicked, this, [this, chosenLine] { startLine(courseChoice_->currentIndex(), chosenLine(), Study::Practise); });
     connect(courseLines_, &QTreeWidget::itemDoubleClicked, this,
             [this](QTreeWidgetItem *item) { startLine(courseChoice_->currentIndex(), courseLines_->indexOfTopLevelItem(item), Study::Learn); });
+    connect(courseLines_, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *item) {
+        if (item)
+            previewLine(courseLines_->indexOfTopLevelItem(item));
+    });
+    connect(courseLines_, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem *item) { previewLine(courseLines_->indexOfTopLevelItem(item)); });
     connect(mixCourse_, &QPushButton::clicked, this, [this] { mixLine(false); });
     connect(mixAll_, &QPushButton::clicked, this, [this] { mixLine(true); });
     connect(lineHintButton_, &QPushButton::clicked, this, &MainWindow::lineHintClicked);
@@ -2896,8 +2920,10 @@ void MainWindow::openingsClicked()
     if (courseChoice_->count() == 0) {
         const QString saved = QSettings().value("course").toString();
         const QSignalBlocker blocker(courseChoice_);
-        for (const Course &course : courses())
-            courseChoice_->addItem(QString::fromStdString(course.name));
+        for (const Course &course : courses()) {
+            courseChoice_->addItem(sideMark(course.side), QString::fromStdString(course.name));
+            courseChoice_->setItemData(courseChoice_->count() - 1, course.side == White ? tr("For White") : tr("For Black"), Qt::ToolTipRole);
+        }
         courseChoice_->setCurrentIndex(std::max(0, courseChoice_->findText(saved)));
     }
     startLine(courseChoice_->currentIndex(), -1, Study::Learn);
@@ -2912,6 +2938,7 @@ void MainWindow::showCourse(int course)
         return;
     const Course &shown = courses()[size_t(course)];
     QSettings().setValue("course", QString::fromStdString(shown.name));
+    const QSignalBlocker blocker(courseLines_);
     courseLines_->clear();
     int chosen = -1, firstNew = -1;
     for (int i = 0; i < int(shown.lines.size()); ++i) {
@@ -2935,7 +2962,7 @@ void MainWindow::showCourse(int course)
 
 // A line from the usual position, the user playing the course's side, the opponent's first move after a moment if it
 // moves first; -1 for none, the board only. A line learned or practised is the one chosen in the list.
-void MainWindow::startLine(int course, int line, Study study)
+void MainWindow::startLine(int course, int line, Study study, bool preview)
 {
     if (course < 0 || course >= int(courses().size()) || line >= int(courses()[size_t(course)].lines.size()))
         return;
@@ -2947,6 +2974,7 @@ void MainWindow::startLine(int course, int line, Study study)
     study_ = study;
     lineWrong_ = lineHint_ = 0;
     lineHinted_ = lineDone_ = false;
+    linePreview_ = preview;
     user_ = courses()[size_t(course)].side;
     view_->setFlipped(user_ == Black);
     view_->clearMarks();
@@ -2954,11 +2982,20 @@ void MainWindow::startLine(int course, int line, Study study)
     if (line >= 0 && (study == Study::Learn || study == Study::Practise)) {
         if (courseChoice_->currentIndex() != course)
             courseChoice_->setCurrentIndex(course);
+        const QSignalBlocker blocker(courseLines_);
         courseLines_->setCurrentItem(courseLines_->topLevelItem(line));
     }
-    if (line >= 0 && user_ != board_.sideToMove())
+    if (line >= 0 && user_ != board_.sideToMove() && !preview)
         lineTimer_->start(puzzleDelayMs);
     refresh();
+}
+
+void MainWindow::previewLine(int line)
+{
+    const int course = courseChoice_->currentIndex();
+    if (line < 0 || (openings_ && linePreview_ && lineCourse_ == course && lineIndex_ == line))
+        return;
+    startLine(course, line, Study::Learn, true);
 }
 
 // no game, puzzle, review or analysis running: the usual position without moves
@@ -3018,6 +3055,7 @@ void MainWindow::mixLine(bool all)
 // taken back, and shows more of the line's move.
 void MainWindow::lineMove(Move m)
 {
+    linePreview_ = false;
     const std::vector<Move> &moves = courses()[size_t(lineCourse_)].lines[size_t(lineIndex_)].moves;
     if (m != moves[size_t(board_.plies())]) {
         ++lineWrong_;
@@ -3065,6 +3103,7 @@ void MainWindow::lineFinished()
     QSettings().setValue("courseLines", entries);
     if (courseChoice_->currentIndex() != lineCourse_)
         courseChoice_->setCurrentIndex(lineCourse_);
+    const QSignalBlocker blocker(courseLines_);
     courseLines_->setCurrentItem(courseLines_->topLevelItem(lineIndex_));
 }
 
@@ -3138,6 +3177,7 @@ MainWindow::Status MainWindow::lineStatus() const
         return {tr("Wrong move"), {learn ? tr("Play the move marked with the arrow.") : hinted}, Tone::Bad, QStringLiteral("\u00d7")};
     if (board_.sideToMove() != user_)
         return board_.plies() > 0 ? Status{tr("Right"), {tr("Keep going…")}, Tone::Good, QStringLiteral("\u2713")}
+               : linePreview_     ? Status{tr("Press Learn or Practise"), {tr("The opponent moves first in this line.")}, Tone::Neutral, QStringLiteral("i")}
                                   : Status{tr("Your opponent's move…"), {}, Tone::Busy, {}, opposite(user_)};
     QStringList details;
     if (learn)
