@@ -30,6 +30,8 @@ public:
     void start() override;
     void stop() override;
     StatusText status() const override;
+    QString progress() const override;
+    void forgetProgress() override;
 
     // a trick as the notes show it: its name in bold over its text
     static QString trickText(const coordinates::Trick &trick);

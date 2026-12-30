@@ -232,6 +232,21 @@ int CheckmatesTopic::done(int lesson, int index) const
     return QSettings().value(stageKey(lesson, index) + QStringLiteral("/done")).toInt();
 }
 
+QString CheckmatesTopic::progress() const
+{
+    return tr("Checkmates: the stages learned and done");
+}
+
+// each stage's settings, the lesson and stage chosen kept
+void CheckmatesTopic::forgetProgress()
+{
+    QSettings settings;
+    settings.beginGroup("checkmates");
+    for (const QString &lesson : settings.childGroups())
+        settings.remove(lesson);
+    refreshList();
+}
+
 // the lessons with how many of their stages are learned, and the chosen lesson's stages with their states
 void CheckmatesTopic::refreshList()
 {

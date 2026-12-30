@@ -56,6 +56,9 @@ public:
     virtual void start() = 0;
     virtual void stop() = 0;
     virtual StatusText status() const = 0;
+    // What Settings > Reset progress… deletes of the topic, e.g. "Coordinates: the best scores", and deleting it.
+    virtual QString progress() const = 0;
+    virtual void forgetProgress() = 0;
     // A label for notes with moves, which the main window fills with notes() as it shows the notes of the openings;
     // none where the topic fills its notes itself. The notes are marked as in movetext.h.
     virtual QLabel *notesLabel() const { return nullptr; }

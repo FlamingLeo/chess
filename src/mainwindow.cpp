@@ -1708,6 +1708,9 @@ MainWindow::MainWindow()
     viewMenu->menuAction()->setToolTip(tr("What the analysis board, opened games and reviews show"));
     settingsMenu->addSeparator();
     settingsMenu->addAction(keepGames_);
+    QAction *resetProgress = settingsMenu->addAction(tr("Reset progress…"), this, &MainWindow::resetProgress);
+    resetProgress->setObjectName("resetProgress");
+    resetProgress->setToolTip(tr("Delete the puzzle rating, what was learned in Study, or Your level"));
 
     auto *layout = new QHBoxLayout(this);
     layout->setMenuBar(menuBar);
@@ -2320,6 +2323,70 @@ void MainWindow::fillPuzzleFilters()
     }
     // the openings once ticked to pick puzzles by
     QSettings().remove("puzzleOpening");
+}
+
+void MainWindow::resetProgress()
+{
+    // a box for each kind of progress, Reset enabled while one is ticked
+    QDialog dialog(this);
+    dialog.setObjectName("resetProgress");
+    dialog.setWindowTitle(tr("Reset progress"));
+    auto *layout = new QVBoxLayout(&dialog);
+    layout->setSpacing(4);
+    layout->addWidget(new QLabel(tr("The ticked progress is deleted for good.")));
+    layout->addSpacing(4);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel);
+    QPushButton *reset = buttons->addButton(tr("Reset"), QDialogButtonBox::DestructiveRole);
+    reset->setObjectName("reset");
+    reset->setEnabled(false);
+    reset->setAutoDefault(false);
+    std::vector<QCheckBox *> boxes;
+    const auto addBox = [&](const char *name, const QString &text) {
+        auto *box = new QCheckBox(text);
+        box->setObjectName(name);
+        layout->addWidget(box);
+        boxes.push_back(box);
+        connect(box, &QCheckBox::toggled, reset, [&boxes, reset] {
+            reset->setEnabled(std::any_of(boxes.begin(), boxes.end(), [](const QCheckBox *b) { return b->isChecked(); }));
+        });
+        return box;
+    };
+    QCheckBox *puzzles = addBox("puzzles", tr("Puzzles: the puzzle rating, the puzzles played and the missed ones"));
+    QCheckBox *openings = addBox("openings", tr("Opening courses: the lines learned"));
+    std::vector<std::pair<StudyTopic *, QCheckBox *>> topics;
+    for (StudyTopic *topic : topics_)
+        topics.push_back({topic, addBox(qPrintable(topic->name().toLower()), topic->progress())});
+    QCheckBox *level = addBox("level", tr("Your level against Maia-3"));
+    layout->addSpacing(8);
+    layout->addWidget(buttons);
+    connect(reset, &QPushButton::clicked, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    // delete the ticked progress from the program and the settings
+    QSettings saved;
+    if (puzzles->isChecked()) {
+        puzzleRating_ = {};
+        puzzlesPlayed_.clear();
+        puzzleReviews_.clear();
+        for (const char *key : {"puzzleRating", "puzzleDeviation", "puzzlesPlayed", "puzzleReviews"})
+            saved.remove(key);
+        showDifficultyRanges();
+    }
+    if (openings->isChecked()) {
+        lineReviews_.clear();
+        saved.remove("courseLines");
+    }
+    for (auto [topic, box] : topics)
+        if (box->isChecked())
+            topic->forgetProgress();
+    if (level->isChecked()) {
+        maiaRating_ = {};
+        saved.remove("maiaRating");
+        saved.remove("maiaDeviation");
+        refreshLevel();
+    }
+    refresh();
 }
 
 // Each difficulty's name with the range of ratings it picks from, around the puzzle rating.

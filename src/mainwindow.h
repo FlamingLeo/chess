@@ -118,6 +118,8 @@ private:
     void puzzlesClicked();
     void fillPuzzleFilters();
     void showDifficultyRanges();
+    // Settings > Reset progress…: deletes the kinds of progress ticked in a dialog
+    void resetProgress();
     void nextPuzzle();
     void puzzleMove(chess::Move m);
     void puzzleStep();

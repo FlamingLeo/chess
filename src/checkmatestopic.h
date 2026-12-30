@@ -39,6 +39,8 @@ public:
     void start() override;
     void stop() override;
     StatusText status() const override;
+    QString progress() const override;
+    void forgetProgress() override;
 
     // the moves allowed where the fastest mate takes `fastest`: half as many again and two more, at most 50
     static int moveLimit(int fastest);

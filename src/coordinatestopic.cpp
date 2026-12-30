@@ -512,6 +512,21 @@ void CoordinatesTopic::showWidgets()
     nextTrick_->setEnabled(phase_ == Phase::TrickDone);
 }
 
+QString CoordinatesTopic::progress() const
+{
+    return tr("Coordinates: the best scores and the drills learned");
+}
+
+void CoordinatesTopic::forgetProgress()
+{
+    QSettings settings;
+    settings.remove("coordinates/best");
+    settings.remove("coordinates/learned");
+    best_ = 0;
+    hadBest_ = false;
+    refreshList();
+}
+
 // each drill's state for the side: its best score, else learned or new
 void CoordinatesTopic::refreshList()
 {
