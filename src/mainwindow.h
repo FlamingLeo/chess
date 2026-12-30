@@ -34,6 +34,7 @@ class QComboBox;
 class QFrame;
 class QGroupBox;
 class QLabel;
+class QLineEdit;
 class QPushButton;
 class QRadioButton;
 class QStackedWidget;
@@ -238,6 +239,8 @@ private:
     void saveClicked();
     void openClicked();
     void pasteClicked();
+    // Opens the game or position in the analysis box's field, which empties; says what is wrong if it cannot.
+    void loadInput();
     // The game history: the game that just ended kept in its file, if keeping is on, for a game against Maia-3 with a
     // move of the user's after any book moves; a game ended again after Take back keeps its file. A review of a kept
     // game is added to its file once Stockfish and Maia-3 are done with it.
@@ -644,6 +647,7 @@ private:
     QString analysisThreatRequest_;
     std::optional<chess::Evaluation> analysisThreat_;
     QPushButton *editPosition_;
+    QLineEdit *analysisInput_;
     QPushButton *analysisReview_; // Review game, for an opened game
     QGroupBox *editorBox_;
     QButtonGroup *editPieces_; // by piece
