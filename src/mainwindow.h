@@ -558,6 +558,7 @@ private:
     QToolButton *closeGame_; // on the status card of an opened game
     QLabel *statusSaved_; // "Saved" beside statusSave_ while the game is as last saved
     std::string savedPgn_; // the game last saved, as its text; "" if none or a game started since
+    std::string savedPlainPgn_; // the same without the review's evaluations and marks
     QLabel *opening_;
     QTableWidget *moves_;
     QComboBox *maiaElo_; // the user's level first, then the ratings

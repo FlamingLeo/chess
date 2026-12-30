@@ -2218,6 +2218,7 @@ MainWindow::~MainWindow()
 void MainWindow::newGame(Color user, const std::string &fen, const std::vector<Move> &moves, bool wait)
 {
     savedPgn_.clear();
+    savedPlainPgn_.clear();
     stopAnalysis();
     stopPuzzles();
     stopStudy();
@@ -4007,7 +4008,8 @@ void MainWindow::refresh()
     save_->setEnabled(!replay_ && !puzzles_ && !openings_ && !analysis_);
     statusSave_->setVisible(over && save_->isEnabled());
     closeGame_->setVisible(replay_ && !editing_);
-    statusSaved_->setVisible(statusSave_->isVisibleTo(this) && !savedPgn_.empty() && savedPgn_ == writePgn(gameRecord()));
+    statusSaved_->setVisible(statusSave_->isVisibleTo(this) && !savedPgn_.empty() &&
+                             (savedPgn_ == writePgn(gameRecord()) || (!reviewing_ && savedPlainPgn_ == writePgn(gameRecord(false)))));
     review_->setText(reviewing_ ? tr("Close review") : tr("Review game"));
     review_->setEnabled(reviewing_ || (stockfishInstalled_ && over && !puzzles_ && !openings_ && !analysis_));
     review_->setToolTip(reviewing_             ? tr("Leave the review, back to the game")
@@ -4691,6 +4693,7 @@ QString MainWindow::saveGame(const QString &path)
     if (const QString error = writeGameFile(path, text); !error.isEmpty())
         return error;
     savedPgn_ = text;
+    savedPlainPgn_ = writePgn(gameRecord(false));
     statusSaved_->setToolTip(tr("Saved as %1").arg(QDir::toNativeSeparators(path)));
     refresh();
     return {};
@@ -4736,6 +4739,7 @@ QString MainWindow::openText(const std::string &marked, const QString &source, c
 
     // the whole game, shown from its first position
     savedPgn_.clear();
+    savedPlainPgn_.clear();
     stopAnalysis();
     stopPuzzles();
     stopStudy();
@@ -4819,7 +4823,7 @@ std::optional<MainWindow::LeftGame> MainWindow::gameAtStake()
     if (finished && keepGames_->isChecked() && !keptPath_.isEmpty())
         return std::nullopt;
     const std::string pgn = writePgn(gameRecord());
-    if (savedPgn_ == pgn || (reviewing_ && savedPgn_ == writePgn(gameRecord(false))))
+    if (savedPgn_ == pgn || savedPlainPgn_ == writePgn(gameRecord(false)))
         return std::nullopt;
     return LeftGame{pgn, finished};
 }
