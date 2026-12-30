@@ -2413,8 +2413,6 @@ void MainWindow::resetProgress()
     dialog.setWindowTitle(tr("Reset progress"));
     auto *layout = new QVBoxLayout(&dialog);
     layout->setSpacing(4);
-    layout->addWidget(new QLabel(tr("The ticked progress is deleted for good.")));
-    layout->addSpacing(4);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel);
     QPushButton *reset = buttons->addButton(tr("Reset"), QDialogButtonBox::DestructiveRole);
     reset->setObjectName("reset");
@@ -3624,8 +3622,10 @@ int MainWindow::maiaElo() const
 // the user's level as a choice of rating, and Maia-3's rating if it plays at it
 void MainWindow::refreshLevel()
 {
-    maiaElo_->setItemText(0, tr("Your level"));
-    maiaElo_->setToolTip(tr("Maia-3 plays like a player of this rating. Your level follows your results against it."));
+    const bool provisional = maiaRating_.deviation >= provisionalDeviation;
+    maiaElo_->setItemText(0, tr("Your level (%1%2)").arg(std::lround(maiaRating_.value)).arg(provisional ? QStringLiteral("?") : QString()));
+    maiaElo_->setToolTip(tr("Maia-3 plays like a player of this rating. Your level follows your results against Maia-3, and a "
+                            "question mark after the rating means the rating is still provisional."));
     if (maiaElo_->currentData().toInt() == 0)
         maia_->setElo(maiaElo());
 }

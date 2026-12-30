@@ -38,6 +38,10 @@ struct Rating {
     double value = 1500;
     double deviation = 350;
 };
+
+// Lichess's limit: a rating this uncertain or more is provisional, shown with a "?".
+constexpr double provisionalDeviation = 110;
+
 // A rating after a puzzle or a game: Glicko's update for one game, the puzzle as the opponent, with the score 1 for
 // solved or won, 0.5 for a draw and 0 for not solved or lost. The deviation stays at least minDeviation, so the
 // rating keeps following the results.
