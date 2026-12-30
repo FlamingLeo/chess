@@ -193,7 +193,19 @@ private:
     // best lines for the shown position. A move at an earlier position replaces the moves after it. The Analysis
     // tab also shows an opened game, with the same lines, and reviews.
     void analysisClicked();
+    // The analysis board with the moves on the board; an opened game is no longer kept.
     void startAnalysis(bool show = true);
+    // the game opened in the Analysis tab, kept while another tab is shown until a game begins in Play: its text,
+    // where it came from, the move shown and whether the board was turned
+    struct OpenedGame {
+        std::string text;
+        QString source, kind, file;
+        int viewPly = -1;
+        bool flipped = false;
+    };
+    std::optional<OpenedGame> opened_;
+    // The cross on the status card: the opened game closed, the analysis board from the usual position.
+    void closeGame();
     void stopAnalysis();
     void analysisMove(chess::Move m);
     void startAnalysisEngines();
@@ -505,6 +517,7 @@ private:
     QLabel *status_;
     QLabel *statusDetail_;
     QToolButton *statusSave_;
+    QToolButton *closeGame_; // on the status card of an opened game
     QLabel *statusSaved_; // "Saved" beside statusSave_ while the game is as last saved
     std::string savedPgn_; // the game last saved, as its text; "" if none or a game started since
     QLabel *opening_;

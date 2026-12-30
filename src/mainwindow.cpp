@@ -773,10 +773,25 @@ MainWindow::MainWindow()
     statusIcon_->setObjectName("statusIcon");
     const int iconSize = status_->fontMetrics().lineSpacing() + statusDetail_->fontMetrics().lineSpacing();
     statusIcon_->setFixedSize(iconSize, iconSize);
+    // for an opened game, a cross at the right of the title that closes it
+    closeGame_ = new QToolButton;
+    closeGame_->setObjectName("closeGame");
+    closeGame_->setAutoRaise(true);
+    closeGame_->setText(QStringLiteral("\u00d7"));
+    closeGame_->setFont(statusFont);
+    const int titleHeight = status_->fontMetrics().lineSpacing();
+    closeGame_->setFixedSize(titleHeight, titleHeight);
+    closeGame_->setToolTip(tr("Close the game: the analysis board from the usual position"));
+    closeGame_->hide();
+    connect(closeGame_, &QToolButton::clicked, this, &MainWindow::closeGame);
+    auto *titleRow = new QHBoxLayout;
+    titleRow->setSpacing(4);
+    titleRow->addWidget(status_, 1);
+    titleRow->addWidget(closeGame_, 0, Qt::AlignTop);
     auto *statusTexts = new QVBoxLayout;
     statusTexts->setSpacing(0);
     statusTexts->addStretch();
-    statusTexts->addWidget(status_);
+    statusTexts->addLayout(titleRow);
     statusTexts->addWidget(statusDetail_);
     statusTexts->addStretch();
     auto *cardLayout = new QHBoxLayout(statusCard_);
@@ -1844,7 +1859,11 @@ MainWindow::MainWindow()
     connect(offerDraw_, &QPushButton::clicked, this, &MainWindow::offerDrawClicked);
     for (QPushButton *button : {playOn_, analysisPlayOn_})
         connect(button, &QPushButton::clicked, this, &MainWindow::playOn);
-    connect(flip_, &QPushButton::clicked, this, [this] { view_->setFlipped(!view_->flipped()); });
+    connect(flip_, &QPushButton::clicked, this, [this] {
+        view_->setFlipped(!view_->flipped());
+        if (replay_ && opened_)
+            opened_->flipped = view_->flipped();
+    });
     connect(start_, &QPushButton::clicked, this, [this] { startClicked(); });
     connect(newGame_, &QAction::triggered, this, [this] { startClicked(); });
     for (QComboBox *list : {color_, time_})
@@ -2233,10 +2252,11 @@ void MainWindow::setUpGame(bool wait)
     rated_ = true;
 }
 
-// the start of the waiting game: its sound, and the clocks
+// the start of the waiting game: its sound, and the clocks; the opened game is no longer kept
 void MainWindow::beginGame()
 {
     waiting_ = false;
+    opened_.reset();
     sounds_->play(Sound::GameStart);
     startClock();
 }
@@ -3765,6 +3785,9 @@ void MainWindow::refresh()
         refreshTopic();
         return;
     }
+    // the opened game's shown move, for when the Analysis tab comes back
+    if (replay_ && opened_)
+        opened_->viewPly = viewPly_;
     // the board at the shown move, the later moves taken back, or the position of a move tried again, or a wrong move
     // in a puzzle or opening line, or the position being edited; it only takes moves at the latest position, the move
     // to try, or on the analysis board or in a review at the shown position
@@ -3879,6 +3902,7 @@ void MainWindow::refresh()
     offerDraw_->setEnabled(userTurn && !waiting_ && (offered || !userOffered_));
     save_->setEnabled(!replay_ && !puzzles_ && !openings_ && !analysis_);
     statusSave_->setVisible(over && save_->isEnabled());
+    closeGame_->setVisible(replay_ && !editing_);
     statusSaved_->setVisible(statusSave_->isVisibleTo(this) && !savedPgn_.empty() && savedPgn_ == writePgn(gameRecord()));
     review_->setText(reviewing_ ? tr("Close review") : tr("Review game"));
     review_->setEnabled(reviewing_ || (stockfishInstalled_ && over && !puzzles_ && !openings_ && !analysis_));
@@ -4028,14 +4052,45 @@ void MainWindow::playOn()
     newGame(view_->flipped() ? Black : White, fen, moves);
 }
 
+// The analysis board, or the opened game as it was left; an opened game shown stays
 void MainWindow::analysisClicked()
 {
-    if (!analysis_)
-        startAnalysis();
+    if (analysis_ || (replay_ && !reviewing_))
+        return;
+    if (opened_ && !reviewing_) {
+        const OpenedGame opened = *opened_;
+        if (openText(opened.text, opened.source, opened.kind, opened.file).isEmpty()) {
+            viewPly_ = opened.viewPly;
+            view_->setFlipped(opened.flipped);
+            opened_->flipped = opened.flipped;
+            view_->setPosition(shownBoard(), false);
+            refresh();
+            return;
+        }
+    }
+    startAnalysis();
+}
+
+void MainWindow::closeGame()
+{
+    opened_.reset();
+    stopReview();
+    board_ = Board();
+    sans_.clear();
+    viewPly_ = -1;
+    firstSide_ = board_.sideToMove();
+    firstMoveNumber_ = board_.fullmoveNumber();
+    clocks_.clear();
+    gameRatings_ = {0, 0};
+    replayNames_ = {};
+    view_->setPosition(board_, false);
+    startAnalysis();
 }
 
 void MainWindow::startAnalysis(bool show)
 {
+    if (replay_)
+        opened_.reset();
     // the moves on the board from its first position, at the shown one, without the game's opponent, clocks and
     // review; a branch shown in the review, or a retry and its move, in place of the game's moves after it
     if (branchShown_ > 0) {
@@ -4537,6 +4592,7 @@ QString MainWindow::openText(const std::string &marked, const QString &source, c
     const std::string trimmed = first == std::string::npos ? std::string() : text.substr(first, last - first + 1);
     Board position;
     const bool fen = !trimmed.empty() && trimmed.find_first_of("\n[") == std::string::npos && position.setFen(trimmed);
+    std::string chosen = trimmed;
     if (fen) {
         game.startFen = position.fen();
     } else {
@@ -4544,7 +4600,8 @@ QString MainWindow::openText(const std::string &marked, const QString &source, c
         int index = 0;
         if (games.size() > 1 && (index = pickGame(this, games)) < 0)
             return {};
-        if (const std::string error = readPgn(games.empty() ? text : games[index], game); !error.empty())
+        chosen = games.empty() ? text : games[index];
+        if (const std::string error = readPgn(chosen, game); !error.empty())
             return tr("Could not read %1: %2").arg(source, QString::fromStdString(error));
     }
 
@@ -4597,6 +4654,7 @@ QString MainWindow::openText(const std::string &marked, const QString &source, c
     if (!file.isEmpty())
         replayStatus_.details << file;
     replayNames_ = fen ? std::array<QString, 2>{} : std::array<QString, 2>{playerName(game, "White"), playerName(game, "Black")};
+    opened_ = OpenedGame{chosen, source, kind, file, viewPly_, view_->flipped()};
     refresh();
     return {};
 }
