@@ -2931,7 +2931,7 @@ void MainWindow::openingsClicked()
 }
 
 // A course's lines in the list, the first due one chosen, else the first new one, else the first; kept for the next
-// run.
+// run. A line only previewed gives way to the course's start.
 void MainWindow::showCourse(int course)
 {
     if (course < 0 || course >= int(courses().size()))
@@ -2957,7 +2957,10 @@ void MainWindow::showCourse(int course)
         most = std::max(most, c.lines.size());
     courseLines_->setFixedHeight(int(most) * courseLines_->sizeHintForRow(0) + 2 * courseLines_->frameWidth());
     choosers_->setFixedHeight(openingsChooser_->sizeHint().height());
-    refresh();
+    if (openings_ && linePreview_ && lineCourse_ != course)
+        startLine(course, -1, Study::Learn);
+    else
+        refresh();
 }
 
 // A line from the usual position, the user playing the course's side, the opponent's first move after a moment if it
