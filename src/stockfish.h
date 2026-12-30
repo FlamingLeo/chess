@@ -20,12 +20,13 @@ class Stockfish : public QObject {
     Q_OBJECT
 
 public:
-    // a move it considers: the score for the side to move, the moves it expects (UCI), this one first, and how many
-    // moves deep it searched
+    // a move it considers: the score for the side to move, the moves it expects (UCI), this one first, how many
+    // moves deep it searched and how many positions, 0 where it did not say
     struct Line {
         chess::Score score;
         QStringList moves;
         int depth = 0;
+        qint64 nodes = 0;
     };
     static constexpr int multiPv = 3;           // moves evaluated per position
     static constexpr int nodes = 2'000'000;     // positions searched per position evaluated

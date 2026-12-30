@@ -34,7 +34,6 @@ class QComboBox;
 class QFrame;
 class QGroupBox;
 class QLabel;
-class QLineEdit;
 class QPushButton;
 class QRadioButton;
 class QStackedWidget;
@@ -188,11 +187,15 @@ private:
     void endByDecision();
     void clearDrawOffers();
     // The analysis board: the game's moves from its first position, both sides moved by the user, with Stockfish's
-    // best lines for the shown position. A move at an earlier position replaces the moves after it.
+    // best lines for the shown position. A move at an earlier position replaces the moves after it. The Analysis
+    // tab also shows an opened game, with the same lines, and reviews.
     void analysisClicked();
-    void startAnalysis();
+    void startAnalysis(bool show = true);
     void stopAnalysis();
     void analysisMove(chess::Move m);
+    void startAnalysisEngines();
+    void askAnalysis(chess::Board shown);
+    bool analysisShown() const;
     void refreshAnalysis(chess::Board shown);
     Status analysisStatus(chess::Board shown) const;
     // the position editor of the analysis board: pieces placed on the squares, the side to move and castling
@@ -233,7 +236,6 @@ private:
     void saveClicked();
     void openClicked();
     void pasteClicked();
-    void loadInput();
     // The game history: the game that just ended kept in its file, if keeping is on, for a game against Maia-3 with a
     // move of the user's after any book moves; a game ended again after Take back keeps its file. A review of a kept
     // game is added to its file once Stockfish and Maia-3 are done with it.
@@ -293,6 +295,7 @@ private:
         QString best = {};
         bool nextBest = false; // `best` is the next best line, the move being Stockfish's best
         QString reply = {};
+        std::optional<Chip> replyScore = {}; // shown in the review
         std::vector<chess::ReasonArrow> arrows = {}; // for why
         std::vector<std::array<QString, 4>> phases = {};
         int chart = -1; // the game's move whose position the moves by rating are for, -1 for none
@@ -328,7 +331,7 @@ private:
     void stepBranch(chess::Move m);
     void lineClicked(bool reply, int index);
     // The best line from the position before the shown move (the next best for a brilliant move that is the best),
-    // or with `reply` the best reply from the shown position:
+    // or with `reply` the best reply from the shown position, in a review Stockfish's live line once liveReplies has it:
     // the position it starts from and its moves; none where there is no such line. With the mouse over one of its
     // moves (`preview_`, with the line's text then) the board shows the position after it.
     std::optional<std::pair<chess::Board, std::vector<chess::Move>>> shownLine(bool reply) const;
@@ -347,6 +350,10 @@ private:
     Comment judgedComment(const QString &name, const chess::Board &before, chess::Move move, chess::Label label, const chess::Evaluation &evalBefore,
                           const chess::Evaluation &evalAfter, const chess::Evaluation *threat, const chess::Evaluation *opponentThreat,
                           const QString &trap = {}, bool answerHidden = false) const;
+    static void setReplies(Comment &comment, const chess::Board &after, const chess::Evaluation &replies);
+    // in a review, Stockfish's live lines for the shown position once it has searched as many positions as the
+    // review's search did; null before
+    const chess::Evaluation *liveReplies() const;
     // the row of the branch in the move list, -1 without one; the row and column of the game's move `index`, below
     // the branch's row if it is under it
     int branchRow() const;
@@ -524,7 +531,8 @@ private:
     QPushButton *review_;
     QPushButton *nextKey_;
     QPushButton *retry_;
-    QGroupBox *gameBox_; // the game's buttons, titled Review while reviewing
+    QPushButton *reviewEdit_; // Edit position, in a review
+    QGroupBox *gameBox_; // the game's buttons, or the review's
     QWidget *newGameBox_;
     QWidget *reviewBox_;
     // White's chances over the game, or each move's time where the game has clock times
@@ -562,6 +570,7 @@ private:
     QFrame *bestBox_;            // the best line and reply
     QLabel *bestLabel_;
     QLabel *replyLabel_;
+    QLabel *replyScore_;
     MoveLine *bestLine_;
     MoveLine *replyLine_;
     QFrame *phasesBox_;          // at the start, in the place of why and the lines
@@ -601,6 +610,7 @@ private:
     QString analysisRequest_;
     chess::Evaluation analysisLines_;
     int analysisDepth_ = 0;
+    qint64 analysisNodes_ = 0; // positions searched for analysisLines_
     QString analysisError_;
     QPushButton *analysisButton_;
     QGroupBox *analysisBox_;
@@ -612,13 +622,13 @@ private:
     // with Show threat, Stockfish's line where the side that just moved is to move again, from a program of its own
     // (one thread), asked for each position shown as the lines are; unknown until it comes
     QCheckBox *showThreat_;
-    QLineEdit *analysisInput_;
     QLabel *analysisThreatLine_;
     Stockfish *analysisThreatEngine_ = nullptr;
     int analysisThreatId_ = 0;
     QString analysisThreatRequest_;
     std::optional<chess::Evaluation> analysisThreat_;
     QPushButton *editPosition_;
+    QPushButton *analysisReview_; // Review game, for an opened game
     QGroupBox *editorBox_;
     QButtonGroup *editPieces_; // by piece
     QComboBox *editSide_;

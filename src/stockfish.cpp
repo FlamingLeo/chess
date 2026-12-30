@@ -185,6 +185,7 @@ void Stockfish::readOutput(Engine &engine)
         if (words[0] != "info")
             continue;
         int number = 1, depth = 0;
+        qint64 nodes = 0;
         Score score;
         bool scored = false;
         QStringList moves;
@@ -193,6 +194,8 @@ void Stockfish::readOutput(Engine &engine)
                 depth = words[++i].toInt();
             } else if (words[i] == "multipv" && i + 1 < words.size()) {
                 number = words[++i].toInt();
+            } else if (words[i] == "nodes" && i + 1 < words.size()) {
+                nodes = words[++i].toLongLong();
             } else if (words[i] == "score" && i + 2 < words.size()) {
                 score = {words[i + 1] == "mate", words[i + 2].toInt()};
                 scored = words[i + 1] == "mate" || words[i + 1] == "cp";
@@ -206,7 +209,7 @@ void Stockfish::readOutput(Engine &engine)
             continue;
         if (int(engine.lines.size()) < number)
             engine.lines.resize(number);
-        engine.lines[number - 1] = {score, moves, depth};
+        engine.lines[number - 1] = {score, moves, depth, nodes};
         // for the analysis board, each depth's lines once the last of them has come
         if (engine.analysis && number == engine.lineCount && !engine.dropped)
             emit evaluated(engine.searchId, engine.lines);
