@@ -66,7 +66,7 @@ QString pieceName(int piece)
 CheckmatesTopic::CheckmatesTopic(BoardView *view, QObject *parent)
     : StudyTopic(parent), view_(view), lessons_(readLessons()), random_(std::random_device{}())
 {
-    // the stage: its buttons and notes
+    // the stage: its notes and buttons
     note_ = new NoteLabel;
     note_->setObjectName("mateNote");
     note_->setTextFormat(Qt::RichText);
@@ -92,12 +92,12 @@ CheckmatesTopic::CheckmatesTopic(BoardView *view, QObject *parent)
     box_ = new QGroupBox(tr("Stage"));
     box_->setObjectName("mateBox");
     auto *boxLayout = new QVBoxLayout(box_);
+    boxLayout->addWidget(notes_);
     auto *buttons = new QHBoxLayout;
     buttons->addWidget(hint_);
     buttons->addWidget(again_);
     buttons->addWidget(next_);
     boxLayout->addLayout(buttons);
-    boxLayout->addWidget(notes_);
 
     // the lesson, its stages with their states, and the ways to play one
     auto *lessonLabel = new QLabel(tr("Lesson:"));
@@ -117,7 +117,7 @@ CheckmatesTopic::CheckmatesTopic(BoardView *view, QObject *parent)
     stages_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     stages_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     stages_->setToolTip(tr("Double-click a stage to learn it"));
-    stages_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    stages_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
     learnButton_ = new QPushButton(tr("Learn"));
     learnButton_->setObjectName("learnStage");
     learnButton_->setToolTip(tr("The stage played move by move, with notes and the move to play marked"));
@@ -280,8 +280,6 @@ void CheckmatesTopic::showStages()
         if (first < 0 && done(l, s) == 0)
             first = s;
     }
-    // a row for each stage
-    stages_->setFixedHeight(stages_->topLevelItemCount() * stages_->sizeHintForRow(0) + 2 * stages_->frameWidth());
     stages_->setCurrentItem(stages_->topLevelItem(std::max(first, 0)));
     QSettings().setValue("checkmates/stage", chosenStage());
     refreshList();

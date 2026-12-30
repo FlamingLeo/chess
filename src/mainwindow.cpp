@@ -1470,8 +1470,8 @@ MainWindow::MainWindow()
     lineLayout->addLayout(lineButtons);
     lineLayout->addWidget(nextLine_);
     // the Study mode: the box to choose in, with the topic, and the openings' course, line and ways to play it, or
-    // another topic's choices, the labels of the topic and the course as wide as each other; over it the line's box,
-    // under it another topic's box, whose notes can then grow without moving anything
+    // another topic's choices in the same room, the labels of the topic and the course as wide as each other; over it
+    // the line's box or another topic's
     chooseBox_ = new QGroupBox;
     chooseBox_->setObjectName("courseBox");
     auto *chooseLayout = new QVBoxLayout(chooseBox_);
@@ -1508,22 +1508,24 @@ MainWindow::MainWindow()
     mixButtons->addWidget(mixCourse_);
     mixButtons->addWidget(mixAll_);
     courseLayout->addLayout(mixButtons);
-    chooseLayout->addWidget(openingsChooser_);
+    choosers_ = new QStackedWidget;
+    choosers_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    choosers_->addWidget(openingsChooser_);
+    chooseLayout->addWidget(choosers_);
     studyBox_ = new QWidget;
     studyBox_->setObjectName("studyBox");
     auto *studyBoxes = new QVBoxLayout(studyBox_);
     studyBoxes->setContentsMargins(0, 0, 0, 0);
     studyBoxes->addWidget(lineBox_);
-    studyBoxes->addWidget(chooseBox_);
     for (StudyTopic *topic : topics_) {
         studyBoxes->addWidget(topic->exerciseBox());
-        chooseLayout->addWidget(topic->chooser());
+        choosers_->addWidget(topic->chooser());
         topic->exerciseBox()->hide();
-        topic->chooser()->hide();
         for (QPushButton *button : topic->exerciseBox()->findChildren<QPushButton *>())
             if (button->property("accent").toBool())
                 setAccent(button, true);
     }
+    studyBoxes->addWidget(chooseBox_);
 
     // the analysis board: Stockfish's depth and best lines, each a line high also while empty and cut to the box's
     // width by refreshAnalysis, so a long one does not widen the panel
@@ -1681,11 +1683,11 @@ MainWindow::MainWindow()
     side->addWidget(gameBox);
     side->addWidget(newGameBox);
     side->addWidget(puzzleBox_);
+    // the room of the moves where a study topic has none, over the topic's boxes
+    side->addStretch();
     side->addWidget(studyBox_);
     side->addWidget(analysisBox);
     side->addWidget(editorBox);
-    // the room of the moves where a study topic has none, under the topic's boxes
-    side->addStretch();
 
     // the menus: the game and the files, and the settings
     auto *menuBar = new QMenuBar;
@@ -2831,6 +2833,7 @@ void MainWindow::showCourse(int course)
     for (const Course &c : courses())
         most = std::max(most, c.lines.size());
     courseLines_->setFixedHeight(int(most) * courseLines_->sizeHintForRow(0) + 2 * courseLines_->frameWidth());
+    choosers_->setFixedHeight(openingsChooser_->sizeHint().height());
     refresh();
 }
 
@@ -5952,16 +5955,17 @@ void MainWindow::refreshPanel()
     std::vector<QWidget *> visible = sets[reviewing_ ? 1 : puzzles_ ? 2 : studying() ? 5 : editing_ ? 4 : analysis_ || replay_ ? 3 : 0];
     std::vector<QWidget *> managed = {gameBox_, newGameBox_, takeBack_, resign_, offerDraw_, playOn_, review_, reviewEdit_, reviewBox_,
                                       commentBox_, nextKey_, retry_, puzzleBox_, studyBox_, analysisBox_, analysisReview_, editorBox_,
-                                      lineBox_, openingsChooser_, moves_, back_, forward_, flip_, opening_};
+                                      lineBox_, moves_, back_, forward_, flip_, opening_};
     if (openings_)
-        visible.insert(visible.end(), {lineBox_, openingsChooser_});
+        visible.push_back(lineBox_);
     if (!topic_)
         visible.insert(visible.end(), {moves_, back_, forward_, flip_, opening_});
     for (StudyTopic *topic : topics_) {
-        managed.insert(managed.end(), {topic->exerciseBox(), topic->chooser()});
+        managed.push_back(topic->exerciseBox());
         if (topic == topic_)
-            visible.insert(visible.end(), {topic->exerciseBox(), topic->chooser()});
+            visible.push_back(topic->exerciseBox());
     }
+    choosers_->setCurrentWidget(topic_ ? topic_->chooser() : openingsChooser_);
     chooseBox_->setTitle(topic_ ? topic_->chooseTitle() : tr("Choose a line"));
     for (QWidget *widget : managed)
         if (std::find(visible.begin(), visible.end(), widget) == visible.end())

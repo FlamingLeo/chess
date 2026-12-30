@@ -41,7 +41,7 @@ QString drillKey(Drill drill)
 CoordinatesTopic::CoordinatesTopic(BoardView *view, QObject *parent)
     : StudyTopic(parent), view_(view)
 {
-    // the drill: the answers for naming a square and its colour, its buttons, and its notes
+    // the drill: its notes, the answers for naming a square and its colour, and its buttons
     note_ = new NoteLabel;
     note_->setObjectName("drillNote");
     note_->setTextFormat(Qt::RichText);
@@ -76,6 +76,7 @@ CoordinatesTopic::CoordinatesTopic(BoardView *view, QObject *parent)
     box_ = new QGroupBox(tr("Drill"));
     box_->setObjectName("drillBox");
     auto *boxLayout = new QVBoxLayout(box_);
+    boxLayout->addWidget(notes_);
     boxLayout->addWidget(answer_);
     auto *colours = new QHBoxLayout;
     colours->addWidget(light_);
@@ -85,7 +86,6 @@ CoordinatesTopic::CoordinatesTopic(BoardView *view, QObject *parent)
     buttons->addWidget(again_);
     buttons->addWidget(nextTrick_);
     boxLayout->addLayout(buttons);
-    boxLayout->addWidget(notes_);
 
     // the drills with their states, the side, and the ways to play one
     drills_ = new QTreeWidget;
@@ -98,10 +98,9 @@ CoordinatesTopic::CoordinatesTopic(BoardView *view, QObject *parent)
     drills_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     drills_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     drills_->setToolTip(tr("Double-click a drill to learn it"));
-    drills_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    drills_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
     for (Drill drill : drills)
         drills_->addTopLevelItem(new QTreeWidgetItem({drillName(drill), QString()}));
-    drills_->setFixedHeight(3 * drills_->sizeHintForRow(0) + 2 * drills_->frameWidth());
     drills_->setCurrentItem(drills_->topLevelItem(std::clamp(QSettings().value("coordinates/drill").toInt(), 0, 2)));
     black_ = new QCheckBox(tr("From Black's side"));
     black_->setObjectName("blackSide");

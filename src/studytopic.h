@@ -49,9 +49,9 @@ public:
     using QObject::QObject;
     virtual QString name() const = 0;        // in the Topic list
     virtual QString chooseTitle() const = 0; // of the box with the Topic list, e.g. "Choose a drill"
-    virtual QGroupBox *exerciseBox() const = 0; // under the box with the Topic list
-    virtual QFrame *notesSection() const = 0;   // last in the exercise box, as high as its text
-    virtual QWidget *chooser() const = 0;       // in the box with the Topic list, under it
+    virtual QGroupBox *exerciseBox() const = 0; // over the box with the Topic list
+    virtual QFrame *notesSection() const = 0;   // first in the exercise box, as high as its text
+    virtual QWidget *chooser() const = 0;       // in the box with the Topic list, under it, as high as the openings'
     // Chosen: the board is the topic's until stop(), which leaves it as it was before.
     virtual void start() = 0;
     virtual void stop() = 0;

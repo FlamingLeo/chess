@@ -730,6 +730,7 @@ private:
     QGroupBox *chooseBox_; // the topics and the topic's choices
     QComboBox *topicChoice_;
     QWidget *openingsChooser_;
+    QStackedWidget *choosers_; // the openings' chooser and each topic's, as high as the openings'
     QComboBox *courseChoice_;
     QTreeWidget *courseLines_;
     QPushButton *learnLine_;
