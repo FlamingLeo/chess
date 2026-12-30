@@ -2,6 +2,8 @@
 
 #include <QObject>
 #include <QStringList>
+#include <map>
+#include <optional>
 
 #include "review.h"
 
@@ -72,7 +74,7 @@ public:
     ~MaiaReview() override;
 
     // Scores the moves (in UCI notation) from `fen` on `threads` processor threads; a game being scored is dropped.
-    // The scores come with scored.
+    // The scores come with scored, at once for a game scored before in this run.
     void score(const QString &fen, const QStringList &moves, int threads);
     // The game being scored is dropped.
     void cancel();
@@ -84,6 +86,12 @@ signals:
 
 private:
     void finished(int code, bool crashed);
+    void deliver();
 
     QProcess *process_ = nullptr;
+    // the scores of each game scored in this run, by its first position and moves; the game asked for last; its
+    // scores from before, still to come
+    std::map<QString, MaiaScores> found_;
+    QString key_;
+    std::optional<MaiaScores> ready_;
 };

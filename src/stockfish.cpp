@@ -82,26 +82,24 @@ Stockfish::Engine *Stockfish::start()
     return engine;
 }
 
+QString Stockfish::Request::key() const
+{
+    return QStringList{single ? "line" : "best", fen, moves.join(' '), searchMoves.join(' ')}.join('|');
+}
+
 void Stockfish::evaluate(int id, const QString &fen, const QStringList &moves, bool first)
 {
-    const Request request{id, fen, moves, {}};
-    if (first)
-        queue_.push_front(request);
-    else
-        queue_.push_back(request);
-    next();
+    queue({id, fen, moves, {}}, first);
 }
 
 void Stockfish::evaluateMoves(int id, const QString &fen, const QStringList &moves, const QStringList &searchMoves)
 {
-    queue_.push_back({id, fen, moves, searchMoves});
-    next();
+    queue({id, fen, moves, searchMoves});
 }
 
 void Stockfish::evaluateLine(int id, const QString &fen, const QStringList &moves)
 {
-    queue_.push_back({id, fen, moves, {}, 0, true});
-    next();
+    queue({id, fen, moves, {}, 0, true});
 }
 
 void Stockfish::analyse(int id, const QString &fen, const QStringList &moves, int lineCount)
@@ -110,9 +108,35 @@ void Stockfish::analyse(int id, const QString &fen, const QStringList &moves, in
     next();
 }
 
+void Stockfish::queue(const Request &request, bool first)
+{
+    if (const auto known = found_.find(request.key()); known != found_.end()) {
+        ready_.emplace_back(request.id, known->second);
+        if (ready_.size() == 1)
+            QMetaObject::invokeMethod(this, &Stockfish::deliver, Qt::QueuedConnection);
+        return;
+    }
+    if (first)
+        queue_.push_front(request);
+    else
+        queue_.push_back(request);
+    next();
+}
+
+// the answers from lines found before, in the order asked
+void Stockfish::deliver()
+{
+    while (!ready_.empty()) {
+        const auto [id, lines] = std::move(ready_.front());
+        ready_.pop_front();
+        emit evaluated(id, lines);
+    }
+}
+
 void Stockfish::clear()
 {
     queue_.clear();
+    ready_.clear();
     for (const auto &engine : engines_)
         if (engine->searching && !engine->dropped) {
             engine->dropped = true;
@@ -134,6 +158,7 @@ void Stockfish::next()
         engine->searchId = request.id;
         engine->analysis = request.analysisLines > 0;
         engine->dropped = false;
+        engine->key = engine->analysis ? QString() : request.key();
         engine->lines.clear();
         const int lineCount = engine->analysis         ? request.analysisLines
                               : request.single         ? 1
@@ -173,8 +198,11 @@ void Stockfish::readOutput(Engine &engine)
             std::vector<Line> lines = std::move(engine.lines);
             engine.lines.clear();
             std::erase_if(lines, [](const Line &line) { return line.moves.isEmpty(); });
-            if (!engine.dropped)
+            if (!engine.dropped) {
+                if (!engine.key.isEmpty())
+                    found_[engine.key] = lines;
                 emit evaluated(engine.searchId, lines);
+            }
             next();
             continue;
         }
@@ -220,6 +248,7 @@ void Stockfish::readOutput(Engine &engine)
 void Stockfish::stopped(const QString &message)
 {
     queue_.clear();
+    ready_.clear();
     for (const auto &engine : engines_) {
         disconnect(engine->process, nullptr, this, nullptr);
         if (engine->process->state() != QProcess::NotRunning) {

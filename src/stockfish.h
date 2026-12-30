@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QStringList>
 #include <deque>
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -14,8 +15,9 @@ class QProcess;
 // stockfish (installed separately, see the README), spoken to over UCI, the text protocol of chess engines: the best
 // few moves of each position, with their scores. For a review, several programs of one thread each evaluate
 // positions side by side, each position from a cleared memory, so its result does not depend on which program
-// evaluated it or what it did before. For the analysis board, one program of several threads looks at one position
-// after another, deeper and deeper.
+// evaluated it or what it did before; a position evaluated again in this run comes at once with the lines found
+// before. For the analysis board, one program of several threads looks at one position after another, deeper and
+// deeper.
 class Stockfish : public QObject {
     Q_OBJECT
 
@@ -74,6 +76,8 @@ private:
         QStringList searchMoves; // only these, a line each; the best multiPv if empty
         int analysisLines = 0;   // for analyse, the lines asked for
         bool single = false;     // for evaluateLine
+        // what the lines found depend on, for all but analyse
+        QString key() const;
     };
     // a running program and the position it evaluates
     struct Engine {
@@ -83,10 +87,14 @@ private:
         int lineCount = multiPv;   // lines it gives, its MultiPV setting
         bool analysis = false;     // the search is analyse's
         bool dropped = false;      // its lines are not wanted any more
+        QString key;               // the request's key, empty for analyse
         std::vector<Line> lines;   // found so far, by multipv number
         QString errors;            // the end of the program's error output
     };
     Engine *start();
+    // queues the request, or answers it with the lines found for the same request before
+    void queue(const Request &request, bool first = false);
+    void deliver();
     void next();
     void send(Engine &engine, const QString &command);
     void readOutput(Engine &engine);
@@ -96,4 +104,7 @@ private:
     int threads_;
     std::vector<std::unique_ptr<Engine>> engines_;
     std::deque<Request> queue_;
+    // the lines found for each request but analyse's, by key; the answers from them still to come
+    std::map<QString, std::vector<Line>> found_;
+    std::deque<std::pair<int, std::vector<Line>>> ready_;
 };

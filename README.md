@@ -156,7 +156,7 @@ The **Coordinates** topic trains the squares' names, with three drills: **Find t
 
 ## Reviewing
 
-**Review game** has Stockfish evaluate each position of the game, shown in the Analysis tab. It runs one Stockfish program per two processor threads (4 on an 8-thread processor), each with one thread and 64 MB of memory for its search, and each evaluating its own positions; a game of 40 moves takes about 20 s with 4. Each position is evaluated on its own, so reviewing a game again gives the same results. The results fill in as they come:
+**Review game** has Stockfish evaluate each position of the game, shown in the Analysis tab. It runs one Stockfish program per two processor threads (4 on an 8-thread processor), each with one thread and 64 MB of memory for its search, and each evaluating its own positions; a game of 40 moves takes about 20 s with 4. Each position is evaluated on its own, so reviewing a game again gives the same results. Stockfish's and Maia-3's results are kept until the program is closed, so reviewing the same game again, also after switching tabs or opening the game again, is complete at once. Positions the help while playing searched (see While playing) are not searched again either. The results fill in as they come:
 
 - In the move list, each move gets a label for how much it lowered the mover's chances of winning. The chances come from Stockfish's score on lichess's curve, and the limits are chess.com's:
 

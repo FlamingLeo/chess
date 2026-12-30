@@ -8,6 +8,7 @@
 #include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <utility>
 
 QString Maia::program()
 {
@@ -152,6 +153,12 @@ MaiaReview::~MaiaReview()
 void MaiaReview::score(const QString &fen, const QStringList &moves, int threads)
 {
     cancel();
+    key_ = fen + ' ' + moves.join(' ');
+    if (const auto known = found_.find(key_); known != found_.end()) {
+        ready_ = known->second;
+        QMetaObject::invokeMethod(this, &MaiaReview::deliver, Qt::QueuedConnection);
+        return;
+    }
     QFile file(":/maia/review.py");
     file.open(QIODevice::ReadOnly);
     QStringList ratings;
@@ -175,8 +182,17 @@ void MaiaReview::score(const QString &fen, const QStringList &moves, int threads
     process_->start(python(), QStringList{"-I", "-c", QString::fromUtf8(file.readAll()), QString::number(threads), ratings.join(','), fen} + moves);
 }
 
+void MaiaReview::deliver()
+{
+    if (!ready_)
+        return;
+    const MaiaScores scores = *std::exchange(ready_, std::nullopt);
+    emit scored(scores);
+}
+
 void MaiaReview::cancel()
 {
+    ready_.reset();
     if (!process_)
         return;
     disconnect(process_, nullptr, this, nullptr);
@@ -218,6 +234,7 @@ void MaiaReview::finished(int code, bool crashed)
         }
     }
     if (code == 0 && !crashed && found == 3) {
+        found_[key_] = scores;
         emit scored(scores);
         return;
     }
