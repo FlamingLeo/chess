@@ -89,7 +89,7 @@ The piece sets in `pieces/`, the boards in `boards/` (as WebP files of about a f
 
 ## Puzzles
 
-**Puzzles** shows the **Puzzle** box, with Hint, Solution and Next puzzle, over **Choose puzzles**, the lists that pick them; **Play** goes back to a new game, as do opening or pasting a game.
+**Puzzles** shows the **Puzzle** box, with Hint, Solution and Next puzzle, over **Choose puzzles**, the lists that pick them; **Play** goes back to a new game, as do opening or pasting a game. The puzzle shown is there again, as it was left, the next time Puzzles is clicked, until the program is closed.
 
 - Each puzzle starts from a position in a real game. After a moment the opponent makes a move; then find the best reply for the side the status names, which is at the bottom of the board.
 - Only the solution's moves count, except that any move that gives mate also solves the puzzle. A right move gets a green star and the opponent answers; keep going until the puzzle is solved. A wrong move gets a red cross and is taken back, and you can try again.

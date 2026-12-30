@@ -127,7 +127,16 @@ private:
     void hintClicked();
     void solutionClicked();
     void puzzleResult(bool solved);
+    // Leaves the puzzles, keeping the puzzle shown for keptPuzzle_.
     void stopPuzzles();
+    // the puzzle left for another tab, back as it was when Puzzles is clicked: its moves made and how it went
+    struct KeptPuzzle {
+        int index = -1;
+        std::vector<chess::Move> moves;
+        bool failed = false, hinted = false, done = false, solution = false, lastWrong = false, review = false, noneMissed = false;
+        int hint = 0;
+    };
+    std::optional<KeptPuzzle> keptPuzzle_;
     // whether the user can make a move in the puzzle now
     bool puzzleTurn() const;
     Status puzzleStatus() const;

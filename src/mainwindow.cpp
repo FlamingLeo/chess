@@ -2273,12 +2273,36 @@ const PuzzleSet &MainWindow::puzzleSet()
     return set;
 }
 
+// The puzzle left for another tab, as it was, else the next one
 void MainWindow::puzzlesClicked()
 {
     if (puzzles_)
         return;
     fillPuzzleFilters();
-    nextPuzzle();
+    if (!keptPuzzle_) {
+        nextPuzzle();
+        return;
+    }
+    const KeptPuzzle kept = *std::exchange(keptPuzzle_, std::nullopt);
+    showPuzzle(kept.index);
+    puzzleTimer_->stop();
+    for (Move m : kept.moves) {
+        sans_.push_back(QString::fromStdString(board_.san(m)));
+        board_.makeMove(m);
+    }
+    puzzleFailed_ = kept.failed;
+    puzzleHinted_ = kept.hinted;
+    puzzleDone_ = kept.done;
+    showingSolution_ = kept.solution;
+    lastMoveWrong_ = kept.lastWrong;
+    puzzleReview_ = kept.review;
+    noneMissed_ = kept.noneMissed;
+    puzzleHint_ = kept.hint;
+    // the opponent's move to come
+    if (!puzzleDone_ && board_.sideToMove() != user_)
+        puzzleTimer_->start(puzzleDelayMs);
+    view_->setPosition(board_, false);
+    refresh();
 }
 
 // The difficulty, theme, length and phase lists, once: lichess's difficulties, the themes by name, other than lengths
@@ -2662,6 +2686,20 @@ void MainWindow::puzzleResult(bool solved)
 
 void MainWindow::stopPuzzles()
 {
+    // the puzzle shown, with the whole solution if it was being shown
+    if (puzzles_ && puzzleIndex_ >= 0) {
+        std::string fen;
+        KeptPuzzle kept{puzzleIndex_, showingSolution_ ? puzzleMoves_ : movesFromStart(board_, fen)};
+        kept.failed = puzzleFailed_;
+        kept.hinted = puzzleHinted_;
+        kept.done = puzzleDone_ || showingSolution_;
+        kept.solution = showingSolution_;
+        kept.lastWrong = lastMoveWrong_;
+        kept.review = puzzleReview_;
+        kept.noneMissed = noneMissed_;
+        kept.hint = puzzleHint_;
+        keptPuzzle_ = kept;
+    }
     puzzles_ = false;
     puzzleIndex_ = -1;
     puzzleMoves_.clear();
