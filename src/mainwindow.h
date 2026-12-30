@@ -512,6 +512,12 @@ private:
     QAction *liveFeedback_;
     QAction *liveBest_;
     QAction *liveThreat_;
+    // what the analysis board, opened games and reviews show
+    QAction *viewBar_;
+    QAction *viewBest_;
+    QAction *viewThreat_; // Show threat's
+    QAction *viewNoteArrows_;
+    QAction *viewLines_;
     // the Game menu
     QAction *newGame_;
     QAction *open_;

@@ -861,6 +861,16 @@ MainWindow::MainWindow()
     liveBest_->setToolTip(tr("Stockfish's best move as a blue arrow on your turn"));
     liveThreat_ = newSwitch(tr("Threat"), "liveThreat", false);
     liveThreat_->setToolTip(tr("What Maia-3 threatens as a red arrow on your turn"));
+    viewBar_ = newSwitch(tr("Evaluation bar"), "viewBar", true);
+    viewBar_->setToolTip(tr("Stockfish's evaluation beside the board"));
+    viewBest_ = newSwitch(tr("Best move"), "viewBest", true);
+    viewBest_->setToolTip(tr("Stockfish's best move as a blue arrow"));
+    viewThreat_ = newSwitch(tr("Threat"), "viewThreat", false);
+    viewThreat_->setToolTip(tr("What the side that just moved threatens on the analysis board, as a red arrow and a line"));
+    viewNoteArrows_ = newSwitch(tr("Note arrows"), "viewNoteArrows", true);
+    viewNoteArrows_->setToolTip(tr("Arrows for what the review's note names"));
+    viewLines_ = newSwitch(tr("Stockfish's lines"), "viewLines", true);
+    viewLines_->setToolTip(tr("Stockfish's best lines in the analysis box, and the best line and reply in a review"));
 
     takeBack_ = new QPushButton(tr("Take back"));
     takeBack_->setObjectName("takeBack");
@@ -1692,6 +1702,10 @@ MainWindow::MainWindow()
     liveMenu->setToolTipsVisible(true);
     liveMenu->addActions({liveBar_, liveFeedback_, liveBest_, liveThreat_});
     liveMenu->menuAction()->setToolTip(tr("Games with any of these on do not change Your level"));
+    QMenu *viewMenu = settingsMenu->addMenu(tr("Analysis and review"));
+    viewMenu->setToolTipsVisible(true);
+    viewMenu->addActions({viewBar_, viewBest_, viewThreat_, viewNoteArrows_, viewLines_});
+    viewMenu->menuAction()->setToolTip(tr("What the analysis board, opened games and reviews show"));
     settingsMenu->addSeparator();
     settingsMenu->addAction(keepGames_);
 
@@ -2027,7 +2041,12 @@ MainWindow::MainWindow()
                                                            {liveBar_, "liveBar"},
                                                            {liveFeedback_, "liveFeedback"},
                                                            {liveBest_, "liveBest"},
-                                                           {liveThreat_, "liveThreat"}};
+                                                           {liveThreat_, "liveThreat"},
+                                                           {viewBar_, "viewBar"},
+                                                           {viewBest_, "viewBest"},
+                                                           {viewThreat_, "viewThreat"},
+                                                           {viewNoteArrows_, "viewNoteArrows"},
+                                                           {viewLines_, "viewLines"}};
     for (auto [action, key] : switches) {
         action->setChecked(saved.value(key, action->isChecked()).toBool());
         connect(action, &QAction::toggled, this, [key](bool on) { QSettings().setValue(key, on); });
@@ -2049,16 +2068,21 @@ MainWindow::MainWindow()
         clearDrawOffers();
         refresh();
     });
-    // the help while playing needs Stockfish too
-    for (QAction *action : {liveBar_, liveFeedback_, liveBest_, liveThreat_}) {
+    // the help while playing needs Stockfish too, as does what analysis and reviews show
+    for (QAction *action : {liveBar_, liveFeedback_, liveBest_, liveThreat_, viewBar_, viewBest_, viewThreat_, viewNoteArrows_, viewLines_}) {
         if (!stockfishInstalled_) {
             const QSignalBlocker blocker(action);
             action->setChecked(false);
             action->setEnabled(false);
             action->setToolTip(tr("Stockfish is not installed, see the README."));
         }
-        connect(action, &QAction::toggled, this, &MainWindow::refresh);
+        if (action != viewThreat_)
+            connect(action, &QAction::toggled, this, &MainWindow::refresh);
     }
+    // Threat and Show threat as one
+    showThreat_->setChecked(viewThreat_->isChecked());
+    connect(viewThreat_, &QAction::toggled, showThreat_, &QCheckBox::setChecked);
+    connect(showThreat_, &QCheckBox::toggled, viewThreat_, &QAction::setChecked);
 
     // one width for the panel, the widest its contents want: in play, while reviewing, in the puzzles, the analysis
     // board and its editor, and with each text of the buttons that change it
@@ -4039,7 +4063,8 @@ void MainWindow::askAnalysis(Board shown)
 {
     const bool over = shown.result() != Result::Ongoing;
     const bool reviewDone = reviewFinished() && !maiaScoring_ && !practicalScoring() && !threatsSearching();
-    const bool wanted = stockfishInstalled_ && !over && (analysisShown() || (reviewDone && !(retryPly_ >= 0 && retryMove_.isNull())));
+    const bool wanted = stockfishInstalled_ && !over &&
+                        (analysisShown() || (reviewDone && viewLines_->isChecked() && !(retryPly_ >= 0 && retryMove_.isNull())));
     if (wanted && !analysisEngine_)
         startAnalysisEngines();
     std::string fen;
@@ -4083,10 +4108,12 @@ bool MainWindow::analysisShown() const
 }
 
 // Stockfish's lines for the shown position: the best ones as many as fit, the depth reached, the evaluation on the
-// bar and the best move as an arrow; with Show threat also the threat's line and its first move as a red arrow
+// bar and the best move as an arrow, each as Settings > Analysis and review has them; with Show threat also the
+// threat's line and its first move as a red arrow
 void MainWindow::refreshAnalysis(Board shown)
 {
     const bool over = shown.result() != Result::Ongoing;
+    analysisLinesBox_->setVisible(viewLines_->isChecked());
     analysisInfo_->setText(!stockfishInstalled_        ? tr("Stockfish is not installed, see the README.").toHtmlEscaped()
                            : !analysisError_.isEmpty() ? analysisError_.toHtmlEscaped()
                            : over                      ? tr("<b>Stockfish</b>, depth %1").arg(0)
@@ -4162,7 +4189,10 @@ void MainWindow::refreshAnalysis(Board shown)
     const EngineLine &best = analysisLines_.front();
     const double win = best.score.mate || tablebaseScore(best.score) ? (best.score.value > 0 ? 100.0 : 0.0) : winPercent(best.score);
     view_->setEvaluation(side == White ? win : 100 - win, barText(best.score, side));
-    view_->setHint(best.moves.front().from, best.moves.front().to);
+    if (viewBest_->isChecked())
+        view_->setHint(best.moves.front().from, best.moves.front().to);
+    else
+        view_->setHint(-1, -1);
 }
 
 MainWindow::Status MainWindow::analysisStatus(Board shown) const
@@ -5446,7 +5476,9 @@ void MainWindow::sizeComment(int rows, bool tabs)
     bestBox_->setFixedHeight(2 * commentRowHeight_ + rowGap + frame);
     const int start = 2 * (commentRowHeight_ + frame) + 4 * lines + 3 * rowGap + frame + 2 * sectionGap;
     sectionsHeight_ = std::max(factsBox_->height() + why + frame + bestBox_->height() + 2 * sectionGap, start);
-    whyBox_->setFixedHeight(sectionsHeight_ - factsBox_->height() - bestBox_->height() - 2 * sectionGap);
+    // in a review without Stockfish's lines, why also in their place
+    const int best = !reviewing_ || viewLines_->isChecked() ? bestBox_->height() + sectionGap : 0;
+    whyBox_->setFixedHeight(sectionsHeight_ - factsBox_->height() - best - sectionGap);
     byRatingPage_->setFixedHeight(sectionsHeight_);
     loadingBox_->setFixedHeight(sectionsHeight_);
     const QMargins margins = commentBox_->layout()->contentsMargins();
@@ -5509,7 +5541,8 @@ void MainWindow::showComment(const Comment &comment)
     const bool loading = comment.loading || (byRating && byRatingLoading(comment.chart));
     sizeComment(1 + (maiaRows ? 2 : 0) + (timeRow ? 1 : 0), maiaRows);
     // at the start the evaluation's row, the best line's without its reply where there is one, and the phases between
-    const bool startBest = phases && !comment.best.isEmpty();
+    const bool linesShown = !reviewing_ || viewLines_->isChecked();
+    const bool startBest = phases && !comment.best.isEmpty() && linesShown;
     if (phases) {
         factsBox_->setFixedHeight(commentRowHeight_ + 2 * (sectionPad + sectionBorder));
         bestBox_->setFixedHeight(commentRowHeight_ + 2 * (sectionPad + sectionBorder));
@@ -5521,7 +5554,7 @@ void MainWindow::showComment(const Comment &comment)
                                                 {timeRow_, timeRow && !phases},
                                                 {factsBox_, !byRating && !loading},
                                                 {whyBox_, !phases && !byRating && !loading},
-                                                {bestBox_, (!phases || startBest) && !byRating && !loading},
+                                                {bestBox_, (!phases || startBest) && linesShown && !byRating && !loading},
                                                 {replyRow_, !phases},
                                                 {phasesBox_, phases && !loading},
                                                 {byRatingPage_, byRating && !loading},
@@ -5851,7 +5884,7 @@ void MainWindow::refreshPanel()
 void MainWindow::refreshReview(const Board &shown)
 {
     refreshPanel();
-    view_->setEvaluationBar(reviewing_ || (analysisShown() && stockfishInstalled_) || (helping() && liveBar_->isChecked()));
+    view_->setEvaluationBar((viewBar_->isChecked() && (reviewing_ || (analysisShown() && stockfishInstalled_))) || (helping() && liveBar_->isChecked()));
     view_->setHint(-1, -1);
     view_->setThreat(-1, -1);
     view_->setBadge(-1);
@@ -5963,7 +5996,7 @@ void MainWindow::refreshReview(const Board &shown)
         if (b.label) {
             view_->setBadge(b.move.to, *b.label);
             const EngineLine &best = (branchShown_ == 1 ? *evals_[size_t(branchPly_)] : *branch_[size_t(branchShown_ - 2)].eval).front();
-            if (bestShown(*b.label, best, b.move))
+            if (viewBest_->isChecked() && bestShown(*b.label, best, b.move))
                 view_->setHint(best.moves[0].from, best.moves[0].to);
         }
         Comment comment = branchComment();
@@ -5979,7 +6012,7 @@ void MainWindow::refreshReview(const Board &shown)
             const Label label = *labels_[ply - 1];
             view_->setBadge(shown.lastMove().to, label);
             const EngineLine &best = evals_[ply - 1]->front();
-            if (bestShown(label, best, shown.lastMove()))
+            if (viewBest_->isChecked() && bestShown(label, best, shown.lastMove()))
                 view_->setHint(best.moves[0].from, best.moves[0].to);
         }
         Comment comment = moveComment(ply);
@@ -5990,7 +6023,7 @@ void MainWindow::refreshReview(const Board &shown)
         retry_->setText(tr("Retry"));
         retry_->setEnabled(ply > 0 && labels_[ply - 1] && *labels_[ply - 1] >= Label::Inaccuracy);
     }
-    showNoteArrows(arrows);
+    showNoteArrows(viewNoteArrows_->isChecked() ? arrows : std::vector<ReasonArrow>{});
     nextKey_->setEnabled(std::any_of(labels_.begin() + std::min<size_t>(shownPly(), labels_.size()), labels_.end(),
                                      [](const auto &l) { return l && *l >= Label::Inaccuracy; }));
 }
