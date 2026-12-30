@@ -696,6 +696,18 @@ QColor mix(const QColor &a, const QColor &b, double t)
     return QColor::fromRgbF(a.redF() * (1 - t) + b.redF() * t, a.greenF() * (1 - t) + b.greenF() * t, a.blueF() * (1 - t) + b.blueF() * t);
 }
 
+// a label's style sheet for an accuracy: a faint background on `base` from red at 50 or less through yellow at 70 to
+// green at 90 or more; none without an accuracy
+QString accuracySheet(std::optional<double> accuracy, const QColor &base)
+{
+    if (!accuracy)
+        return {};
+    const double t = std::clamp((*accuracy - 50) / 40, 0.0, 1.0);
+    const QColor color = t < 0.5 ? mix(labelColor(Label::Blunder), labelColor(Label::Inaccuracy), t * 2)
+                                 : mix(labelColor(Label::Inaccuracy), labelColor(Label::Best), t * 2 - 1);
+    return QStringLiteral("QLabel { background-color: %1; border-radius: 3px; padding: 0 3px; }").arg(mix(base, color, 0.3).name());
+}
+
 // a floppy disk drawn in `ink`, `size` pixels square, for the save button
 QPixmap floppyPixmap(const QColor &ink, int size, qreal ratio)
 {
@@ -5379,18 +5391,16 @@ QString reasonText(const Reason &reason, Color mover)
     return {};
 }
 
-// The game's phases once the review has the game's accuracy: each phase with moves, the move it starts with, and
-// each side's accuracy in it, "-" for a side without moves there
-std::vector<std::array<QString, 4>> MainWindow::phaseRows() const
+// The game's phases with moves, once the review has the game's accuracy
+std::vector<MainWindow::PhaseRow> MainWindow::phaseRows() const
 {
     if (!accuracy_)
         return {};
     const auto ranges = phaseMoves(phases_, int(evals_.size()) - 1);
-    const auto value = [](std::optional<double> accuracy) { return accuracy ? QString::number(*accuracy, 'f', 1) : QStringLiteral("-"); };
-    std::vector<std::array<QString, 4>> rows;
+    std::vector<PhaseRow> rows;
     for (size_t k = 0; k < ranges.size(); ++k)
         if (ranges[k].first < ranges[k].second)
-            rows.push_back({translated(phaseNames[k]), moveName(ranges[k].first), value(phaseAccuracy_[k][White]), value(phaseAccuracy_[k][Black])});
+            rows.push_back({translated(phaseNames[k]), moveName(ranges[k].first), phaseAccuracy_[k]});
     return rows;
 }
 
@@ -5682,11 +5692,19 @@ void MainWindow::showComment(const Comment &comment)
         line->setVisible(comment.move || !moves.isEmpty());
         line->setClickable(reviewing_);
     }
-    for (size_t r = 0; r < 3; ++r)
-        for (size_t c = 0; c < 4; ++c)
-            phaseCells_[r + 1][c]->setText(r >= comment.phases.size() ? QString()
-                                           : c == 1                    ? movesText(comment.phases[r][c], textLook(phaseCells_[r + 1][c], base))
-                                                                       : comment.phases[r][c]);
+    // the phases' accuracies on the backgrounds of the game's, "-" for a side without moves in a phase
+    for (size_t r = 0; r < 3; ++r) {
+        const PhaseRow *row = r < comment.phases.size() ? &comment.phases[r] : nullptr;
+        const auto &cells = phaseCells_[r + 1];
+        cells[0]->setText(row ? row->name : QString());
+        cells[1]->setText(row ? movesText(row->from, textLook(cells[1], base)) : QString());
+        for (Color side : {White, Black}) {
+            const std::optional<double> accuracy = row ? row->accuracy[side] : std::nullopt;
+            cells[2 + side]->setText(!row ? QString() : accuracy ? QString::number(*accuracy, 'f', 1) : QStringLiteral("-"));
+            if (const QString sheet = accuracySheet(accuracy, base); cells[2 + side]->styleSheet() != sheet)
+                cells[2 + side]->setStyleSheet(sheet);
+        }
+    }
     // the column of the moves the phases start with where there is room for it
     auto *grid = static_cast<QGridLayout *>(phasesBox_->layout());
     int needed = grid->contentsMargins().left() + grid->contentsMargins().right() + 2 * sectionBorder + 3 * grid->horizontalSpacing();
@@ -6017,16 +6035,9 @@ void MainWindow::refreshReview(const Board &shown)
     for (int i = 0; i < int(labels_.size()); ++i)
         if (labels_[i])
             ++counts[sideAt(i)][int(*labels_[i])];
-    // each accuracy on a faint background from red at 50 or less through yellow at 70 to green at 90 or more
-    const auto accuracyColor = [](double accuracy) {
-        const double t = std::clamp((accuracy - 50) / 40, 0.0, 1.0);
-        return t < 0.5 ? mix(labelColor(Label::Blunder), labelColor(Label::Inaccuracy), t * 2) : mix(labelColor(Label::Inaccuracy), labelColor(Label::Best), t * 2 - 1);
-    };
     for (Color side : {White, Black}) {
         accuracyCells_[side]->setText(accuracy_ ? QString::number((*accuracy_)[side], 'f', 1) : reviewFinished() ? QStringLiteral("-") : QStringLiteral("\u2026"));
-        const QString sheet = accuracy_ ? QStringLiteral("QLabel { background-color: %1; border-radius: 3px; padding: 0 3px; }")
-                                              .arg(mix(palette().color(QPalette::Window), accuracyColor((*accuracy_)[side]), 0.3).name())
-                                        : QString();
+        const QString sheet = accuracySheet(accuracy_ ? std::optional((*accuracy_)[side]) : std::nullopt, palette().color(QPalette::Window));
         if (accuracyCells_[side]->styleSheet() != sheet)
             accuracyCells_[side]->setStyleSheet(sheet);
         // by phase, where the side has moves

@@ -276,6 +276,12 @@ private:
         int ahead = 0;
     };
     static Chip scoreChip(chess::Score score, chess::Color side);
+    // a phase of the game in the start position's table: its name, the move it starts with and each side's accuracy in
+    // it, none for a side without moves there
+    struct PhaseRow {
+        QString name, from;
+        std::array<std::optional<double>, 2> accuracy;
+    };
     // What the review says about a move or the start position: its label if it has one, a title; the evaluation
     // before and after a move; Maia-3's rating, how often players of it play the move and the best one, and what
     // players get in practice from the position before the move and after it, with what those mean; the move's time;
@@ -300,7 +306,7 @@ private:
         std::optional<Chip> replyScore = {}; // shown in the review
         bool replyCited = false; // `why` names moves or material of the reply's line, which the review then keeps
         std::vector<chess::ReasonArrow> arrows = {}; // for why
-        std::vector<std::array<QString, 4>> phases = {};
+        std::vector<PhaseRow> phases = {};
         int chart = -1; // the game's move whose position the moves by rating are for, -1 for none
         bool loading = false; // the review has not got to it yet
     };
@@ -323,7 +329,7 @@ private:
     void showRating();
     int chanceRating(chess::Color side) const;
     std::optional<double> moveSeconds(int i) const;
-    std::vector<std::array<QString, 4>> phaseRows() const;
+    std::vector<PhaseRow> phaseRows() const;
     void nextKeyMove();
     void retryClicked();
     void tryMove(chess::Move m);
