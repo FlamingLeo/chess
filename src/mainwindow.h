@@ -302,6 +302,11 @@ private:
     chess::Color sideAt(int ply) const { return ply % 2 == 0 ? firstSide_ : chess::opposite(firstSide_); }
     void reviewClicked();
     void stopReview();
+    // The review of a game played here left for Play, by the Play button or Close review: the game, as its first
+    // position and moves, and the move shown, so that Analysis shows the review again.
+    void leaveReview();
+    std::optional<std::pair<std::string, int>> leftReview_;
+    std::string gameKey() const;
     // Stockfish's help while playing, by the switches of Settings > While playing: whether a game shows it, asking
     // for what it shows, dropping what was asked, and showing it
     bool helping() const;

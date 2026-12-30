@@ -1947,7 +1947,7 @@ MainWindow::MainWindow()
             }
             setUpGame(true);
         } else if (reviewing_) {
-            stopReview();
+            leaveReview();
             refresh();
         }
     });
@@ -2290,6 +2290,7 @@ void MainWindow::beginGame()
 {
     waiting_ = false;
     opened_.reset();
+    leftReview_.reset();
     sounds_->play(Sound::GameStart);
     startClock();
 }
@@ -4156,6 +4157,15 @@ void MainWindow::analysisClicked()
 {
     if (analysis_ || (replay_ && !reviewing_))
         return;
+    // the review left for Play, of the game still there
+    if (leftReview_ && !reviewing_ && !replay_ && !puzzles_ && !studying() && leftReview_->first == gameKey()) {
+        const int ply = std::exchange(leftReview_, std::nullopt)->second;
+        reviewClicked();
+        if (reviewing_) {
+            showPly(ply);
+            return;
+        }
+    }
     if (opened_ && !reviewing_) {
         const OpenedGame opened = *opened_;
         if (openText(opened.text, opened.source, opened.kind, opened.file).isEmpty()) {
@@ -5013,7 +5023,7 @@ bool MainWindow::reviewFinished() const
 void MainWindow::reviewClicked()
 {
     if (reviewing_) {
-        stopReview();
+        leaveReview();
         refresh();
         return;
     }
@@ -5065,6 +5075,21 @@ void MainWindow::reviewClicked()
     viewPly_ = moves.empty() ? -1 : 0;
     updateReview();
     refresh();
+}
+
+void MainWindow::leaveReview()
+{
+    if (!replay_)
+        leftReview_ = {gameKey(), shownPly()};
+    stopReview();
+}
+
+std::string MainWindow::gameKey() const
+{
+    std::string fen, key;
+    for (Move m : movesFromStart(board_, fen))
+        key += ' ' + uciName(m);
+    return fen + key;
 }
 
 void MainWindow::stopReview()
