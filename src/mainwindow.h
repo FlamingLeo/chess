@@ -55,6 +55,11 @@ public:
     MainWindow();
     ~MainWindow() override;
 
+protected:
+    // closing asks to save the game at stake first
+    void closeEvent(QCloseEvent *event) override;
+
+public:
     // Starts a game from the given position, the user playing `user` against Maia-3, with `moves` played from it
     // already (an opening course's line, or the analysis board's moves), which Take back does not take back. With
     // `wait` the game waits for New game, the user's first move or a premove before the opponent's first move.
@@ -255,9 +260,24 @@ private:
     bool gameOver();
     void showPly(int ply);
     // the game as PGN stores it: the players, the result once it is over, the moves with their clock times and,
-    // while reviewing, the evaluations and the labels' marks
-    chess::Game gameRecord();
+    // while reviewing and `withReview`, the evaluations and the labels' marks
+    chess::Game gameRecord(bool withReview = true);
     void saveClicked();
+    // the path chosen in the Save game dialog, "" if cancelled
+    QString askSavePath();
+    // Writes `text` to the file; returns "" on success, otherwise what went wrong.
+    QString writeGameFile(const QString &path, const std::string &text);
+    // A game against Maia-3 that leaving now would lose, as PGN: one with a move of the user's, neither saved as it
+    // is nor kept for Insights. A game taken to the analysis board stays at stake, as it was then, until it is saved
+    // or given up.
+    struct LeftGame {
+        std::string pgn;
+        bool finished = false;
+    };
+    std::optional<LeftGame> gameAtStake();
+    std::optional<LeftGame> leftGame_; // the game taken to the analysis board
+    // Asks whether to save the game at stake before leaving it, where Ask to save is on. False: stay.
+    bool leaveGame();
     void openClicked();
     void pasteClicked();
     // Opens the game or position in the analysis box's field, which empties; says what is wrong if it cannot.
@@ -542,6 +562,7 @@ private:
     QAction *pieceIcons_;
     QAction *boardLook_;
     QAction *keepGames_;
+    QAction *askToSave_;
     QAction *liveBar_;
     QAction *liveFeedback_;
     QAction *liveBest_;
