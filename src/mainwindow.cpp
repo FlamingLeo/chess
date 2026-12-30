@@ -5204,13 +5204,13 @@ QString deedsText(const std::vector<Deed> &deeds)
     return (first.contains(',') ? translated("%1, and %2") : translated("%1 and %2")).arg(first, deedText(deeds[1], false));
 }
 
-// moves in a sentence: "Nf3", "Nf3 and O-O"
-QString movesText(const std::vector<std::string> &moves)
+// a line of moves in a sentence: "1... e5 2. Nf3"
+QString markedLine(const std::vector<std::string> &moves)
 {
     QStringList marked;
     for (const std::string &m : moves)
         marked << markMove(QString::fromStdString(m));
-    return marked.size() == 1 ? marked[0] : translated("%1 and %2").arg(marked.mid(0, marked.size() - 1).join(", "), marked.back());
+    return marked.join(' ');
 }
 
 } // namespace
@@ -5283,14 +5283,9 @@ QString reasonText(const Reason &reason, Color mover)
     case Kind::BetterWas:
         if (!reason.deeds.empty())
             return translated("%1 was better: it %2.").arg(move, deedsText(reason.deeds));
-        return translated("%1 was better, with %2 to follow.").arg(move, movesText(reason.line));
-    case Kind::Continues: {
-        const QString side = mover == White ? translated("White") : translated("Black");
-        if (reason.line.size() == 1)
-            return translated("Stockfish's plan for %1: %2.").arg(side, markMove(QString::fromStdString(reason.line[0])));
-        return translated("Stockfish's plan for %1: %2, then %3.")
-            .arg(side, markMove(QString::fromStdString(reason.line[0])), markMove(QString::fromStdString(reason.line[1])));
-    }
+        return translated("%1 was better, with %2 to follow.").arg(move, markedLine(reason.line));
+    case Kind::Continues:
+        return translated("Stockfish expects %1.").arg(markedLine(reason.line));
     case Kind::Ends:
         switch (reason.ending) {
         case Result::Checkmate:
@@ -5433,6 +5428,7 @@ MainWindow::Comment MainWindow::judgedComment(const QString &name, const Board &
                     .why = why};
     if (!trapShown)
         comment.arrows = reasonArrows(before, move, reason, evalAfter);
+    comment.replyCited = !trapShown && citesReply(reason);
     const EngineLine &shown = shownBest(evalBefore, move, label);
     comment.nextBest = &shown != &best;
     if (!shown.moves.empty() && !answerHidden)
@@ -5967,8 +5963,16 @@ void MainWindow::refreshReview(const Board &shown)
             countCells_[side][k]->setText(QString::number(counts[side][k]));
     }
 
-    // a move tried again: the badge once Stockfish has judged it
+    // a move tried again: the badge once Stockfish has judged it; the live reply where the note does not name the
+    // review's
     std::vector<ReasonArrow> arrows;
+    replyLive_ = false;
+    const auto liveReply = [&](Comment &comment) {
+        const Evaluation *live = liveReplies();
+        replyLive_ = live && comment.move && !comment.replyCited;
+        if (replyLive_)
+            setReplies(comment, shown, *live);
+    };
     if (retryPly_ >= 0) {
         const QString move = lineText(positionAt(retryPly_), {retryMove_}, 1);
         if (retryMove_.isNull()) {
@@ -5983,8 +5987,7 @@ void MainWindow::refreshReview(const Board &shown)
                                             opponentThreat ? &*opponentThreat : nullptr, {}, label >= Label::Inaccuracy);
             if (label == Label::Best)
                 comment.title += QStringLiteral("!");
-            if (const Evaluation *live = liveReplies())
-                setReplies(comment, shown, *live);
+            liveReply(comment);
             arrows = comment.arrows;
             showComment(comment);
         }
@@ -6000,8 +6003,7 @@ void MainWindow::refreshReview(const Board &shown)
                 view_->setHint(best.moves[0].from, best.moves[0].to);
         }
         Comment comment = branchComment();
-        if (const Evaluation *live = liveReplies())
-            setReplies(comment, shown, *live);
+        liveReply(comment);
         arrows = comment.arrows;
         showComment(comment);
         retry_->setText(tr("Retry"));
@@ -6016,8 +6018,7 @@ void MainWindow::refreshReview(const Board &shown)
                 view_->setHint(best.moves[0].from, best.moves[0].to);
         }
         Comment comment = moveComment(ply);
-        if (const Evaluation *live = liveReplies(); comment.move && live)
-            setReplies(comment, shown, *live);
+        liveReply(comment);
         arrows = comment.arrows;
         showComment(comment);
         retry_->setText(tr("Retry"));
@@ -6209,7 +6210,7 @@ std::optional<std::pair<Board, std::vector<Move>>> MainWindow::shownLine(bool re
     if (!line || line->empty() || line->front().moves.empty())
         return std::nullopt;
     if (reply) {
-        const Evaluation *live = liveReplies();
+        const Evaluation *live = replyLive_ ? liveReplies() : nullptr;
         const Evaluation &replies = live ? *live : *line;
         return replies.front().moves.empty() ? std::nullopt : std::optional(std::pair{shownBoard(), replies.front().moves});
     }

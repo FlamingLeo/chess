@@ -296,6 +296,7 @@ private:
         bool nextBest = false; // `best` is the next best line, the move being Stockfish's best
         QString reply = {};
         std::optional<Chip> replyScore = {}; // shown in the review
+        bool replyCited = false; // `why` names moves or material of the reply's line, which the review then keeps
         std::vector<chess::ReasonArrow> arrows = {}; // for why
         std::vector<std::array<QString, 4>> phases = {};
         int chart = -1; // the game's move whose position the moves by rating are for, -1 for none
@@ -331,7 +332,7 @@ private:
     void stepBranch(chess::Move m);
     void lineClicked(bool reply, int index);
     // The best line from the position before the shown move (the next best for a brilliant move that is the best),
-    // or with `reply` the best reply from the shown position, in a review Stockfish's live line once liveReplies has it:
+    // or with `reply` the best reply from the shown position, in a review Stockfish's live line where the comment shows it:
     // the position it starts from and its moves; none where there is no such line. With the mouse over one of its
     // moves (`preview_`, with the line's text then) the board shows the position after it.
     std::optional<std::pair<chess::Board, std::vector<chess::Move>>> shownLine(bool reply) const;
@@ -617,6 +618,7 @@ private:
     chess::Evaluation analysisLines_;
     int analysisDepth_ = 0;
     qint64 analysisNodes_ = 0; // positions searched for analysisLines_
+    bool replyLive_ = false;   // the review's reply is liveReplies()'s
     QString analysisError_;
     QPushButton *analysisButton_;
     QGroupBox *analysisBox_;

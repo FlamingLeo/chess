@@ -189,8 +189,8 @@ struct Reason {
         Ends,         // the move ends the game: `ending`
         Does,         // the move does `deeds`
         LetsReply,    // the move allows the opponent's `move`, which does `deeds`
-        BetterWas,    // `move`, the best move, would have done `deeds`, or else been followed by the mover's moves `line`
-        Continues,    // Stockfish expects the mover's moves `line` next
+        BetterWas,    // `move`, the best move, would have done `deeds`, or else been followed by `line`
+        Continues,    // Stockfish expects `line` next, from the opponent's reply on
     };
     Kind kind = Kind::None;
     int mate = 0;
@@ -206,7 +206,7 @@ struct Reason {
     Standing from = Standing::Level, to = Standing::Level;
     Result ending = Result::Ongoing;
     std::vector<Deed> deeds = {};
-    std::vector<std::string> line = {}; // in SAN
+    std::vector<std::string> line = {}; // in SAN, the first move with its number and White's moves with theirs, up to two of the mover's
     bool operator==(const Reason &) const = default;
 };
 // `board` is the position before `move`; `before` and `after` are Stockfish's lines there and after the move, and
@@ -290,9 +290,13 @@ struct ReasonArrow {
 // - for Does: from the moved piece to the piece it attacks or pins (threats) or defends (a defence, or a ring around
 //   the defended piece where the moved piece does not attack its square); the opponent's move it stops and the mate
 //   it threatens (threats); the move it prepares, and the reply it provokes and the move after that (plans);
-// - for Continues: the mover's next two moves in `after` (plans).
+// - for Continues: the mover's next two moves in `after` (plans), and a move of the opponent's before them that one of
+//   them takes on the square of (a threat).
 // A move named in SAN is the legal move written so in the position it is made in; none where there is none.
 std::vector<ReasonArrow> reasonArrows(const Board &board, Move move, const Reason &reason, const Evaluation &after);
+// Whether the reason names moves or material of Stockfish's line after the move, so that its text goes with that line
+// and not with another search of the position.
+bool citesReply(const Reason &reason);
 // The review's reason for a move: explainMove's, but with `answerHidden` none that names the best move; labelReason's
 // where explainMove has none, for Brilliant, and for Great without a mate.
 Reason moveReason(const Board &board, Move move, Label label, const Evaluation &before, const Evaluation &after, const Evaluation *threat,

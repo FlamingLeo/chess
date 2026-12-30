@@ -809,13 +809,21 @@ bool rooksConnected(const Board &board, Color side)
     return true;
 }
 
-// the mover's moves in `line` from `board`, the ones at `first` and two half-moves later, in SAN
-std::vector<std::string> moverMoves(Board board, const std::vector<Move> &line, size_t first)
+// The moves of `line` from `board` from `first` on, up to the mover's second after it where there are two, else the
+// first: the mover's moves at `first` + 1 and + 3. In SAN, the first with its number and White's with theirs; empty
+// without one of the mover's.
+std::vector<std::string> numberedLine(Board board, const std::vector<Move> &line, size_t first)
 {
+    if (line.size() < first + 2)
+        return {};
+    const size_t last = line.size() >= first + 4 ? first + 3 : first + 1;
     std::vector<std::string> out;
-    for (size_t i = 0; i < line.size() && i <= first + 2; ++i) {
-        if (i == first || i == first + 2)
-            out.push_back(board.san(line[i]));
+    for (size_t i = 0; i <= last; ++i) {
+        if (i >= first) {
+            const std::string number = std::to_string(board.fullmoveNumber());
+            const std::string san = board.san(line[i]);
+            out.push_back(board.sideToMove() == White ? number + ". " + san : i == first ? number + "... " + san : san);
+        }
         board.makeMove(line[i]);
     }
     return out;
@@ -1274,7 +1282,7 @@ Reason labelReason(const Board &board, Move move, Label label, const Evaluation 
                 return std::find(own.begin(), own.end(), d) != own.end() || (d.kind == Deed::Kind::Stops && d.mate && !(reply.score.mate && reply.score.value > 0));
             });
             if (reason.deeds.empty())
-                reason.line = moverMoves(board, best.moves, 2);
+                reason.line = numberedLine(board, best.moves, 1);
             if (!reason.deeds.empty() || !reason.line.empty())
                 return reason;
         }
@@ -1308,7 +1316,7 @@ Reason labelReason(const Board &board, Move move, Label label, const Evaluation 
         return onlyGood();
     Reason reason{Kind::Continues};
     reason.played = played;
-    reason.line = moverMoves(end, reply.moves, 1);
+    reason.line = numberedLine(end, reply.moves, 0);
     return reason.line.empty() ? Reason{} : reason;
 }
 
@@ -1347,8 +1355,13 @@ std::vector<ReasonArrow> reasonArrows(const Board &board, Move move, const Reaso
         break;
     case K::Continues: {
         const std::vector<Move> line = after.empty() ? std::vector<Move>{} : playable(played, after.front().moves);
-        for (size_t i = 1; i < line.size() && i <= 3; i += 2)
-            arrows.push_back({A::Plan, line[i].from, line[i].to});
+        for (size_t i = 0; i < line.size() && i <= 3; ++i) {
+            const auto takes = [&](size_t j) { return j % 2 == 1 && j < line.size() && line[j].to == line[i].to; };
+            if (i % 2 == 1)
+                arrows.push_back({A::Plan, line[i].from, line[i].to});
+            else if (takes(i + 1) || takes(i + 3))
+                arrows.push_back({A::Threat, line[i].from, line[i].to});
+        }
         break;
     }
     case K::Does:
@@ -1393,6 +1406,27 @@ std::vector<ReasonArrow> reasonArrows(const Board &board, Move move, const Reaso
         break;
     }
     return arrows;
+}
+
+bool citesReply(const Reason &reason)
+{
+    using K = Reason::Kind;
+    switch (reason.kind) {
+    case K::AllowsMate:
+    case K::ForcesMate:
+    case K::Hangs:
+    case K::Allows:
+    case K::GivesUp:
+    case K::LetsReply:
+    case K::Continues:
+        return true;
+    case K::Does:
+        return std::any_of(reason.deeds.begin(), reason.deeds.end(), [](const Deed &d) {
+            return d.kind == Deed::Kind::Wins || d.kind == Deed::Kind::Trades || d.kind == Deed::Kind::Provokes;
+        });
+    default:
+        return false;
+    }
 }
 
 Reason moveReason(const Board &board, Move move, Label label, const Evaluation &before, const Evaluation &after, const Evaluation *threat,
