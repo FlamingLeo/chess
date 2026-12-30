@@ -4005,8 +4005,8 @@ void MainWindow::refresh()
                                    : tr("Maia-3 accepts when it is not ahead and at most %1 pieces are left")
                                          .arg(drawPieces));
     offerDraw_->setEnabled(userTurn && !waiting_ && (offered || !userOffered_));
-    save_->setEnabled(!replay_ && !puzzles_ && !openings_ && !analysis_);
-    statusSave_->setVisible(over && save_->isEnabled());
+    save_->setEnabled(!replay_ && !puzzles_ && !openings_ && !editing_);
+    statusSave_->setVisible(over && save_->isEnabled() && !analysis_);
     closeGame_->setVisible(replay_ && !editing_);
     statusSaved_->setVisible(statusSave_->isVisibleTo(this) && !savedPgn_.empty() &&
                              (savedPgn_ == writePgn(gameRecord()) || (!reviewing_ && savedPlainPgn_ == writePgn(gameRecord(false)))));
@@ -4658,6 +4658,15 @@ Game MainWindow::gameRecord(bool withReview)
                  {"White", user_ == White ? "You" : bot},
                  {"Black", user_ == Black ? "You" : bot},
                  {"Result", result}};
+    // the analysis board without players, its result the position's
+    if (analysis_) {
+        const Result end = board_.result();
+        result = end == Result::Ongoing     ? "*"
+                 : end != Result::Checkmate ? "1/2-1/2"
+                 : board_.sideToMove() == White ? "0-1"
+                                                : "1-0";
+        game.tags = {{"Event", "Analysis"}, game.tags[1], game.tags[2], game.tags[3], {"White", "?"}, {"Black", "?"}, {"Result", result}};
+    }
     if (baseMs_ > 0)
         game.tags.push_back({"TimeControl", std::to_string(baseMs_ / 1000) + '+' + std::to_string(incrementMs_ / 1000)});
     game.moves = movesFromStart(board_, game.startFen);
