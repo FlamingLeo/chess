@@ -901,8 +901,10 @@ MainWindow::MainWindow()
     drawsResign_ = newSwitch(tr("Draw offers and resigning"), "drawsResign", false);
     keepGames_ = newSwitch(tr("Keep finished games"), "keepGames", false);
     keepGames_->setToolTip(tr("Keep finished games and their reviews for Insights"));
-    askToSave_ = newSwitch(tr("Ask to save before leaving a game"), "askToSave", true);
-    askToSave_->setToolTip(tr("A question before an unsaved game against Maia-3 is lost"));
+    askToSave_ = newSwitch(tr("Ask before leaving a game"), "askToSave", true);
+    askToSave_->setToolTip(tr("A question before an unsaved game against Maia-3 is lost or an unfinished one ends"));
+    askToClose_ = newSwitch(tr("Ask before closing the analysis"), "askToCloseAnalysis", true);
+    askToClose_->setToolTip(tr("A question before the analysis board's moves, a review or an opened game in the Analysis tab are closed"));
     liveBar_ = newSwitch(tr("Evaluation bar"), "liveBar", false);
     liveBar_->setToolTip(tr("Stockfish's evaluation beside the board"));
     liveFeedback_ = newSwitch(tr("Move feedback"), "liveFeedback", false);
@@ -1784,7 +1786,7 @@ MainWindow::MainWindow()
     viewMenu->addActions({viewBar_, viewBest_, viewThreat_, viewNoteArrows_, viewLines_});
     viewMenu->menuAction()->setToolTip(tr("What the analysis board, opened games and reviews show"));
     settingsMenu->addSeparator();
-    settingsMenu->addActions({keepGames_, askToSave_});
+    settingsMenu->addActions({keepGames_, askToSave_, askToClose_});
     QAction *resetProgress = settingsMenu->addAction(tr("Reset progress…"), this, &MainWindow::resetProgress);
     resetProgress->setObjectName("resetProgress");
     resetProgress->setToolTip(tr("Delete the puzzle rating, what was learned in Study, or Your level"));
@@ -1823,6 +1825,10 @@ MainWindow::MainWindow()
 
     connect(view_, &BoardView::moveChosen, this, &MainWindow::moveChosen);
     connect(view_, &BoardView::premoveChosen, this, [this](int from, int to) {
+        if (waiting_ && !closeAnalysis(Closing::NewGame)) {
+            refresh();
+            return;
+        }
         for (Move m : board_.premoves(user_, premoves_))
             if (m.from == from && m.to == to) {
                 premoves_.push_back(m);
@@ -1945,6 +1951,7 @@ MainWindow::MainWindow()
     connect(retry_, &QPushButton::clicked, this, &MainWindow::retryClicked);
     connect(playButton_, &QPushButton::clicked, this, [this] {
         if (puzzles_ || studying() || analysis_ || replay_) {
+            keepAnalysis();
             if (!leaveGame()) {
                 refreshModeBar();
                 return;
@@ -1980,7 +1987,7 @@ MainWindow::MainWindow()
     connect(lineAgain_, &QPushButton::clicked, this, [this] { startLine(lineCourse_, lineIndex_, study_); });
     connect(nextLine_, &QPushButton::clicked, this, &MainWindow::nextLineClicked);
     connect(linePlayOn_, &QPushButton::clicked, this, [this] {
-        if (lineDone_ && maiaInstalled_)
+        if (lineDone_ && maiaInstalled_ && closeAnalysis(Closing::NewGame))
             newGame(user_, Board::startFen, courses()[size_t(lineCourse_)].lines[size_t(lineIndex_)].moves);
     });
     connect(lineTimer_, &QTimer::timeout, this, &MainWindow::lineStep);
@@ -2132,6 +2139,7 @@ MainWindow::MainWindow()
                                                            {drawsResign_, "drawsAndResigning"},
                                                            {keepGames_, "keepGames"},
                                                            {askToSave_, "askToSave"},
+                                                           {askToClose_, "askToCloseAnalysis"},
                                                            {liveBar_, "liveBar"},
                                                            {liveFeedback_, "liveFeedback"},
                                                            {liveBest_, "liveBest"},
@@ -2272,12 +2280,14 @@ void MainWindow::startClicked()
 {
     // the waiting game keeps the side drawn for it
     if (waiting_ && !gameOver()) {
+        if (!closeAnalysis(Closing::NewGame))
+            return;
         beginGame();
         refresh();
         startBotIfItsTurn();
         return;
     }
-    if (leaveGame())
+    if (closeAnalysis(Closing::NewGame) && leaveGame())
         setUpGame(false);
 }
 
@@ -2290,11 +2300,12 @@ void MainWindow::setUpGame(bool wait)
     rated_ = true;
 }
 
-// the start of the waiting game: its sound, and the clocks; the opened game is no longer kept
+// the start of the waiting game: its sound, and the clocks; the opened game and the analysis board are no longer kept
 void MainWindow::beginGame()
 {
     waiting_ = false;
     opened_.reset();
+    keptAnalysis_.reset();
     leftReview_.reset();
     sounds_->play(Sound::GameStart);
     startClock();
@@ -2317,7 +2328,8 @@ void MainWindow::puzzlesClicked()
 {
     if (puzzles_)
         return;
-    if (!leaveGame()) {
+    keepAnalysis();
+    if (!closeAnalysis(Closing::LeavePlay) || !leaveGame()) {
         refreshModeBar();
         return;
     }
@@ -2851,7 +2863,8 @@ void MainWindow::studyClicked()
 {
     if (studying())
         return;
-    if (!leaveGame()) {
+    keepAnalysis();
+    if (!closeAnalysis(Closing::LeavePlay) || !leaveGame()) {
         refreshModeBar();
         return;
     }
@@ -3386,8 +3399,14 @@ void MainWindow::moveChosen(int from, int to)
     // the time may have run out while the promotion menu was open; the first move starts the waiting game
     if (gameOver())
         return;
-    if (waiting_)
+    if (waiting_) {
+        if (!closeAnalysis(Closing::NewGame)) {
+            view_->setPosition(board_, false);
+            refresh();
+            return;
+        }
         beginGame();
+    }
     userMove(move);
 }
 
@@ -4151,7 +4170,8 @@ bool MainWindow::canPlayOn()
 
 void MainWindow::playOn()
 {
-    if (!canPlayOn() || !leaveGame())
+    // Play on in the Analysis tab continues what is shown there
+    if (!canPlayOn() || (!analysis_ && !replay_ && !reviewing_ && !closeAnalysis(Closing::NewGame)) || !leaveGame())
         return;
     std::string fen;
     const std::vector<Move> moves = movesFromStart(shownBoard(), fen);
@@ -4172,6 +4192,10 @@ void MainWindow::analysisClicked()
             return;
         }
     }
+    if (keptAnalysis_ && !reviewing_) {
+        restoreAnalysis();
+        return;
+    }
     if (opened_ && !reviewing_) {
         const OpenedGame opened = *opened_;
         if (openText(opened.text, opened.source, opened.kind, opened.file).isEmpty()) {
@@ -4182,6 +4206,10 @@ void MainWindow::analysisClicked()
             refresh();
             return;
         }
+    }
+    if (!endGameAsked()) {
+        refreshModeBar();
+        return;
     }
     startAnalysis();
 }
@@ -4206,8 +4234,10 @@ void MainWindow::startAnalysis(bool show)
 {
     if (replay_)
         opened_.reset();
-    if (!analysis_)
+    if (!analysis_) {
         leftGame_ = gameAtStake();
+        analysisOrigin_ = gameKey();
+    }
     // the moves on the board from its first position, at the shown one, without the game's opponent, clocks and
     // review; a branch shown in the review, or a retry and its move, in place of the game's moves after it
     if (branchShown_ > 0) {
@@ -4749,6 +4779,7 @@ QString MainWindow::openText(const std::string &marked, const QString &source, c
     // the whole game, shown from its first position
     savedPgn_.clear();
     savedPlainPgn_.clear();
+    keptAnalysis_.reset();
     stopAnalysis();
     stopPuzzles();
     stopStudy();
@@ -4840,15 +4871,26 @@ std::optional<MainWindow::LeftGame> MainWindow::gameAtStake()
 bool MainWindow::leaveGame()
 {
     const std::optional<LeftGame> game = askToSave_->isChecked() ? gameAtStake() : std::nullopt;
-    if (!game) {
-        leftGame_.reset();
-        return true;
-    }
+    if (game && !askSave(*game))
+        return false;
+    leftGame_.reset();
+    return true;
+}
+
+bool MainWindow::askSave(const LeftGame &game)
+{
+    return askSaveText("leaveGame", tr("Save game"), tr("Save the game against Maia-3 before leaving it?"),
+                       game.finished ? tr("Without saving, the game is lost.") : tr("Without saving, the unfinished game is lost."), game.pgn,
+                       askToSave_);
+}
+
+bool MainWindow::askSaveText(const char *name, const QString &title, const QString &question, const QString &loss, const std::string &text,
+                             QAction *setting)
+{
     // Save…, Don't save or Cancel, and whether to ask again
-    QMessageBox box(QMessageBox::Question, tr("Save game"), tr("Save the game against Maia-3 before leaving it?"),
-                    QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, this);
-    box.setObjectName("leaveGame");
-    box.setInformativeText(game->finished ? tr("Without saving, the game is lost.") : tr("Without saving, the unfinished game is lost."));
+    QMessageBox box(QMessageBox::Question, title, question, QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, this);
+    box.setObjectName(name);
+    box.setInformativeText(loss);
     box.button(QMessageBox::Save)->setText(tr("Save…"));
     box.button(QMessageBox::Discard)->setText(tr("Don't save"));
     box.setDefaultButton(QMessageBox::Save);
@@ -4861,24 +4903,132 @@ bool MainWindow::leaveGame()
     if (answer != box.button(QMessageBox::Save) && answer != box.button(QMessageBox::Discard))
         return false;
     if (dontAsk->isChecked())
-        askToSave_->setChecked(false);
+        setting->setChecked(false);
     // the file, if Save…
     if (answer == box.button(QMessageBox::Save)) {
         const QString path = askSavePath();
         if (path.isEmpty())
             return false;
-        if (const QString error = writeGameFile(path, game->pgn); !error.isEmpty()) {
-            QMessageBox::warning(this, tr("Save game"), error);
+        if (const QString error = writeGameFile(path, text); !error.isEmpty()) {
+            QMessageBox::warning(this, title, error);
             return false;
         }
     }
+    return true;
+}
+
+bool MainWindow::endGameAsked()
+{
+    if (!askToSave_->isChecked() || analysis_ || replay_ || reviewing_ || puzzles_ || studying() || waiting_ || gameOver() || userMoves() == 0)
+        return true;
+    // End game or Cancel, and whether to ask again
+    QMessageBox box(QMessageBox::Question, tr("Analysis"), tr("End the unfinished game against Maia-3 for the analysis board?"),
+                    QMessageBox::Ok | QMessageBox::Cancel, this);
+    box.setObjectName("endGame");
+    box.setInformativeText(tr("The game cannot be resumed afterwards."));
+    box.button(QMessageBox::Ok)->setText(tr("End game"));
+    box.setDefaultButton(QMessageBox::Cancel);
+    box.setEscapeButton(QMessageBox::Cancel);
+    auto *dontAsk = new QCheckBox(tr("Don't ask again"));
+    dontAsk->setObjectName("dontAsk");
+    box.setCheckBox(dontAsk);
+    box.exec();
+    if (box.clickedButton() != box.button(QMessageBox::Ok))
+        return false;
+    if (dontAsk->isChecked())
+        askToSave_->setChecked(false);
+    return true;
+}
+
+// the analysis board as it is, for Analysis after another tab
+void MainWindow::keepAnalysis()
+{
+    if (!analysis_)
+        return;
+    keptAnalysis_ = KeptAnalysis{board_,           sans_,           clocks_,  firstSide_, firstMoveNumber_, viewPly_,
+                                 view_->flipped(), editing_,        analysisOrigin_, leftGame_, writePgn(gameRecord()), analysisChanged(),
+                                 savedPgn_,        savedPlainPgn_};
     leftGame_.reset();
+}
+
+void MainWindow::restoreAnalysis()
+{
+    const KeptAnalysis kept = *std::exchange(keptAnalysis_, std::nullopt);
+    startAnalysis(false);
+    board_ = kept.board;
+    sans_ = kept.sans;
+    clocks_ = kept.clocks;
+    firstSide_ = kept.firstSide;
+    firstMoveNumber_ = kept.firstMoveNumber;
+    viewPly_ = kept.viewPly;
+    analysisOrigin_ = kept.origin;
+    leftGame_ = kept.game;
+    savedPgn_ = kept.savedPgn;
+    savedPlainPgn_ = kept.savedPlainPgn;
+    view_->setFlipped(kept.flipped);
+    if (kept.editing) {
+        editing_ = true;
+        view_->setEditing(true);
+    }
+    view_->setPosition(shownBoard(), false);
+    refresh();
+}
+
+bool MainWindow::analysisChanged()
+{
+    if (!analysis_)
+        return false;
+    bool edited = false;
+    if (editing_) {
+        const Board shown = shownBoard();
+        for (int square = 0; square < 64; ++square)
+            edited = edited || editSquares_[size_t(square)] != shown.at(square);
+    }
+    return (edited || gameKey() != analysisOrigin_) && savedPlainPgn_ != writePgn(gameRecord(false));
+}
+
+bool MainWindow::closeAnalysis(Closing why)
+{
+    // the analysis board, shown or kept, and the game it was started from
+    if (why != Closing::LeavePlay && (analysis_ || keptAnalysis_)) {
+        if (askToClose_->isChecked() && (keptAnalysis_ ? keptAnalysis_->changed : analysisChanged()) &&
+            !askSaveText("closeAnalysis", tr("Save analysis"), tr("Save the analysis board before closing it?"),
+                         tr("Without saving, the analysis board is lost."), keptAnalysis_ ? keptAnalysis_->pgn : writePgn(gameRecord()),
+                         askToClose_))
+            return false;
+        return !keptAnalysis_ || !keptAnalysis_->game || !askToSave_->isChecked() || askSave(*keptAnalysis_->game);
+    }
+    if (why == Closing::Replace || !askToClose_->isChecked())
+        return true;
+    // a review of the game in Play, where the question about saving that game does not come, or an opened game
+    const bool opened = why == Closing::NewGame && (replay_ || opened_);
+    const bool review = !replay_ && !analysis_ && (reviewing_ || (leftReview_ && leftReview_->first == gameKey())) &&
+                        !(askToSave_->isChecked() && gameAtStake());
+    if (!opened && !review)
+        return true;
+    QMessageBox box(QMessageBox::Question, opened ? tr("Close game") : tr("Close review"),
+                    opened ? tr("Close the opened game in the Analysis tab?") : tr("Close the review of the last game in the Analysis tab?"),
+                    QMessageBox::Ok | QMessageBox::Cancel, this);
+    box.setObjectName("closeAnalysis");
+    box.setInformativeText(opened                       ? tr("The opened game is closed when the new game starts.")
+                           : why == Closing::NewGame ? tr("The review is closed when the new game starts.")
+                                                     : tr("The review is closed with the game in Play."));
+    box.button(QMessageBox::Ok)->setText(opened ? tr("Close game") : tr("Close review"));
+    box.setEscapeButton(QMessageBox::Cancel);
+    auto *dontAsk = new QCheckBox(tr("Don't ask again"));
+    dontAsk->setObjectName("dontAsk");
+    box.setCheckBox(dontAsk);
+    box.exec();
+    if (box.clickedButton() != box.button(QMessageBox::Ok))
+        return false;
+    if (dontAsk->isChecked())
+        askToClose_->setChecked(false);
     return true;
 }
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
-    if (leaveGame())
+    if (closeAnalysis(Closing::Replace) && leaveGame())
         QWidget::closeEvent(event);
     else
         event->ignore();
@@ -4941,7 +5091,7 @@ void MainWindow::insightsClicked()
 
 void MainWindow::openKept(const QString &path)
 {
-    if (!leaveGame())
+    if (!closeAnalysis(Closing::Replace) || !leaveGame())
         return;
     QFile file(path);
     std::optional<KeptGame> game;
@@ -4964,7 +5114,7 @@ void MainWindow::pasteClicked()
     const QString text = QInputDialog::getMultiLineText(this, tr("Paste game"),
                                                         tr("Enter a game in PGN or a position in FEN:"),
                                                         QString(), &ok);
-    if (!ok || text.trimmed().isEmpty() || !leaveGame())
+    if (!ok || text.trimmed().isEmpty() || !closeAnalysis(Closing::Replace) || !leaveGame())
         return;
     if (const QString error = openText(text.toStdString(), tr("the pasted text"), tr("Pasted game")); !error.isEmpty())
         QMessageBox::warning(this, tr("Paste game"), error);
@@ -4973,7 +5123,7 @@ void MainWindow::pasteClicked()
 void MainWindow::loadInput()
 {
     const QString text = analysisInput_->text();
-    if (text.trimmed().isEmpty() || !leaveGame())
+    if (text.trimmed().isEmpty() || !closeAnalysis(Closing::Replace) || !leaveGame())
         return;
     if (const QString error = openText(text.toStdString(), tr("the pasted text"), tr("Pasted game")); !error.isEmpty()) {
         QMessageBox::warning(this, tr("Load game"), error);
@@ -4986,7 +5136,7 @@ void MainWindow::openClicked()
 {
     const QString path = QFileDialog::getOpenFileName(this, tr("Open game"), QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation),
                                                       tr("PGN files (*.pgn);;All files (*)"));
-    if (path.isEmpty() || !leaveGame())
+    if (path.isEmpty() || !closeAnalysis(Closing::Replace) || !leaveGame())
         return;
     if (const QString error = openGame(path); !error.isEmpty())
         QMessageBox::warning(this, tr("Open game"), error);

@@ -280,8 +280,46 @@ private:
     };
     std::optional<LeftGame> gameAtStake();
     std::optional<LeftGame> leftGame_; // the game taken to the analysis board
-    // Asks whether to save the game at stake before leaving it, where Ask to save is on. False: stay.
+    // Asks whether to save the game at stake before leaving it, where Ask before leaving a game is on. False: stay.
     bool leaveGame();
+    bool askSave(const LeftGame &game);
+    // A question with Save…, Don't save and Cancel, and Don't ask again, which turns `setting` off; for Save…, `text`
+    // saved in the file chosen. False: cancelled.
+    bool askSaveText(const char *name, const QString &title, const QString &question, const QString &loss, const std::string &text,
+                     QAction *setting);
+    // Asks before Analysis ends an unfinished game against Maia-3, where Ask before leaving a game is on. False: stay.
+    bool endGameAsked();
+    // The analysis board left for another tab, as it was, until a game begins: its moves from its first position and
+    // their clocks, the move and side shown, whether the editor was open, the game it was started from, as its key,
+    // the game at stake then, its text, whether it has moves of its own that are not saved, and the texts saved last.
+    struct KeptAnalysis {
+        chess::Board board;
+        std::vector<QString> sans;
+        std::vector<double> clocks;
+        chess::Color firstSide = chess::White;
+        int firstMoveNumber = 1;
+        int viewPly = -1;
+        bool flipped = false;
+        bool editing = false;
+        std::string origin;
+        std::optional<LeftGame> game;
+        std::string pgn;
+        bool changed = false;
+        std::string savedPgn, savedPlainPgn;
+    };
+    std::optional<KeptAnalysis> keptAnalysis_;
+    std::string analysisOrigin_; // the game the analysis board was started from, as its key
+    void keepAnalysis();
+    void restoreAnalysis();
+    // the analysis board differs from the game it was started from, or the editor from its position, and is not saved
+    bool analysisChanged();
+    // Before what the Analysis tab holds is closed, where Ask before closing the analysis is on: by a new game, an
+    // analysis board with moves of its own (with Save…), a review of the game in Play or an opened game; by another
+    // game opened or quitting, the analysis board; by leaving Play for another tab, a review of the game in Play. A
+    // review is not asked about where the question about saving its game comes. For a kept analysis board, also asks
+    // to save the game it came from. False: stay.
+    enum class Closing { NewGame, Replace, LeavePlay };
+    bool closeAnalysis(Closing why);
     void openClicked();
     void pasteClicked();
     // Opens the game or position in the analysis box's field, which empties; says what is wrong if it cannot.
@@ -573,6 +611,7 @@ private:
     QAction *boardLook_;
     QAction *keepGames_;
     QAction *askToSave_;
+    QAction *askToClose_;
     QAction *liveBar_;
     QAction *liveFeedback_;
     QAction *liveBest_;
