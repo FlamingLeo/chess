@@ -14,6 +14,7 @@
 #include "pgn.h"
 #include "puzzles.h"
 #include "review.h"
+#include "stockfish.h"
 #include "studytopic.h"
 
 class BoardView;
@@ -23,7 +24,6 @@ class InsightsWindow;
 class Maia;
 class MoveLine;
 class RatingGraph;
-class Stockfish;
 class TimeGraph;
 struct TextLook;
 class QAction;
@@ -224,6 +224,8 @@ private:
     void analysisMove(chess::Move m);
     void startAnalysisEngines();
     void askAnalysis(chess::Board shown);
+    // Stockfish's lines for the shown position, none if empty, with their depth
+    void showAnalysisLines(const chess::Board &shown, const std::vector<Stockfish::Line> &lines);
     bool analysisShown() const;
     void refreshAnalysis(chess::Board shown);
     Status analysisStatus(chess::Board shown) const;
@@ -672,6 +674,8 @@ private:
     chess::Evaluation analysisLines_;
     int analysisDepth_ = 0;
     qint64 analysisNodes_ = 0; // positions searched for analysisLines_
+    // the deepest lines found in this run for each position searched, by its request
+    std::map<QString, std::vector<Stockfish::Line>> analysisFound_;
     bool replyLive_ = false;   // the review's reply is liveReplies()'s
     QString analysisError_;
     QPushButton *analysisButton_;

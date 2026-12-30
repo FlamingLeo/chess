@@ -4207,12 +4207,11 @@ void MainWindow::startAnalysisEngines()
 {
     analysisEngine_ = new Stockfish(1, this, Stockfish::defaultCount());
     connect(analysisEngine_, &Stockfish::evaluated, this, [this](int id, const std::vector<Stockfish::Line> &lines) {
-        if (editing_ || id != analysisId_)
+        if (editing_ || id != analysisId_ || (!lines.empty() && lines.front().depth < analysisDepth_))
             return;
         const Board shown = shownBoard();
-        analysisLines_ = toEvaluation(shown, lines);
-        analysisDepth_ = lines.empty() ? 0 : lines.front().depth;
-        analysisNodes_ = lines.empty() ? 0 : lines.front().nodes;
+        analysisFound_[analysisRequest_] = lines;
+        showAnalysisLines(shown, lines);
         analysisError_.clear();
         // in a review the comment, all of the window only while a line's move is under the mouse
         if (analysisShown())
@@ -4295,14 +4294,14 @@ void MainWindow::askAnalysis(Board shown)
         moves << QString::fromStdString(uciName(m));
     const QString request = wanted ? QString::fromStdString(fen) + ' ' + moves.join(' ') : QString();
     if (request != analysisRequest_) {
+        // the lines found before at once, and a search where they are not the deepest
         analysisRequest_ = request;
-        analysisLines_.clear();
-        analysisDepth_ = 0;
-        analysisNodes_ = 0;
+        const auto found = wanted ? analysisFound_.find(request) : analysisFound_.end();
+        showAnalysisLines(shown, found != analysisFound_.end() ? found->second : std::vector<Stockfish::Line>{});
         ++analysisId_;
         if (analysisEngine_) {
             analysisEngine_->clear();
-            if (wanted)
+            if (wanted && analysisDepth_ < Stockfish::analysisDepth)
                 analysisEngine_->analyse(analysisId_, QString::fromStdString(fen), moves, std::min(3, int(shown.legalMoves().size())));
         }
     }
@@ -4321,6 +4320,13 @@ void MainWindow::askAnalysis(Board shown)
                 analysisThreatEngine_->evaluateLine(analysisThreatId_, QString::fromStdString(passed->fen()), {});
         }
     }
+}
+
+void MainWindow::showAnalysisLines(const Board &shown, const std::vector<Stockfish::Line> &lines)
+{
+    analysisLines_ = toEvaluation(shown, lines);
+    analysisDepth_ = lines.empty() ? 0 : lines.front().depth;
+    analysisNodes_ = lines.empty() ? 0 : lines.front().nodes;
 }
 
 // the analysis box on the analysis board and in an opened game
