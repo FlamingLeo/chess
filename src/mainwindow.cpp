@@ -3730,6 +3730,11 @@ void MainWindow::refresh()
     } else if (reviewing_ && !reviewFinished()) {
         const auto done = std::count_if(evals_.begin(), evals_.end(), [](const auto &e) { return e.has_value(); });
         status.details << tr("Reviewing: %1 of %2 positions.").arg(done).arg(evals_.size());
+    } else if (reviewing_ && (maiaScoring_ || practicalScoring() || threatsSearching())) {
+        // what can still change labels and notes
+        status.details << (maiaScoring_         ? tr("Finishing: Maia-3 is scoring moves…")
+                           : practicalScoring() ? tr("Finishing: scoring practical chances…")
+                                                : tr("Finishing: checking threats…"));
     } else if (helping() && !stockfishError_.isEmpty()) {
         status.details << stockfishError_;
     }
@@ -4173,8 +4178,9 @@ void MainWindow::refreshAnalysis(Board shown)
         threatPalette.setColor(QPalette::WindowText, readable(QColor(200, 40, 40), palette().color(QPalette::Window), palette().color(QPalette::WindowText)));
     analysisThreatLine_->setPalette(threatPalette);
     analysisThreatLine_->setText(threatShown ? fitted(analysisThreatLine_, *passed, analysisThreat_->front().moves, analysisThreatLine_->contentsRect().width())
-                                 : threatAsked && shown.inCheck() ? tr("none in check")
-                                                                  : QString());
+                                 : threatAsked && shown.inCheck()                   ? tr("none in check")
+                                 : passed && stockfishInstalled_ && !analysisThreat_ ? tr("searching…")
+                                                                                     : QString());
     if (threatShown)
         view_->setThreat(analysisThreat_->front().moves.front().from, analysisThreat_->front().moves.front().to);
     else
@@ -5577,10 +5583,13 @@ void MainWindow::showComment(const Comment &comment)
     showChip(evaluationAfter_, comment.evaluation.size() > 1 ? std::optional(comment.evaluation.back()) : std::nullopt, QString());
     evaluationArrow_->setVisible(comment.evaluation.size() > 1);
     evaluationAfter_->setVisible(comment.evaluation.size() > 1);
+    // "…" for a game's move until Maia-3 and Stockfish have scored it
+    const bool scoring = reviewing_ && comment.chart >= 0;
+    const QString pending = QStringLiteral("\u2026");
     caption(maiaLabel_, comment.rating > 0 ? tr("Maia-3 at %1").arg(comment.rating) : tr("Maia-3"), !comment.maia.isEmpty());
-    maiaText_->setText(comment.maia.isEmpty() ? none : comment.maia);
+    maiaText_->setText(!comment.maia.isEmpty() ? comment.maia : scoring && maiaScoring_ ? pending : none);
     caption(practicalLabel_, tr("In practice"), comment.practical.has_value());
-    showChip(practical_, comment.practical, none);
+    showChip(practical_, comment.practical, scoring && (maiaScoring_ || practicalScoring()) ? pending : none);
     showChip(practicalAfter_, comment.practicalAfter, QString());
     practicalArrow_->setVisible(comment.practicalAfter.has_value());
     practicalAfter_->setVisible(comment.practicalAfter.has_value());

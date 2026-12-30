@@ -279,7 +279,7 @@ private:
     // players get in practice from the position before the move and after it, with what those mean; the move's time;
     // why; the best line's moves and the
     // opponent's best reply where they are shown; at the start each phase's row. A move's rows show a dash where
-    // they have nothing, others are blank.
+    // they have nothing, or "…" while Maia-3's and the practical chances are being scored; others are blank.
     struct Comment {
         std::optional<chess::Label> label = {};
         QString title = {};
