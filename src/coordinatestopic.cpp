@@ -10,7 +10,9 @@
 #include <QPushButton>
 #include <QRegularExpressionValidator>
 #include <QSettings>
+#include <QTextBrowser>
 #include <QTimer>
+#include <QToolButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
@@ -88,6 +90,23 @@ CoordinatesTopic::CoordinatesTopic(BoardView *view, QObject *parent)
     buttons->addWidget(nextTrick_);
     boxLayout->addLayout(buttons);
 
+    // the cheat sheet: the tricks of the drill shown, under a title that shows or hides them
+    sheetToggle_ = new QToolButton;
+    sheetToggle_->setObjectName("cheatSheet");
+    sheetToggle_->setText(tr("Cheat sheet"));
+    sheetToggle_->setToolTip(tr("Show or hide the tricks of the drill"));
+    sheetToggle_->setAutoRaise(true);
+    sheetShown_ = QSettings().value("coordinates/sheet", false).toBool();
+    sheetToggle_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    sheetText_ = new QTextBrowser;
+    sheetText_->setObjectName("cheatSheetText");
+    sheetText_->setMinimumHeight(3 * sheetText_->fontMetrics().lineSpacing() + 2 * sheetText_->frameWidth());
+    sheet_ = new QWidget;
+    auto *sheetLayout = new QVBoxLayout(sheet_);
+    sheetLayout->setContentsMargins(0, 0, 0, 0);
+    sheetLayout->addWidget(sheetToggle_, 0, Qt::AlignLeft);
+    sheetLayout->addWidget(sheetText_, 1);
+
     // the drills with their states, the side, and the ways to play one
     drills_ = new QTreeWidget;
     drills_->setObjectName("drills");
@@ -137,6 +156,11 @@ CoordinatesTopic::CoordinatesTopic(BoardView *view, QObject *parent)
     connect(answer_, &QLineEdit::textEdited, this, &CoordinatesTopic::nameTyped);
     connect(light_, &QPushButton::clicked, this, [this] { answerColour(true); });
     connect(dark_, &QPushButton::clicked, this, [this] { answerColour(false); });
+    connect(sheetToggle_, &QToolButton::clicked, this, [this] {
+        sheetShown_ = !sheetShown_;
+        QSettings().setValue("coordinates/sheet", sheetShown_);
+        showSheet();
+    });
     connect(again_, &QPushButton::clicked, this, &CoordinatesTopic::again);
     connect(nextTrick_, &QPushButton::clicked, this, &CoordinatesTopic::nextTrick);
     connect(learn_, &QPushButton::clicked, this, &CoordinatesTopic::learn);
@@ -197,7 +221,8 @@ Drill CoordinatesTopic::shownDrill() const
 
 QString CoordinatesTopic::trickText(const coordinates::Trick &trick)
 {
-    return QStringLiteral("<b>%1</b><br>%2").arg(text(trick.name), text(trick.text));
+    const std::string note = trick.ringNote.empty() ? trick.text : trick.text + ' ' + trick.ringNote;
+    return QStringLiteral("<b>%1</b><br>%2").arg(text(trick.name), text(note));
 }
 
 QString CoordinatesTopic::bestKey(Drill drill) const
@@ -514,6 +539,22 @@ void CoordinatesTopic::showWidgets()
         answer_->setFocus();
     again_->setEnabled(phase_ != Phase::Idle);
     nextTrick_->setEnabled(phase_ == Phase::TrickDone);
+    showSheet();
+}
+
+// the tricks, or only the title, which then leaves the room over the boxes empty
+void CoordinatesTopic::showSheet()
+{
+    sheetToggle_->setArrowType(sheetShown_ ? Qt::DownArrow : Qt::RightArrow);
+    sheet_->setSizePolicy(QSizePolicy::Preferred, sheetShown_ ? QSizePolicy::Expanding : QSizePolicy::Fixed);
+    QString html;
+    for (const coordinates::Trick &trick : coordinates::tricks(shownDrill()))
+        html += QStringLiteral("<p style=\"margin-top:0; margin-bottom:6px\"><b>%1</b><br>%2</p>").arg(text(trick.name), text(trick.text));
+    if (html != sheetHtml_) {
+        sheetHtml_ = html;
+        sheetText_->setHtml(html);
+    }
+    sheetText_->setVisible(sheetShown_);
 }
 
 QString CoordinatesTopic::progress() const

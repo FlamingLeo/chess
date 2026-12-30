@@ -1742,6 +1742,10 @@ MainWindow::MainWindow()
     side->addWidget(gameBox);
     side->addWidget(newGameBox);
     side->addWidget(puzzleBox_);
+    // a study topic's sheet, which may take the room over the topic's boxes
+    for (StudyTopic *topic : topics_)
+        if (topic->sheet())
+            side->addWidget(topic->sheet(), 1);
     // the room of the moves where a study topic has none, over the topic's boxes
     side->addStretch();
     side->addWidget(studyBox_);
@@ -6264,11 +6268,13 @@ void MainWindow::refreshPanel()
         visible.push_back(lineBox_);
     if (!topic_)
         visible.insert(visible.end(), {moves_, back_, forward_, flip_, opening_});
-    for (StudyTopic *topic : topics_) {
-        managed.push_back(topic->exerciseBox());
-        if (topic == topic_)
-            visible.push_back(topic->exerciseBox());
-    }
+    for (StudyTopic *topic : topics_)
+        for (QWidget *widget : {static_cast<QWidget *>(topic->exerciseBox()), topic->sheet()})
+            if (widget) {
+                managed.push_back(widget);
+                if (topic == topic_)
+                    visible.push_back(widget);
+            }
     choosers_->setCurrentWidget(topic_ ? topic_->chooser() : openingsChooser_);
     chooseBox_->setTitle(topic_ ? topic_->chooseTitle() : tr("Choose a line"));
     for (QWidget *widget : managed)

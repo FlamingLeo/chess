@@ -19,6 +19,7 @@ struct Trick {
     bool pieces = false;              // the starting position on the board while it is shown
     std::vector<int> asks;            // the squares its questions ask about
     std::vector<int> alsoMarked = {}; // squares ringed in a second colour while it is shown
+    std::string ringNote = {};        // the sentence about the ringed squares, shown with them
 };
 const std::vector<Trick> &tricks(Drill drill);
 

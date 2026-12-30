@@ -52,6 +52,9 @@ public:
     virtual QGroupBox *exerciseBox() const = 0; // over the box with the Topic list
     virtual QFrame *notesSection() const = 0;   // first in the exercise box, as high as its text
     virtual QWidget *chooser() const = 0;       // in the box with the Topic list, under it, as high as the openings'
+    // under the status card, in the room over the boxes, which it takes where its vertical policy is Expanding; none
+    // by default
+    virtual QWidget *sheet() const { return nullptr; }
     // Chosen: the board is the topic's until stop(), which leaves it as it was before.
     virtual void start() = 0;
     virtual void stop() = 0;

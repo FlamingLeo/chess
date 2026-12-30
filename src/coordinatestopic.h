@@ -11,13 +11,15 @@ class QCheckBox;
 class QLabel;
 class QLineEdit;
 class QPushButton;
+class QTextBrowser;
 class QTimer;
+class QToolButton;
 class QTreeWidget;
 
 // The coordinates trainer, a topic of the Study mode: three drills, each learned trick by trick and practised in
 // rounds against the clock, from White's side or Black's. The best score of each drill and side, and the drills
 // learned, are kept for the next run. The board shows no pieces, except for the tricks about them, and no letters
-// and numbers along its edges.
+// and numbers along its edges. A cheat sheet over the boxes lists the tricks of the drill shown, if wanted.
 class CoordinatesTopic : public StudyTopic {
     Q_OBJECT
 public:
@@ -27,13 +29,14 @@ public:
     QGroupBox *exerciseBox() const override { return box_; }
     QFrame *notesSection() const override { return notes_; }
     QWidget *chooser() const override { return chooser_; }
+    QWidget *sheet() const override { return sheet_; }
     void start() override;
     void stop() override;
     StatusText status() const override;
     QString progress() const override;
     void forgetProgress() override;
 
-    // a trick as the notes show it: its name in bold over its text
+    // a trick as the notes show it: its name in bold over its text and the sentence about its rings
     static QString trickText(const coordinates::Trick &trick);
 
 private:
@@ -58,6 +61,7 @@ private:
     void showBoard();
     void showNote(const QString &html);
     void showWidgets();
+    void showSheet();
     void refreshList();
     QString bestKey(coordinates::Drill drill) const;
 
@@ -75,6 +79,11 @@ private:
     QCheckBox *black_;
     QPushButton *learn_;
     QPushButton *practise_;
+    QWidget *sheet_;
+    QToolButton *sheetToggle_;
+    QTextBrowser *sheetText_;
+    QString sheetHtml_; // shown, kept so that the scroll position stays while the tricks do
+    bool sheetShown_ = false;
     QTimer *clock_;    // shows the time left of a round
     QTimer *feedback_; // takes the rings of the last answer away
     QElapsedTimer roundClock_;
