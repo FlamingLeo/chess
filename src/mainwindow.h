@@ -244,7 +244,7 @@ private:
     void openKept(const QString &path);
     // Opens a game of a PGN text, asking which one if there are several, or a position in FEN. `source` names the
     // text in errors, `kind` starts the status, as in "Saved game".
-    QString openText(const std::string &text, const QString &source, const QString &kind);
+    QString openText(const std::string &text, const QString &source, const QString &kind, const QString &file = {});
     chess::Board positionAt(int ply) const;
     // the side to move after `ply` moves
     chess::Color sideAt(int ply) const { return ply % 2 == 0 ? firstSide_ : chess::opposite(firstSide_); }
@@ -291,13 +291,18 @@ private:
         QString time = {};
         QString why = {};
         QString best = {};
+        bool nextBest = false; // `best` is the next best line, the move being Stockfish's best
         QString reply = {};
+        std::vector<chess::ReasonArrow> arrows = {}; // for why
         std::vector<std::array<QString, 4>> phases = {};
         int chart = -1; // the game's move whose position the moves by rating are for, -1 for none
         bool loading = false; // the review has not got to it yet
     };
     Comment moveComment(int ply) const;
     void showComment(const Comment &comment);
+    // a comment's arrows on the board, faint under the best move's: red for threats, green for defences, yellow for
+    // plans; none clears only those the review showed
+    void showNoteArrows(const std::vector<chess::ReasonArrow> &arrows);
     void showByRating(int i, const QColor &background);
     void sizeComment(int rows, bool tabs);
     static void showChip(QLabel *label, const std::optional<Chip> &chip, const QString &none);
@@ -322,7 +327,8 @@ private:
     void branchMove(chess::Move m);
     void stepBranch(chess::Move m);
     void lineClicked(bool reply, int index);
-    // The best line from the position before the shown move, or with `reply` the best reply from the shown position:
+    // The best line from the position before the shown move (the next best for a brilliant move that is the best),
+    // or with `reply` the best reply from the shown position:
     // the position it starts from and its moves; none where there is no such line. With the mouse over one of its
     // moves (`preview_`, with the line's text then) the board shows the position after it.
     std::optional<std::pair<chess::Board, std::vector<chess::Move>>> shownLine(bool reply) const;
@@ -389,6 +395,7 @@ private:
     bool waiting_ = false; // set up, waiting for New game, the user's first move or a premove
     bool replay_ = false;  // an opened saved game: its moves can be looked at, not played on
     Status replayStatus_;                 // what the status says during a replay
+    bool noteArrowsShown_ = false;        // the board shows a review comment's arrows
     std::array<QString, 2> replayNames_; // the replayed game's players, by colour
     std::vector<double> clocks_; // the game's clock times after each move, as in chess::Game
     double increment_ = 0;       // seconds added to a clock after each move

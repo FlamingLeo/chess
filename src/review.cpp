@@ -1227,7 +1227,13 @@ Reason labelReason(const Board &board, Move move, Label label, const Evaluation 
             reason.played = played;
             return reason;
         }
-        return other(reason, others.other);
+        reason = other(reason, others.other);
+        // the only move that keeps its standing
+        if (others.other && standing(winPercent(others.other->score)) < standing(100 - winPercent(reply.score))) {
+            reason.from = standing(winPercent(others.other->score));
+            reason.to = standing(100 - winPercent(reply.score));
+        }
+        return reason;
     }
     if (label == Label::Great && alone)
         return onlyGood();
@@ -1304,6 +1310,89 @@ Reason labelReason(const Board &board, Move move, Label label, const Evaluation 
     reason.played = played;
     reason.line = moverMoves(end, reply.moves, 1);
     return reason.line.empty() ? Reason{} : reason;
+}
+
+std::vector<ReasonArrow> reasonArrows(const Board &board, Move move, const Reason &reason, const Evaluation &after)
+{
+    using A = ReasonArrow::Kind;
+    std::vector<ReasonArrow> arrows;
+    Board played = board;
+    if (!played.makeMove(move))
+        return arrows;
+    // the legal move written `san` in `position` as an arrow of `kind`, and that move; a null move where there is none
+    const auto add = [&](Board position, const std::string &san, A kind) {
+        for (Move m : position.legalMoves())
+            if (position.san(m) == san) {
+                arrows.push_back({kind, m.from, m.to});
+                return m;
+            }
+        return Move{};
+    };
+    // the position before the move with the opponent to move, and the one after it with the mover to move again
+    Board before = board, again = played;
+    before.makeNullMove();
+    again.makeNullMove();
+    using K = Reason::Kind;
+    switch (reason.kind) {
+    case K::AllowsMate:
+    case K::Hangs:
+    case K::Allows:
+    case K::LetsReply:
+        add(played, reason.move, A::Threat);
+        break;
+    case K::ThreatensMate:
+    case K::Threatens:
+        if (!played.inCheck())
+            add(again, reason.move, A::Threat);
+        break;
+    case K::Continues: {
+        const std::vector<Move> line = after.empty() ? std::vector<Move>{} : playable(played, after.front().moves);
+        for (size_t i = 1; i < line.size() && i <= 3; i += 2)
+            arrows.push_back({A::Plan, line[i].from, line[i].to});
+        break;
+    }
+    case K::Does:
+        for (const Deed &deed : reason.deeds) {
+            using D = Deed::Kind;
+            switch (deed.kind) {
+            case D::Attacks:
+            case D::Pins:
+                arrows.push_back({A::Threat, move.to, deed.square});
+                break;
+            case D::Defends: {
+                const std::vector<int> by = attackers(played, deed.square, board.sideToMove());
+                const bool moved = std::find(by.begin(), by.end(), move.to) != by.end();
+                arrows.push_back({A::Defence, moved ? move.to : deed.square, deed.square});
+                break;
+            }
+            case D::Stops:
+                if (!board.inCheck())
+                    add(before, deed.move, A::Threat);
+                break;
+            case D::ThreatensMate:
+                if (!played.inCheck())
+                    add(again, deed.move, A::Threat);
+                break;
+            case D::Prepares:
+                if (!played.inCheck())
+                    add(again, deed.move, A::Plan);
+                break;
+            case D::Provokes:
+                if (const Move reply = add(played, deed.move, A::Plan); !reply.isNull()) {
+                    Board answered = played;
+                    answered.makeMove(reply);
+                    add(answered, deed.back, A::Plan);
+                }
+                break;
+            default:
+                break;
+            }
+        }
+        break;
+    default:
+        break;
+    }
+    return arrows;
 }
 
 Reason moveReason(const Board &board, Move move, Label label, const Evaluation &before, const Evaluation &after, const Evaluation *threat,

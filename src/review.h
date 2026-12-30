@@ -181,6 +181,7 @@ struct Reason {
         Threatens,       // with another move, the mover would win material, starting with `move`
         // the reasons of labelReason, for the move `played`:
         GivesUp,      // the move gives up won[] for given[], and forces mate in `mate`, or else `move`, the next best, leaves `score`
+                      // and the standing `from`, where that is worse than `to`, the move's
         OnlyGood,     // only the moves in `good` keep the chances; `move`, the next best, leaves `score`
         MissedChance, // the opponent's last move gave chances away that the move does not take
         Turns,        // the position stood `from` for the mover and stands `to` after the move
@@ -263,7 +264,8 @@ std::vector<Deed> moveDeeds(const Board &board, Move move, const EngineLine &aft
 // `before`, all of them, and after the move, `after`, and as for moveDeeds; none for a book move. First how a move
 // that ends the game ends it. Brilliant: what the move gives up (the pieces of the captures straight after it, as in
 // sacrificedMaterial, less those that trade evenly, inexact where that is not what it gives up in all) and the mate it
-// forces, or else the next best move's score. Great, where the listed moves that keep the chances are followed by one
+// forces, or else the next best move's score, and where the next best leaves a worse standing than the move, both
+// standings. Great, where the listed moves that keep the chances are followed by one
 // that loses greatGap or more: those moves and the next one's score. Miss: the move alone. Inaccuracy, Mistake and
 // Blunder: what the opponent's best reply does (one of Promotes, Wins, Saves, Pins, Attacks, PushesPassed,
 // CreatesPassed, KingToPassed; Wins only where the move and the reply's line leave the mover down in material); else, unless `answerHidden`, what the best move would have done that the move does
@@ -273,6 +275,24 @@ std::vector<Deed> moveDeeds(const Board &board, Move move, const EngineLine &aft
 // else for Best and Excellent the only good moves as for Great; else the mover's next two moves in `after`.
 Reason labelReason(const Board &board, Move move, Label label, const Evaluation &before, const Evaluation &after, const Evaluation *threat = nullptr,
                    const Evaluation *opponentThreat = nullptr, bool answerHidden = false);
+// An arrow on the board for a note on a move, or a ring around a square where `from` is `to`: a threat (a capture or
+// mate, made or stopped), a defence, or a plan
+struct ReasonArrow {
+    enum class Kind { Threat, Defence, Plan };
+    Kind kind;
+    int from;
+    int to;
+    bool operator==(const ReasonArrow &) const = default;
+};
+// The arrows for a reason of moveReason for `move` from `board`, with `after` Stockfish's lines after the move:
+// - the opponent's reply named by AllowsMate, Hangs, Allows and LetsReply, and the mover's move named by
+//   ThreatensMate and Threatens, as threats;
+// - for Does: from the moved piece to the piece it attacks or pins (threats) or defends (a defence, or a ring around
+//   the defended piece where the moved piece does not attack its square); the opponent's move it stops and the mate
+//   it threatens (threats); the move it prepares, and the reply it provokes and the move after that (plans);
+// - for Continues: the mover's next two moves in `after` (plans).
+// A move named in SAN is the legal move written so in the position it is made in; none where there is none.
+std::vector<ReasonArrow> reasonArrows(const Board &board, Move move, const Reason &reason, const Evaluation &after);
 // The review's reason for a move: explainMove's, but with `answerHidden` none that names the best move; labelReason's
 // where explainMove has none, for Brilliant, and for Great without a mate.
 Reason moveReason(const Board &board, Move move, Label label, const Evaluation &before, const Evaluation &after, const Evaluation *threat,

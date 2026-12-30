@@ -427,6 +427,17 @@ bool bestShown(Label label, const EngineLine &best, Move played)
     return label != Label::Best && label != Label::Book && !best.moves.empty() && best.moves.front() != played;
 }
 
+// the line the review shows as the best one before a move: for a brilliant move that is Stockfish's best, the next
+// best where there is one
+const EngineLine &shownBest(const Evaluation &before, Move played, std::optional<Label> label)
+{
+    if (label == Label::Brilliant && !before.front().moves.empty() && before.front().moves.front() == played)
+        for (const EngineLine &line : before)
+            if (!line.moves.empty() && line.moves.front() != played)
+                return line;
+    return before.front();
+}
+
 // moves from `board` numbered as in "14. Nf3 Nc6 15. O-O" or "14... Nc6 15. O-O", at most `count`
 QString lineText(Board board, const std::vector<Move> &moves, int count)
 {
@@ -3576,6 +3587,20 @@ void MainWindow::showStatus(const Status &status, bool review)
     statusDetail_->setVisible(!status.details.isEmpty());
 }
 
+void MainWindow::showNoteArrows(const std::vector<ReasonArrow> &arrows)
+{
+    if (arrows.empty() && !noteArrowsShown_)
+        return;
+    std::vector<BoardView::Arrow> shown;
+    for (const ReasonArrow &a : arrows)
+        shown.push_back({a.from, a.to,
+                         a.kind == ReasonArrow::Kind::Threat    ? QColor(200, 40, 40, 120)
+                         : a.kind == ReasonArrow::Kind::Defence ? QColor(21, 120, 27, 120)
+                                                                : QColor(225, 160, 0, 140)});
+    view_->setNoteArrows(shown);
+    noteArrowsShown_ = !arrows.empty();
+}
+
 void MainWindow::boardLookChanged()
 {
     paletteIcons();
@@ -3801,6 +3826,7 @@ void MainWindow::refresh()
         view_->setHint(-1, -1);
         view_->setThreat(-1, -1);
         view_->setBadge(-1);
+        showNoteArrows({});
     }
 }
 
@@ -4301,10 +4327,17 @@ QString MainWindow::openGame(const QString &path)
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
         return tr("Could not open %1: %2").arg(QDir::toNativeSeparators(path), file.errorString());
-    return openText(file.readAll().toStdString(), QDir::toNativeSeparators(path), tr("Saved game"));
+    // the path with the home folder as ~, a line break allowed after each folder
+    QString shown = QDir::toNativeSeparators(QFileInfo(path).absoluteFilePath());
+#ifndef Q_OS_WIN
+    if (const QString home = QDir::toNativeSeparators(QDir::homePath()); shown.startsWith(home + QDir::separator()))
+        shown = '~' + shown.mid(home.size());
+#endif
+    shown.replace(QDir::separator(), QString(QDir::separator()) + QChar(0x200b));
+    return openText(file.readAll().toStdString(), QDir::toNativeSeparators(path), tr("Saved game"), shown);
 }
 
-QString MainWindow::openText(const std::string &marked, const QString &source, const QString &kind)
+QString MainWindow::openText(const std::string &marked, const QString &source, const QString &kind, const QString &file)
 {
     // a position alone as FEN, or a game of a PGN text, chosen if there are several; a byte order mark before it
     // skipped
@@ -4372,6 +4405,8 @@ QString MainWindow::openText(const std::string &marked, const QString &source, c
                                                   : tr("Unfinished.");
     const QString start = tr("A position with %1 to move.").arg(board_.sideToMove() == White ? tr("White") : tr("Black"));
     replayStatus_ = {kind, {fen ? start : outcome}, Tone::Neutral, QStringLiteral("i")};
+    if (!file.isEmpty())
+        replayStatus_.details << file;
     replayNames_ = fen ? std::array<QString, 2>{} : std::array<QString, 2>{playerName(game, "White"), playerName(game, "Black")};
     refresh();
     if (analysing)
@@ -4603,6 +4638,7 @@ void MainWindow::reviewClicked()
 
 void MainWindow::stopReview()
 {
+    showNoteArrows({});
     clearLive();
     maiaReview_->cancel();
     maiaScoring_ = false;
@@ -5152,7 +5188,14 @@ QString reasonText(const Reason &reason, Color mover)
             return translated("%1 gives up %2 and forces mate in %3.").arg(played, what).arg(reason.mate);
         if (reason.move.empty())
             return translated("%1 gives up %2.").arg(played, what);
-        return translated("%1 gives up %2. Next best: %3\u00a0(%4).").arg(played, what, move, scoreText(reason.score, mover));
+        if (reason.to <= reason.from)
+            return translated("%1 gives up %2. Next best: %3\u00a0(%4).").arg(played, what, move, scoreText(reason.score, mover));
+        const QString side = mover == White ? translated("White") : translated("Black");
+        if (reason.to == Standing::Winning)
+            return translated("Only %1 keeps %2 winning, giving up %3.").arg(played, side, what);
+        if (reason.to == Standing::Better)
+            return translated("Only %1 keeps %2's advantage, giving up %3.").arg(played, side, what);
+        return translated("Only %1 keeps the game level, giving up %2.").arg(played, what);
     }
     case Kind::OnlyGood: {
         QStringList good;
@@ -5317,14 +5360,19 @@ MainWindow::Comment MainWindow::judgedComment(const QString &name, const Board &
     // why: the trap of a tricky move unless the move allows or misses a mate, else the review's reason
     const Reason reason = moveReason(before, move, label, evalBefore, evalAfter, threat, opponentThreat, answerHidden);
     const bool mate = reason.kind == Kind::AllowsMate || reason.kind == Kind::MissesMate || reason.kind == Kind::ForcesMate;
-    const QString why = !mate && label == Label::Tricky && !trap.isEmpty() ? trap : reasonText(reason, before.sideToMove());
+    const bool trapShown = !mate && label == Label::Tricky && !trap.isEmpty();
+    const QString why = trapShown ? trap : reasonText(reason, before.sideToMove());
     Comment comment{.label = label,
                     .title = verdict(label, name),
                     .move = true,
                     .evaluation = {scoreChip(best.score, before.sideToMove()), scoreChip(reply.score, after.sideToMove())},
                     .why = why};
-    if (!best.moves.empty() && !answerHidden)
-        comment.best = lineText(before, best.moves, int(best.moves.size()));
+    if (!trapShown)
+        comment.arrows = reasonArrows(before, move, reason, evalAfter);
+    const EngineLine &shown = shownBest(evalBefore, move, label);
+    comment.nextBest = &shown != &best;
+    if (!shown.moves.empty() && !answerHidden)
+        comment.best = lineText(before, shown.moves, int(shown.moves.size()));
     if (!reply.moves.empty())
         comment.reply = lineText(after, reply.moves, int(reply.moves.size()));
     return comment;
@@ -5473,7 +5521,7 @@ void MainWindow::showComment(const Comment &comment)
     whyIcon_->setVisible(!comment.why.isEmpty());
     if (!comment.why.isEmpty())
         whyIcon_->setPixmap(infoPixmap(whyIcon_->width(), devicePixelRatioF(), palette()));
-    caption(bestLabel_, tr("Best"), !comment.best.isEmpty());
+    caption(bestLabel_, comment.nextBest ? tr("Next best") : tr("Best"), !comment.best.isEmpty());
     caption(replyLabel_, tr("Best reply"), !comment.reply.isEmpty());
     for (auto [line, moves] : {std::pair{bestLine_, comment.best}, std::pair{replyLine_, comment.reply}}) {
         line->setLine(moves);
@@ -5757,6 +5805,7 @@ void MainWindow::refreshReview(const Board &shown)
     view_->setThreat(-1, -1);
     view_->setBadge(-1);
     if (!reviewing_) {
+        showNoteArrows({});
         graphTabs_->setVisible(false);
         if (helping())
             showLive(shown);
@@ -5812,8 +5861,18 @@ void MainWindow::refreshReview(const Board &shown)
     for (int i = 0; i < int(labels_.size()); ++i)
         if (labels_[i])
             ++counts[sideAt(i)][int(*labels_[i])];
+    // each accuracy on a faint background from red at 50 or less through yellow at 70 to green at 90 or more
+    const auto accuracyColor = [](double accuracy) {
+        const double t = std::clamp((accuracy - 50) / 40, 0.0, 1.0);
+        return t < 0.5 ? mix(labelColor(Label::Blunder), labelColor(Label::Inaccuracy), t * 2) : mix(labelColor(Label::Inaccuracy), labelColor(Label::Best), t * 2 - 1);
+    };
     for (Color side : {White, Black}) {
         accuracyCells_[side]->setText(accuracy_ ? QString::number((*accuracy_)[side], 'f', 1) : reviewFinished() ? QStringLiteral("-") : QStringLiteral("\u2026"));
+        const QString sheet = accuracy_ ? QStringLiteral("QLabel { background-color: %1; border-radius: 3px; padding: 0 3px; }")
+                                              .arg(mix(palette().color(QPalette::Window), accuracyColor((*accuracy_)[side]), 0.3).name())
+                                        : QString();
+        if (accuracyCells_[side]->styleSheet() != sheet)
+            accuracyCells_[side]->setStyleSheet(sheet);
         // by phase, where the side has moves
         QStringList phases;
         for (size_t k = 0; k < phaseAccuracy_.size(); ++k)
@@ -5825,6 +5884,7 @@ void MainWindow::refreshReview(const Board &shown)
     }
 
     // a move tried again: the badge once Stockfish has judged it
+    std::vector<ReasonArrow> arrows;
     if (retryPly_ >= 0) {
         const QString move = lineText(positionAt(retryPly_), {retryMove_}, 1);
         if (retryMove_.isNull()) {
@@ -5839,6 +5899,7 @@ void MainWindow::refreshReview(const Board &shown)
                                             opponentThreat ? &*opponentThreat : nullptr, {}, label >= Label::Inaccuracy);
             if (label == Label::Best)
                 comment.title += QStringLiteral("!");
+            arrows = comment.arrows;
             showComment(comment);
         }
         retry_->setText(tr("Try again"));
@@ -5852,7 +5913,9 @@ void MainWindow::refreshReview(const Board &shown)
             if (bestShown(*b.label, best, b.move))
                 view_->setHint(best.moves[0].from, best.moves[0].to);
         }
-        showComment(branchComment());
+        const Comment comment = branchComment();
+        arrows = comment.arrows;
+        showComment(comment);
         retry_->setText(tr("Retry"));
         retry_->setEnabled(false);
     } else {
@@ -5864,10 +5927,13 @@ void MainWindow::refreshReview(const Board &shown)
             if (bestShown(label, best, shown.lastMove()))
                 view_->setHint(best.moves[0].from, best.moves[0].to);
         }
-        showComment(moveComment(ply));
+        const Comment comment = moveComment(ply);
+        arrows = comment.arrows;
+        showComment(comment);
         retry_->setText(tr("Retry"));
         retry_->setEnabled(ply > 0 && labels_[ply - 1] && *labels_[ply - 1] >= Label::Inaccuracy);
     }
+    showNoteArrows(arrows);
     nextKey_->setEnabled(std::any_of(labels_.begin() + std::min<size_t>(shownPly(), labels_.size()), labels_.end(),
                                      [](const auto &l) { return l && *l >= Label::Inaccuracy; }));
 }
@@ -6052,7 +6118,11 @@ std::optional<std::pair<Board, std::vector<Move>>> MainWindow::shownLine(bool re
                                                   : (k > 0 ? branch_[size_t(k - 1)].eval : k == 0 ? evals_[size_t(ply)] : evals_[size_t(ply - 1)]);
     if (!line || line->empty() || line->front().moves.empty())
         return std::nullopt;
-    return std::pair{reply ? shownBoard() : k >= 0 ? branchPosition(k) : positionAt(ply - 1), line->front().moves};
+    if (reply)
+        return std::pair{shownBoard(), line->front().moves};
+    const Move played = k >= 0 ? branch_[size_t(k)].move : positionAt(ply).lastMove();
+    const std::optional<Label> label = k >= 0 ? branch_[size_t(k)].label : ply - 1 < int(labels_.size()) ? labels_[size_t(ply - 1)] : std::nullopt;
+    return std::pair{k >= 0 ? branchPosition(k) : positionAt(ply - 1), shownBest(*line, played, label).moves};
 }
 
 // the line's moves up to the one clicked, as a branch
