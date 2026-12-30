@@ -1,6 +1,7 @@
 #include "review.h"
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <map>
 #include <set>
@@ -308,11 +309,13 @@ Sacrifice sacrificedMaterial(Board board, Move move)
 
 namespace {
 
-// a piece a line takes, where, and whether the other side takes back there later in the line
+// a piece a line takes, where, whether the other side takes back there later in the line, and whether it moved
+// there in the line
 struct Piece {
     PieceType type;
     int square;
     bool takenBack = false;
+    bool moved = false;
 };
 using Pieces = std::vector<Piece>;
 
@@ -337,9 +340,11 @@ struct Outcome {
 Outcome playOut(Board board, const std::vector<Move> &line, int plies, Color side)
 {
     Outcome out;
+    const Board start = board;
     const auto play = [&](Move m) {
         const int square = m.flags & EnPassant ? makeSquare(fileOf(m.to), rankOf(m.from)) : m.to;
         const PieceType type = typeOf(board.at(square));
+        const bool moved = start.at(square) != board.at(square);
         const bool mine = board.sideToMove() == side;
         if (!board.makeMove(m))
             return false;
@@ -347,7 +352,7 @@ Outcome playOut(Board board, const std::vector<Move> &line, int plies, Color sid
             for (Piece &piece : out.taken[mine ? 1 : 0])
                 if (piece.square == square)
                     piece.takenBack = true;
-            out.taken[mine ? 0 : 1].push_back({type, square});
+            out.taken[mine ? 0 : 1].push_back({type, square, false, moved});
         }
         if (m.promotion != NoPiece)
             out.promotes = true;
@@ -382,7 +387,7 @@ Outcome playOut(Board board, const std::vector<Move> &line, int plies, Color sid
 }
 
 // a reason with the pieces won and given, less those that trade evenly: of the same value, on the same square first;
-// without the square of a piece taken back there
+// without the square of a piece taken back there or that moved there in the line
 Reason withPieces(Reason::Kind kind, const std::string &move, Pieces won, const Pieces &given, bool exact)
 {
     Reason reason{kind, 0, move, {}, {}, exact};
@@ -397,7 +402,7 @@ Reason withPieces(Reason::Kind kind, const std::string &move, Pieces won, const 
             reason.given.push_back(piece.type);
     }
     for (const Piece &piece : won)
-        reason.won.push_back({piece.type, piece.takenBack ? -1 : piece.square});
+        reason.won.push_back({piece.type, piece.takenBack || piece.moved ? -1 : piece.square});
     return reason;
 }
 
@@ -477,6 +482,17 @@ Reason explainMove(const Board &board, Move move, Label label, const Evaluation 
         if (good && reply.score.value < 0)
             return {Kind::ForcesMate, -reply.score.value};
         return {};
+    }
+
+    // a perpetual check missed: a level line of at least three checks by the mover and no other moves of the mover
+    if (label >= Label::Inaccuracy && !best.score.mate && best.score.value == 0 && !reply.score.mate && reply.score.value >= 100 &&
+        best.moves.size() >= 5) {
+        Board line = board;
+        bool checks = true;
+        for (size_t i = 0; i < best.moves.size() && checks; ++i)
+            checks = line.makeMove(best.moves[i]) && (i % 2 || line.inCheck());
+        if (checks)
+            return {Kind::MissesDraw, 0, start.san(best.moves[0])};
     }
 
     // material lost or missed
@@ -857,6 +873,38 @@ std::vector<Deed> moveDeeds(const Board &board, Move move, const EngineLine &aft
                    out.taken[1][0].square == move.to) {
             add(3, {Kind::Trades, type, taken});
         }
+    } else if (played.inCheck()) {
+        // a check winning by the captures of the line after it
+        std::vector<Move> line{move};
+        const std::vector<Move> rest = playable(played, after.moves);
+        line.insert(line.end(), rest.begin(), rest.end());
+        const Outcome out = playOut(board, line, reasonPlies, side);
+        const int gain = out.balance - materialBalance(board, side).material;
+        // more than the mover's first capture after the reply would win, made before the check
+        int before = INT_MIN;
+        if (rest.size() >= 2 && rest[1].isCapture()) {
+            Board answered = played;
+            answered.makeMove(rest[0]);
+            const Move earlier = legalLike(board, rest[1]);
+            if (!earlier.isNull() && board.at(rest[1].to) == answered.at(rest[1].to))
+                before = playOut(board, {earlier}, 1, side).balance - materialBalance(board, side).material;
+        }
+        if (!holdsMate(out.balance) && gain >= 1 && gain > before) {
+            const Reason material = withPieces(Reason::Kind::None, {}, out.taken[0], out.taken[1], !out.promotes && out.net() == gain);
+            Deed deed{Kind::Wins};
+            deed.won = material.won;
+            deed.given = material.given;
+            deed.exact = material.exact;
+            add(2, deed);
+        }
+    }
+
+    // a mate the capture threatens, unless `after` takes the moved piece next
+    const bool takenNext = !after.moves.empty() && after.moves[0].to == move.to && after.moves[0].isCapture();
+    if (move.isCapture() && !takenNext && threat && threat->score.mate && threat->score.value > 0 && !threat->moves.empty()) {
+        Board flipped = played;
+        flipped.makeNullMove();
+        add(3, {Kind::ThreatensMate, NoPiece, NoPiece, -1, flipped.san(threat->moves[0]), threat->score.value});
     }
 
     // against what the opponent threatened
@@ -879,18 +927,25 @@ std::vector<Deed> moveDeeds(const Board &board, Move move, const EngineLine &aft
         const Outcome out = playOut(flipped, t.moves, reasonPlies, other);
         const int gain = out.balance - materialBalance(flipped, other).material;
         const bool takes = first.isCapture() && (t.score.mate ? t.score.value > 0 : !holdsMate(out.balance) && gain >= 1) && !out.taken[0].empty();
+        const auto has = [&](Kind kind) { return std::any_of(found.begin(), found.end(), [&](const auto &f) { return f.second.kind == kind; }); };
+        const bool stopsMate = t.score.mate && t.score.value > 0 && !(after.score.mate && after.score.value > 0);
         if (still && !t.score.mate) {
             // not stopped
-        } else if (takes && move.from == out.taken[0][0].square) {
+        } else if (t.score.mate && t.score.value <= 2) {
+            if (stopsMate)
+                add(4, {Kind::Stops, NoPiece, NoPiece, -1, name, t.score.value});
+        } else if (takes && move.from == out.taken[0][0].square && move.to != first.from) {
             if (!enPrise(played, move.to) && !takenOn(move.to))
                 add(5, {Kind::Saves, out.taken[0][0].type});
         } else if (t.score.mate) {
-            if (t.score.value > 0 && !(after.score.mate && after.score.value > 0))
+            if (stopsMate)
                 add(4, {Kind::Stops, NoPiece, NoPiece, -1, name, t.score.value});
+        } else if (move.to == first.from) {
+            // the threatening piece taken: a stop told for an even trade or a capture that wins nothing and is not taken next
+            if (takes && !has(Kind::TakesBack) && !has(Kind::Wins) && (has(Kind::Trades) || !takenNext))
+                add(7, {Kind::Stops, NoPiece, NoPiece, -1, name});
         } else if (played.inCheck()) {
             // a check stops every threat for a move
-        } else if (takes && move.to == first.from) {
-            add(7, {Kind::Stops, NoPiece, NoPiece, -1, name});
         } else if (takes) {
             const Piece target = out.taken[0][0];
             if (takenOn(target.square)) {
@@ -923,10 +978,17 @@ std::vector<Deed> moveDeeds(const Board &board, Move move, const EngineLine &aft
     }
 
     // a pin by the moved piece: the opponent's piece in front of a more valuable one, the king or one worth more than
-    // the moved piece
-    const bool takenNext = !after.moves.empty() && after.moves[0].to == move.to && after.moves[0].isCapture();
+    // the moved piece, where the piece in front has a move off the line
     if (!castles && !takenNext && (now == Bishop || now == Rook || now == Queen)) {
         int pinned = -1, behind = -1;
+        MoveList replies;
+        played.generate(replies);
+        // whether the piece on `sq` has a move off the line of (df, dr) through it
+        const auto offLine = [&](int sq, int df, int dr) {
+            return std::any_of(replies.begin(), replies.end(), [&](Move m) {
+                return m.from == sq && (fileOf(m.to) - fileOf(sq)) * dr != (rankOf(m.to) - rankOf(sq)) * df;
+            });
+        };
         for (auto [df, dr] : steps) {
             const bool straight = df == 0 || dr == 0;
             if ((now == Bishop && straight) || (now == Rook && !straight))
@@ -946,7 +1008,7 @@ std::vector<Deed> moveDeeds(const Board &board, Move move, const EngineLine &aft
                     continue;
                 }
                 if (worth(typeOf(piece)) > worth(typeOf(played.at(front))) && worth(typeOf(piece)) > worth(now) &&
-                    (behind < 0 || worth(typeOf(piece)) > worth(typeOf(played.at(behind))))) {
+                    (behind < 0 || worth(typeOf(piece)) > worth(typeOf(played.at(behind)))) && offLine(front, df, dr)) {
                     pinned = front;
                     behind = sq;
                 }
@@ -1079,6 +1141,26 @@ std::vector<Deed> moveDeeds(const Board &board, Move move, const EngineLine &aft
         }
     }
 
+    // a piece going back to its square: none of what it does from there, and the reply a check provokes
+    const auto goesBack = [&](size_t i) { return after.moves.size() > i && after.moves[i].from == move.to && after.moves[i].to == move.from; };
+    const bool straightBack = !after.moves.empty() && !after.moves[0].isCapture() && goesBack(1);
+    if (straightBack || goesBack(3)) {
+        static constexpr Kind there[] = {Kind::Develops, Kind::ConnectsRooks, Kind::OpenFile,    Kind::HalfOpenFile,     Kind::Blocks,
+                                         Kind::KingToPassed, Kind::KingToCentre, Kind::KingToPawns, Kind::PreparesCastling, Kind::Prepares};
+        std::erase_if(found, [&](const auto &f) {
+            const Kind k = f.second.kind;
+            return std::find(std::begin(there), std::end(there), k) != std::end(there) || (straightBack && (k == Kind::Pins || k == Kind::Attacks));
+        });
+        if (straightBack && !move.isCapture() && played.inCheck()) {
+            Board answered = played;
+            Deed deed{Kind::Provokes};
+            deed.move = answered.san(after.moves[0]);
+            answered.makeMove(after.moves[0]);
+            deed.back = answered.san(after.moves[1]);
+            add(8, deed);
+        }
+    }
+
     // for a move that takes nothing and leaves the moved piece to be taken next for gain, only a promotion
     if (!move.isCapture() && !after.moves.empty() && after.moves[0].to == move.to && after.moves[0].isCapture()) {
         const Outcome lost = playOut(played, after.moves, 1, other);
@@ -1158,8 +1240,16 @@ Reason labelReason(const Board &board, Move move, Label label, const Evaluation 
             static constexpr Deed::Kind strong[] = {Deed::Kind::Promotes,     Deed::Kind::Wins,          Deed::Kind::Saves,
                                                     Deed::Kind::Pins,         Deed::Kind::Attacks,       Deed::Kind::PushesPassed,
                                                     Deed::Kind::CreatesPassed, Deed::Kind::KingToPassed};
+            // not material that only makes up for what the move took
+            const auto evens = [&] {
+                std::vector<Move> line{move};
+                const std::vector<Move> rest = playable(end, reply.moves);
+                line.insert(line.end(), rest.begin(), rest.end());
+                const Outcome out = playOut(board, line, reasonPlies + 1, side);
+                return !holdsMate(out.balance) && out.balance - materialBalance(board, side).material >= 0;
+            };
             for (const Deed &deed : moveDeeds(end, reply.moves[0], lineAfter(reply).front()))
-                if (std::find(std::begin(strong), std::end(strong), deed.kind) != std::end(strong)) {
+                if (std::find(std::begin(strong), std::end(strong), deed.kind) != std::end(strong) && !(deed.kind == Deed::Kind::Wins && evens())) {
                     Reason reason{Kind::LetsReply};
                     reason.played = played;
                     reason.move = Board(end).san(reply.moves[0]);
@@ -1221,7 +1311,7 @@ Reason moveReason(const Board &board, Move move, Label label, const Evaluation &
 {
     using Kind = Reason::Kind;
     Reason found = explainMove(board, move, label, before, after, threat);
-    if (answerHidden && (found.kind == Kind::MissesMate || found.kind == Kind::MissedWin || found.kind == Kind::MissedRecapture))
+    if (answerHidden && (found.kind == Kind::MissesMate || found.kind == Kind::MissesDraw || found.kind == Kind::MissedWin || found.kind == Kind::MissedRecapture))
         found = {};
     const bool mate = found.kind == Kind::AllowsMate || found.kind == Kind::MissesMate || found.kind == Kind::ForcesMate;
     if (found.kind != Kind::None && label != Label::Brilliant && !(label == Label::Great && !mate))

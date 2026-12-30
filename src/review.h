@@ -151,6 +151,8 @@ struct Deed {
         KingToPawns,      // in the endgame, brings the king closer to the pawns
         Blocks,           // stands in front of the opponent's passed pawn on `square`
         Prepares,         // makes `move` possible, the one Stockfish would play next
+        Provokes,         // a check answered by the opponent's `move`, after which the mover's `back` returns the piece
+        ThreatensMate,    // a capture after which the mover would mate in `mate`, starting with `move`
     };
     Kind kind;
     PieceType piece = NoPiece, other = NoPiece;
@@ -160,6 +162,7 @@ struct Deed {
     std::vector<std::pair<PieceType, int>> won = {};
     std::vector<PieceType> given = {};
     bool exact = true;
+    std::string back = {}; // in SAN
     bool operator==(const Deed &) const = default;
 };
 
@@ -168,6 +171,7 @@ struct Reason {
         None,
         AllowsMate,      // the opponent mates in `mate` moves, starting with `move`, and could not before
         MissesMate,      // `move` would have mated in `mate`, which the move played does not
+        MissesDraw,      // `move` would have drawn by perpetual check, where the move played loses at least a pawn
         ForcesMate,      // the move mates in `mate` moves
         ThreatensMate,   // with another move, the mover would mate in `mate`, starting with `move`
         Hangs,           // the opponent's reply `move` takes won[0] for nothing
@@ -215,19 +219,24 @@ Reason explainMove(const Board &board, Move move, Label label, const Evaluation 
 // - Promotes; then for a capture TakesBack where the last move took on its square a piece worth at least as much as
 //   the one it takes back, else Wins where the captures
 //   along `after` gain at least a pawn (pieces traded evenly left out, those taken later first), or Trades where they
-//   gain nothing and the moved piece, worth as much as the one it takes, is taken back.
-// - Against what `opponentThreat` wins, where `after` does not start with its first move unless that mates: where
-//   that move takes the moved piece and wins a mate or at least a pawn, Saves if the piece now stands where it cannot
-//   be taken for gain and `after` does not take it in the opponent's next two moves; a mate `after` no longer holds
-//   (Stops); at least a pawn by captures starting with that move, where the move gives no check: Stops where the move
-//   takes the piece that would make it, else, where `after` does not take the threatened piece in the opponent's
-//   next two moves, Defends where the piece has more defenders, else Stops where that move is no longer possible or
-//   no longer wins a pawn by the captures after it; else, for a move that takes nothing and gives no check, at least
-//   10% of the chances, where its first move is no longer possible or its piece can now be taken there for gain
-//   (Stops).
+//   gain nothing and the moved piece, worth as much as the one it takes, is taken back; for a check that takes
+//   nothing, Wins where the captures along `after` gain at least a pawn and more than the mover's first of them would
+//   have gained if made before the check; then for a capture, ThreatensMate where `threat` mates and `after` does not
+//   take the moved piece next.
+// - Against what `opponentThreat` wins, where `after` does not start with its first move unless that mates: a mate
+//   in 1 or 2 that `after` no longer holds (Stops); where that move takes the moved piece and wins a mate or at least
+//   a pawn, and the move does not take the piece that would make it, Saves if the piece now stands where it cannot
+//   be taken for gain and `after` does not take it in the opponent's next two moves; a longer mate `after` no longer
+//   holds (Stops); where the move takes the piece that would make the threat's first move, only Stops of a threat
+//   that takes, for Trades or a capture without TakesBack or Wins that `after` does not take next; at least a pawn by
+//   captures starting with that move, where the move gives no check and `after` does not take the threatened piece
+//   in the opponent's next two moves: Defends where the piece has more defenders, else Stops where that move is no
+//   longer possible or no longer wins a pawn by the captures after it; else, for a move that takes nothing and gives
+//   no check, at least 10% of the chances, where its first move is no longer possible or its piece can now be taken
+//   there for gain (Stops).
 // - Pins: a bishop, rook or queen moved in front of the opponent's piece with a more valuable one behind it, the king
-//   or one worth more than the moved piece, where the piece in front cannot take it and `after` does not take the
-//   moved piece next.
+//   or one worth more than the moved piece, where the piece in front cannot take it but has a move off the line, and
+//   `after` does not take the moved piece next.
 // - Attacks: the moved piece, where it cannot be taken for gain itself and `after` does not take it next, attacks the
 //   opponent's most valuable piece other than the king that it can take for gain (undefended, or worth more than the
 //   attacker), could not be before and Wins does not take.
@@ -244,6 +253,10 @@ Reason explainMove(const Board &board, Move move, Label label, const Evaluation 
 // - Prepares: `threat`'s first move, other than castling, where it was not possible before the move and the mover was
 //   not in check; of the moved piece, only a capture it could not make from where it stood, where it cannot be taken
 //   for gain and `after` does not take it next.
+// Where `after` takes nothing and then moves the piece straight back, none of Pins, Attacks, Develops,
+// ConnectsRooks, OpenFile, HalfOpenFile, Blocks, the king deeds, PreparesCastling and Prepares, and for a check
+// that takes nothing Provokes; where it moves the piece back as the mover's second move, none of those but Pins and
+// Attacks.
 std::vector<Deed> moveDeeds(const Board &board, Move move, const EngineLine &after, const EngineLine *threat = nullptr,
                             const EngineLine *opponentThreat = nullptr);
 // Why a move got its label where explainMove does not tell it, from the board and Stockfish's lines there,
@@ -253,7 +266,7 @@ std::vector<Deed> moveDeeds(const Board &board, Move move, const EngineLine &aft
 // forces, or else the next best move's score. Great, where the listed moves that keep the chances are followed by one
 // that loses greatGap or more: those moves and the next one's score. Miss: the move alone. Inaccuracy, Mistake and
 // Blunder: what the opponent's best reply does (one of Promotes, Wins, Saves, Pins, Attacks, PushesPassed,
-// CreatesPassed, KingToPassed); else, unless `answerHidden`, what the best move would have done that the move does
+// CreatesPassed, KingToPassed; Wins only where the move and the reply's line leave the mover down in material); else, unless `answerHidden`, what the best move would have done that the move does
 // not (and no mate stopped where `after` holds none for the opponent), or else its line;
 // else how the position stood with the best move and stands after the move, Turns where those differ. Other moves:
 // what they do, where the opponent mates only Promotes, TakesBack, Wins, Trades, Saves and Stops and else nothing;

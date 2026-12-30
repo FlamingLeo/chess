@@ -5087,6 +5087,10 @@ QString deedText(const Deed &deed, bool alone)
         return translated("blocks the passed pawn on %1").arg(square);
     case Kind::Prepares:
         return translated("prepares %1").arg(move);
+    case Kind::Provokes:
+        return translated("provokes %1, with %2 to follow").arg(move, markMove(QString::fromStdString(deed.back)));
+    case Kind::ThreatensMate:
+        return deed.mate > 1 ? translated("threatens mate in %1, starting with %2").arg(deed.mate).arg(move) : translated("threatens %1").arg(move);
     }
     return {};
 }
@@ -5096,7 +5100,8 @@ QString deedsText(const std::vector<Deed> &deeds)
 {
     if (deeds.size() == 1)
         return deedText(deeds[0], true);
-    return translated("%1 and %2").arg(deedText(deeds[0], false), deedText(deeds[1], false));
+    const QString first = deedText(deeds[0], false);
+    return (first.contains(',') ? translated("%1, and %2") : translated("%1 and %2")).arg(first, deedText(deeds[1], false));
 }
 
 // moves in a sentence: "Nf3", "Nf3 and O-O"
@@ -5121,6 +5126,8 @@ QString reasonText(const Reason &reason, Color mover)
         return reason.mate == 1 ? translated("This allows mate: %1.").arg(move) : translated("This allows mate in %1, starting with %2.").arg(reason.mate).arg(move);
     case Kind::MissesMate:
         return reason.mate == 1 ? translated("%1 would have been mate.").arg(move) : translated("%1 would have forced mate in %2.").arg(move).arg(reason.mate);
+    case Kind::MissesDraw:
+        return translated("%1 would have forced a draw by perpetual check.").arg(move);
     case Kind::ForcesMate: {
         const QString side = mover == White ? translated("White") : translated("Black");
         return reason.mate == 1 ? translated("After this, %1 mates next move.").arg(side) : translated("After this, %1 mates in %2.").arg(side).arg(reason.mate);
