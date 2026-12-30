@@ -60,12 +60,12 @@ std::vector<int> ranks(std::initializer_list<int> numbers)
     return out;
 }
 
-// the queen's side of White's half
-std::vector<int> quarter()
+// the queen's side of White's half and the king's side of Black's
+std::vector<int> quarters()
 {
     std::vector<int> out;
     for (int s = 0; s < 64; ++s)
-        if (fileOf(s) < 4 && rankOf(s) < 4)
+        if ((fileOf(s) < 4) == (rankOf(s) < 4))
             out.push_back(s);
     return out;
 }
@@ -130,8 +130,9 @@ const std::vector<Trick> &tricks(Drill drill)
     static const std::vector<Trick> squareTricks = {
         {"Halves and quarters",
          "Files a to d are the queen's side, e to h the king's side. Ranks 1 to 4 are White's half, 5 to 8 Black's. The ringed "
-         "squares are the queen's side of White's half. Find the quarter first, then the square in it.",
-         quarter(), false, allSquares()},
+         "squares are the queen's side of White's half and the king's side of Black's. Find the quarter first, then the square "
+         "in it.",
+         quarters(), false, allSquares()},
         {"The pieces' files",
          "Each piece starts on a file of its own: the rooks on a and h, the knights on b and g, the bishops on c and f, the queen "
          "on d and the king on e. Look for the piece of the file.",
@@ -146,8 +147,9 @@ const std::vector<Trick> &tricks(Drill drill)
          diagonals(), false, diagonals()},
         {"The centre",
          "d4, e4, d5 and e5 are the centre. In front of it are the knights' best squares: c3 and f3 for White, c6 and f6 for "
-         "Black.",
-         squares({"d4", "e4", "d5", "e5"}), false, squares({"d4", "e4", "d5", "e5", "c3", "f3", "c6", "f6"})},
+         "Black. The centre is ringed in yellow, the knights' squares in blue.",
+         squares({"d4", "e4", "d5", "e5"}), false, squares({"d4", "e4", "d5", "e5", "c3", "f3", "c6", "f6"}),
+         squares({"c3", "f3", "c6", "f6"})},
     };
     static const std::vector<Trick> colourTricks = {
         {"The corners",

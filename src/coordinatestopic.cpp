@@ -25,6 +25,7 @@ constexpr Drill drills[] = {Drill::Find, Drill::Name, Drill::Colour};
 const QColor rightRing(21, 120, 27, 210);
 const QColor wrongRing(200, 40, 40, 210);
 const QColor trickRing(225, 160, 0, 150);
+const QColor alsoRing(40, 110, 230, 170);
 
 QString text(const std::string &s)
 {
@@ -460,9 +461,13 @@ void CoordinatesTopic::showBoard()
     view_->setBlank(phase_ != Phase::Idle && drill == Drill::Colour);
     std::vector<BoardView::Arrow> rings;
     const bool trickShown = phase_ == Phase::Learning || phase_ == Phase::TrickDone;
-    if (trickShown)
-        for (int s : coordinates::tricks(drill_)[trick_].marked)
+    if (trickShown) {
+        const coordinates::Trick &trick = coordinates::tricks(drill_)[trick_];
+        for (int s : trick.marked)
             rings.push_back({s, s, trickRing});
+        for (int s : trick.alsoMarked)
+            rings.push_back({s, s, alsoRing});
+    }
     rings.insert(rings.end(), rings_.begin(), rings_.end());
     view_->setNoteArrows(rings);
     std::array<int, 64> pieces{};

@@ -14,10 +14,11 @@ bool isLight(int square);
 
 struct Trick {
     std::string name;
-    std::string text;        // the trick, with examples
-    std::vector<int> marked; // squares ringed on the board while it is shown
-    bool pieces = false;     // the starting position on the board while it is shown
-    std::vector<int> asks;   // the squares its questions ask about
+    std::string text;                 // the trick, with examples
+    std::vector<int> marked;          // squares ringed on the board while it is shown
+    bool pieces = false;              // the starting position on the board while it is shown
+    std::vector<int> asks;            // the squares its questions ask about
+    std::vector<int> alsoMarked = {}; // squares ringed in a second colour while it is shown
 };
 const std::vector<Trick> &tricks(Drill drill);
 
