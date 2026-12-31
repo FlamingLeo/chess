@@ -565,6 +565,7 @@ void CoordinatesTopic::tick()
     moveTimer_->stop();
     phase_ = Phase::Over;
     asked_ = -1;
+    emit sound(Sound::Notify);
     if (!hadBest_ || score_ > best_)
         QSettings().setValue(bestKey(drill_), std::max(score_, best_));
     refreshList();

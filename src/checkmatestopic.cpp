@@ -359,8 +359,11 @@ void CheckmatesTopic::prepare(mates::Material material)
         worker_ = nullptr;
         if (!table_ || table_->material() != *wanted_)
             prepare(*wanted_);
-        else if (started_ && phase_ == Phase::Preparing && table_->material() == mates::materialOf(stageStart(lesson_, stage_)))
+        else if (started_ && phase_ == Phase::Preparing && table_->material() == mates::materialOf(stageStart(lesson_, stage_))) {
+            if (preparing_.elapsed() >= notifyAfterMs)
+                emit sound(Sound::Notify);
             beginPractice(false);
+        }
     });
     worker_->start(QThread::LowPriority);
 }
@@ -395,6 +398,7 @@ void CheckmatesTopic::startStage(int lesson, int index, bool learn)
         return;
     }
     phase_ = Phase::Preparing;
+    preparing_.start();
     board_ = stageStart(lesson, index);
     prepare(material);
     showWidgets();
@@ -504,9 +508,10 @@ void CheckmatesTopic::moveChosen(int from, int to)
     ++moves_;
     if (board_.result() == Result::Checkmate)
         finish();
-    else if (moves_ >= limit_)
+    else if (moves_ >= limit_) {
         phase_ = Phase::OutOfMoves;
-    else
+        emit sound(Sound::Notify);
+    } else
         replyTimer_->start();
     showWidgets();
     emit changed();

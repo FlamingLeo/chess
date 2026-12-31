@@ -613,6 +613,7 @@ private:
     bool maiaInstalled_;
     QString stockfishError_;
     bool reviewing_ = false;
+    QElapsedTimer reviewClock_; // since the review began, until all of it is done
     std::vector<std::optional<chess::Evaluation>> evals_;
     std::vector<std::optional<chess::Label>> labels_;
     std::optional<std::array<double, 2>> accuracy_;

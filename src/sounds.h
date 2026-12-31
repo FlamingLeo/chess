@@ -9,11 +9,13 @@
 
 #include "board.h"
 
-enum class Sound { MoveSelf, MoveOpponent, Capture, Castle, Promote, Check, GameStart, GameEnd, Illegal, Premove, TenSeconds };
+enum class Sound { MoveSelf, MoveOpponent, Capture, Castle, Promote, Check, GameStart, GameEnd, Illegal, Premove, TenSeconds, Notify };
 
-constexpr int SoundCount = 11;
+constexpr int SoundCount = 12;
 constexpr int SoundRate = 48000;
 constexpr int SoundChannels = 2;
+// how long a wait has to take for Sound::Notify at its end
+constexpr int notifyAfterMs = 2000;
 
 // The sounds for the move just made on the board, made by the user or Maia-3: check, promotion, capture,
 // castling or a plain move, whichever comes first, then game end if the move ended the game.

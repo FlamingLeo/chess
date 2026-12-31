@@ -623,6 +623,7 @@ void EndgamesTopic::judged(int id, const std::vector<Stockfish::Line> &lines)
     if (win() && moves_ >= winMoves) {
         phase_ = Phase::OutOfMoves;
         end_ = tr("No promotion within %1 moves.").arg(winMoves);
+        emit sound(Sound::Notify);
         showWidgets();
         showBoard(false);
         emit changed();
@@ -719,6 +720,8 @@ void EndgamesTopic::finish()
         phase_ = win() ? Phase::Won : Phase::Held;
         if (wrongMoves_ == 0 && hinted_ == 0)
             settings.setValue(stageKey(lesson_, stage_) + QStringLiteral("/done"), done(lesson_, stage_) + 1);
+        if (board_.result() == Result::Ongoing)
+            emit sound(Sound::Notify);
     }
     refreshList();
     showWidgets();

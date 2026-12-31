@@ -93,13 +93,15 @@ qt_add_resources(chess puzzles PREFIX "/" FILES puzzles/puzzles.qz)
 # the helper that scores a game's moves with Maia-3 for the estimated ratings
 qt_add_resources(chess maia PREFIX "/" FILES maia/review.py)
 
-# the sounds go in decoded to 16-bit stereo at 48 kHz, so the game needs no MP3 decoder
-foreach(name move-self move-opponent capture castle promote move-check game-start game-end illegal premove tenseconds)
+# the sounds go in decoded to 16-bit stereo at 48 kHz, so the game needs no audio decoder
+foreach(file move-self.mp3 move-opponent.mp3 capture.mp3 castle.mp3 promote.mp3 move-check.mp3 game-start.mp3 game-end.mp3
+             illegal.mp3 premove.mp3 tenseconds.mp3 notify.wav)
+    get_filename_component(name ${file} NAME_WE)
     set(pcm ${CMAKE_CURRENT_BINARY_DIR}/sounds/${name}.pcm)
     add_custom_command(OUTPUT ${pcm}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/sounds
-        COMMAND ${FFMPEG} -v error -y -i ${CMAKE_CURRENT_SOURCE_DIR}/sounds/${name}.mp3 -f s16le -ac 2 -ar 48000 ${pcm}
-        DEPENDS sounds/${name}.mp3
+        COMMAND ${FFMPEG} -v error -y -i ${CMAKE_CURRENT_SOURCE_DIR}/sounds/${file} -f s16le -ac 2 -ar 48000 ${pcm}
+        DEPENDS sounds/${file}
         VERBATIM)
     list(APPEND decoded_sounds ${pcm})
 endforeach()

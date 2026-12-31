@@ -3550,6 +3550,8 @@ void MainWindow::lineFinished()
     lineReviews_[key] = study_ == Study::Learn || found == lineReviews_.end() ? reviewed(std::nullopt, false, today())
                                                                               : reviewed(found->second, lineWrong_ == 0 && !lineHinted_, today());
     saveLineReviews();
+    if (study_ != Study::Learn && board_.result() == Result::Ongoing)
+        sounds_->play(Sound::Notify);
     if (courseChoice_->currentIndex() != lineCourse_)
         courseChoice_->setCurrentIndex(lineCourse_);
     const QSignalBlocker blocker(courseLines_);
@@ -4482,6 +4484,12 @@ void MainWindow::paletteIcons()
 void MainWindow::refresh()
 {
     refreshDue();
+    // a review that took a while, done
+    if (reviewClock_.isValid() && reviewFinished() && !maiaScoring_ && !practicalScoring() && !threatsSearching()) {
+        if (reviewClock_.elapsed() >= notifyAfterMs)
+            sounds_->play(Sound::Notify);
+        reviewClock_.invalidate();
+    }
     if (topic_) {
         refreshTopic();
         return;
@@ -5871,6 +5879,7 @@ void MainWindow::reviewClicked()
     if (!stockfishInstalled_ || !gameOver() || puzzles_ || studying())
         return;
     reviewing_ = true;
+    reviewClock_.start();
     stockfishError_.clear();
     std::string fen;
     const std::vector<Move> moves = movesFromStart(board_, fen);
@@ -5944,6 +5953,7 @@ void MainWindow::stopReview()
     ratings_ = {};
     maiaReviewError_.clear();
     reviewing_ = false;
+    reviewClock_.invalidate();
     stockfishError_.clear();
     accuracy_.reset();
     retryPly_ = -1;

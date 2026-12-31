@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QElapsedTimer>
 #include <memory>
 #include <optional>
 #include <random>
@@ -119,4 +120,5 @@ private:
     std::shared_ptr<std::atomic<bool>> stopWorker_; // set to stop the worker early, the table left unused
     mates::Material working_{};                      // the worker's table
     std::optional<mates::Material> wanted_;          // the table to have
+    QElapsedTimer preparing_;                        // since the practice began to wait for its table
 };

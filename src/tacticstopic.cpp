@@ -560,6 +560,8 @@ void TacticsTopic::finish()
         solved_ += !failed_ && !hinted_;
         if (puzzle_ + 1 == int(round_.size()) && solved_ == int(round_.size()))
             settings.setValue(lessonKey(lesson_) + QStringLiteral("/done"), done(lesson_) + 1);
+        if (puzzle_ + 1 == int(round_.size()) && board_.result() == Result::Ongoing)
+            emit sound(Sound::Notify);
     }
     refreshList();
     showWidgets();

@@ -30,7 +30,7 @@ std::vector<Sound> soundsAfterMove(Board &board, bool byUser)
 std::vector<qint16> soundClip(Sound sound)
 {
     static const char *const names[SoundCount] = {"move-self", "move-opponent", "capture",  "castle",  "promote",   "move-check",
-                                                  "game-start", "game-end",      "illegal", "premove", "tenseconds"};
+                                                  "game-start", "game-end",      "illegal", "premove", "tenseconds", "notify"};
     QFile file(QString(":/sounds/%1.pcm").arg(names[int(sound)]));
     if (!file.open(QIODevice::ReadOnly))
         return {};
