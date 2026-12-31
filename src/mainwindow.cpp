@@ -480,30 +480,6 @@ QString playerName(const Game &game, const char *color)
     return elo.empty() || elo == "?" || elo == "-" ? text : QStringLiteral("%1 (%2)").arg(text, QString::fromStdString(elo));
 }
 
-// the lines with their moves as moves of `board`, each up to its first move that is not possible there; lines
-// whose first move is not possible are left out
-Evaluation toEvaluation(const Board &board, const std::vector<Stockfish::Line> &lines)
-{
-    Evaluation evaluation;
-    for (const Stockfish::Line &line : lines) {
-        Board b = board;
-        EngineLine converted{line.score, {}};
-        for (const QString &uci : line.moves) {
-            Move found{};
-            for (Move m : b.legalMoves())
-                if (QString::fromStdString(uciName(m)) == uci)
-                    found = m;
-            if (found.isNull())
-                break;
-            b.makeMove(found);
-            converted.moves.push_back(found);
-        }
-        if (!converted.moves.empty())
-            evaluation.push_back(converted);
-    }
-    return evaluation;
-}
-
 // Asks which of several games to open: the index of the chosen one, or -1. Games that cannot be read are listed
 // with what is wrong, and cannot be chosen.
 int pickGame(QWidget *parent, const std::vector<std::string> &texts)
@@ -549,6 +525,8 @@ int pickGame(QWidget *parent, const std::vector<std::string> &texts)
 
 // how long the opponent's moves in a puzzle wait, and a wrong move stays before it is taken back
 constexpr int puzzleDelayMs = 500;
+constexpr int puzzleInfoLines = 4; // the Puzzle box's height at least, in lines
+constexpr int wrongTryIds = 1 << 20; // the explainer's ids of wrong moves in puzzles, after those of the puzzle's moves
 
 // lichess's puzzle themes by their names in its puzzle database, with the names shown
 const std::pair<const char *, const char *> themeNames[] = {
@@ -1362,7 +1340,7 @@ MainWindow::MainWindow()
     QSizePolicy infoPolicy = puzzleInfo_->sizePolicy();
     infoPolicy.setHorizontalPolicy(QSizePolicy::Ignored);
     puzzleInfo_->setSizePolicy(infoPolicy);
-    puzzleInfo_->setMinimumHeight(4 * puzzleInfo_->fontMetrics().lineSpacing());
+    puzzleInfo_->setMinimumHeight(puzzleInfoLines * puzzleInfo_->fontMetrics().lineSpacing());
     puzzleFacts_ = new QFrame;
     puzzleFacts_->setObjectName("puzzleFacts");
     auto *factsLayout = new QVBoxLayout(puzzleFacts_);
@@ -1814,6 +1792,7 @@ MainWindow::MainWindow()
     clockTimer_->setTimerType(Qt::PreciseTimer);
     maia_ = new Maia(this);
     stockfish_ = new Stockfish(Stockfish::defaultCount(), this);
+    explainer_ = new MoveExplainer(this);
     judge_ = new Stockfish(1, this);
     connect(judge_, &Stockfish::evaluated, this, [this](int id, const std::vector<Stockfish::Line> &lines) {
         if (id == judgeId_ && judging_ != Judging::None)
@@ -2012,6 +1991,14 @@ MainWindow::MainWindow()
     connect(timeGraph_, &TimeGraph::positionClicked, this, &MainWindow::showPly);
     // a review position's lines, a branch position's or what a branch move threatens, what a move or its best move
     // threatens, its lines for the practical chances, or those of the position after a move tried again
+    // why a puzzle's move is good or bad, or the last wrong move
+    connect(explainer_, &MoveExplainer::explained, this, [this](int id, const MoveExplainer::Explanation &explanation) {
+        if (id < wrongTryIds)
+            puzzleNotes_[id] = explanation;
+        else if (wrongTry_ && id == wrongTryIds + wrongTries_)
+            wrongTry_->explanation = explanation;
+        refresh();
+    });
     connect(stockfish_, &Stockfish::evaluated, this, [this](int id, const std::vector<Stockfish::Line> &lines) {
         if (id >= 0 && (reviewing_ || helping()) && id < int(evals_.size())) {
             if (!reviewing_)
@@ -2362,9 +2349,13 @@ void MainWindow::puzzlesClicked()
     puzzleReview_ = kept.review;
     noneMissed_ = kept.noneMissed;
     puzzleHint_ = kept.hint;
-    // the opponent's move to come
+    // the opponent's move to come, and why the moves are good or bad, again from the searches before
     if (!puzzleDone_ && board_.sideToMove() != user_)
         puzzleTimer_->start(puzzleDelayMs);
+    wrongTry_ = kept.wrongTry;
+    if (wrongTry_ && !wrongTry_->explanation && stockfishInstalled_)
+        explainer_->explain(wrongTryIds + ++wrongTries_, board_, wrongTry_->move, true);
+    explainPuzzle();
     view_->setPosition(board_, false);
     refresh();
 }
@@ -2605,6 +2596,11 @@ void MainWindow::showPuzzle(int index)
     puzzleHint_ = 0;
     puzzleDone_ = puzzleMoves_.empty();
     wrongMove_ = {};
+    explainer_->clear();
+    puzzleNotes_.clear();
+    notesMeasured_ = 0;
+    puzzleInfo_->setMinimumHeight(puzzleInfoLines * puzzleInfo_->fontMetrics().lineSpacing());
+    wrongTry_.reset();
     clocks_.clear();
     stopClock();
     baseMs_ = 0;
@@ -2631,10 +2627,12 @@ void MainWindow::showPuzzle(int index)
     view_->setPosition(board_, false);
     if (!puzzleMoves_.empty())
         puzzleTimer_->start(puzzleDelayMs);
+    explainPuzzle();
     refresh();
 }
 
-// The user's move in a puzzle: the solution's move, or any mate, plays on; another is shown, then taken back.
+// The user's move in a puzzle: the solution's move, or any mate, plays on; another is shown, then taken back, and
+// Stockfish searches why it is wrong.
 void MainWindow::puzzleMove(Move m)
 {
     if (solves(board_, m, puzzleMoves_[size_t(board_.plies())])) {
@@ -2646,6 +2644,7 @@ void MainWindow::puzzleMove(Move m)
             puzzleResult(true);
         else if (!puzzleDone_)
             puzzleTimer_->start(puzzleDelayMs);
+        explainPuzzle();
         refresh();
         return;
     }
@@ -2654,6 +2653,9 @@ void MainWindow::puzzleMove(Move m)
         puzzleResult(false);
     }
     lastMoveWrong_ = true;
+    wrongTry_ = WrongTry{m, QString::fromStdString(board_.san(m)), std::nullopt};
+    if (stockfishInstalled_)
+        explainer_->explain(wrongTryIds + ++wrongTries_, board_, m, true);
     showWrongMove(m);
 }
 
@@ -2680,6 +2682,7 @@ void MainWindow::puzzleStep()
     puzzleDone_ = board_.plies() == int(puzzleMoves_.size());
     if (showingSolution_ && !puzzleDone_)
         puzzleTimer_->start(puzzleDelayMs);
+    explainPuzzle();
     refresh();
 }
 
@@ -2761,6 +2764,7 @@ void MainWindow::stopPuzzles()
         kept.review = puzzleReview_;
         kept.noneMissed = noneMissed_;
         kept.hint = puzzleHint_;
+        kept.wrongTry = wrongTry_;
         keptPuzzle_ = kept;
     }
     puzzles_ = false;
@@ -2769,6 +2773,34 @@ void MainWindow::stopPuzzles()
     puzzleTimer_->stop();
     wrongTimer_->stop();
     wrongMove_ = {};
+    explainer_->clear();
+    puzzleNotes_.clear();
+    wrongTry_.reset();
+    showNoteArrows({});
+}
+
+void MainWindow::explainPuzzle()
+{
+    if (!puzzles_ || !stockfishInstalled_ || puzzleMoves_.empty())
+        return;
+    std::string fen;
+    const std::vector<Move> played = movesFromStart(board_, fen);
+    Board board;
+    board.setFen(fen);
+    if (puzzleDone_) {
+        for (size_t k = 0; k < played.size(); ++k) {
+            if (!puzzleNotes_.count(int(k)))
+                explainer_->explain(int(k), board, played[k], false);
+            board.makeMove(played[k]);
+        }
+        return;
+    }
+    board = board_;
+    for (size_t k = played.size(); k < puzzleMoves_.size(); ++k) {
+        explainer_->prepare(board);
+        board.makeMove(puzzleMoves_[k]);
+    }
+    explainer_->prepare(board);
 }
 
 bool MainWindow::puzzleTurn() const
@@ -2842,7 +2874,45 @@ void MainWindow::refreshPuzzle()
                            fact(tr("Themes:"), themes.join(QStringLiteral(", ")))}
                    .join(QStringLiteral("<br>"));
     }
+    // why: while solving, the last wrong move, with the move as a grey arrow; once the puzzle is over, the shown move, a
+    // verdict only on the opponent's moves that lose chances
+    const TextLook look = textLook(puzzleInfo_, palette().color(QPalette::Base));
+    const auto noteAt = [this](int k, const MoveExplainer::Explanation &explanation) {
+        return MoveExplainer::puzzleNote(sans_[size_t(k)], sideAt(k) == user_ || explanation.label <= Label::Good, explanation);
+    };
+    QString note;
+    std::vector<ReasonArrow> arrows;
+    Move tried{};
+    if (!puzzleDone_ && !showingSolution_ && lastMoveWrong_ && wrongTry_ && stockfishInstalled_) {
+        if (wrongTry_->explanation) {
+            note = MoveExplainer::puzzleNote(wrongTry_->san, false, *wrongTry_->explanation);
+            arrows = wrongTry_->explanation->arrows;
+            tried = wrongTry_->move;
+        } else {
+            note = tr("%1 is not the puzzle's move. Checking why\u2026").arg(markMove(wrongTry_->san));
+        }
+    } else if (puzzleDone_) {
+        const int k = shownPly() - 1;
+        if (const auto found = puzzleNotes_.find(k); k >= 0 && found != puzzleNotes_.end()) {
+            note = noteAt(k, found->second);
+            arrows = found->second.arrows;
+        }
+        // the box as tall as the facts with the tallest note, measured as the notes come, so that the buttons above
+        // stay in place while stepping through the moves
+        if (puzzleNotes_.size() != notesMeasured_) {
+            notesMeasured_ = puzzleNotes_.size();
+            int tallest = puzzleInfo_->minimumHeight();
+            for (const auto &[at, explanation] : puzzleNotes_) {
+                puzzleInfo_->setText(info + QStringLiteral("<br><br>") + richText(noteAt(at, explanation), look));
+                tallest = std::max(tallest, puzzleInfo_->heightForWidth(puzzleInfo_->width()));
+            }
+            puzzleInfo_->setMinimumHeight(tallest);
+        }
+    }
+    if (!note.isEmpty())
+        info = puzzleDone_ ? info + QStringLiteral("<br><br>") + richText(note, look) : richText(note, look);
     puzzleInfo_->setText(info);
+    showNoteArrows(arrows, tried);
     if (const QString sheet = sectionSheet("puzzleFacts"); puzzleFacts_->styleSheet() != sheet)
         puzzleFacts_->setStyleSheet(sheet);
     if (puzzleHint_ > 0 && puzzleTurn()) {
@@ -3920,18 +3990,20 @@ void MainWindow::showStatus(const Status &status, bool review)
     setWindowTitle(title);
 }
 
-void MainWindow::showNoteArrows(const std::vector<ReasonArrow> &arrows)
+void MainWindow::showNoteArrows(const std::vector<ReasonArrow> &arrows, Move tried)
 {
-    if (arrows.empty() && !noteArrowsShown_)
+    if (arrows.empty() && tried.isNull() && !noteArrowsShown_)
         return;
     std::vector<BoardView::Arrow> shown;
+    if (!tried.isNull())
+        shown.push_back({tried.from, tried.to, QColor(110, 110, 110, 150)});
     for (const ReasonArrow &a : arrows)
         shown.push_back({a.from, a.to,
                          a.kind == ReasonArrow::Kind::Threat    ? QColor(200, 40, 40, 120)
                          : a.kind == ReasonArrow::Kind::Defence ? QColor(21, 120, 27, 120)
                                                                 : QColor(225, 160, 0, 140)});
     view_->setNoteArrows(shown);
-    noteArrowsShown_ = !arrows.empty();
+    noteArrowsShown_ = !shown.empty();
 }
 
 void MainWindow::boardLookChanged()
@@ -5734,12 +5806,6 @@ const struct {
                 {QT_TRANSLATE_NOOP("MainWindow", "%1 is a %2"), QT_TRANSLATE_NOOP("MainWindow", "blunder")}};
 static_assert(std::size(verdicts) == labelCount);
 
-// the verdict on a move, the move and the label's word marked
-QString verdict(Label label, const QString &move)
-{
-    return translated(verdicts[int(label)].sentence).arg(markMove(move), markLabel(label, translated(verdicts[int(label)].word)));
-}
-
 const char *const phaseNames[] = {QT_TRANSLATE_NOOP("MainWindow", "Opening"), QT_TRANSLATE_NOOP("MainWindow", "Middlegame"),
                                   QT_TRANSLATE_NOOP("MainWindow", "Endgame")};
 
@@ -5895,6 +5961,11 @@ QString markedLine(const std::vector<std::string> &moves)
 }
 
 } // namespace
+
+QString verdict(Label label, const QString &move)
+{
+    return translated(verdicts[int(label)].sentence).arg(markMove(move), markLabel(label, translated(verdicts[int(label)].word)));
+}
 
 QString reasonText(const Reason &reason, Color mover)
 {

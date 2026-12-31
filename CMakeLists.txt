@@ -26,6 +26,7 @@ add_executable(chess
     src/clock.cpp src/clock.h
     src/maia.cpp src/maia.h
     src/stockfish.cpp src/stockfish.h
+    src/explainer.cpp src/explainer.h
     src/review.cpp src/review.h
     src/drawresign.cpp src/drawresign.h
     src/insights.cpp src/insights.h

@@ -109,3 +109,7 @@ private:
     std::map<QString, std::vector<Line>> found_;
     std::deque<std::pair<int, std::vector<Line>>> ready_;
 };
+
+// the lines with their moves as moves of `board`, each up to its first move that is not possible there; lines whose
+// first move is not possible are left out
+chess::Evaluation toEvaluation(const chess::Board &board, const std::vector<Stockfish::Line> &lines);

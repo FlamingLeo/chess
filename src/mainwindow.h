@@ -9,6 +9,7 @@
 
 #include "courses.h"
 #include "drawresign.h"
+#include "explainer.h"
 #include "maia.h"
 #include "openings.h"
 #include "pgn.h"
@@ -47,6 +48,8 @@ class Sounds;
 
 // a reason the review gives for a move by `mover`, as a sentence, e.g. "This hangs the knight on c3."
 QString reasonText(const chess::Reason &reason, chess::Color mover);
+// the verdict on a move, the move and the label's word marked, e.g. "Rh7 is a blunder"
+QString verdict(chess::Label label, const QString &move);
 
 class MainWindow : public QWidget {
     Q_OBJECT
@@ -135,18 +138,27 @@ private:
     void puzzleResult(bool solved);
     // Leaves the puzzles, keeping the puzzle shown for keptPuzzle_.
     void stopPuzzles();
+    // the last move tried in the puzzle that is not the solution's, in SAN, with why once Stockfish has searched it
+    struct WrongTry {
+        chess::Move move;
+        QString san;
+        std::optional<MoveExplainer::Explanation> explanation;
+    };
     // the puzzle left for another tab, back as it was when Puzzles is clicked: its moves made and how it went
     struct KeptPuzzle {
         int index = -1;
         std::vector<chess::Move> moves;
         bool failed = false, hinted = false, done = false, solution = false, lastWrong = false, review = false, noneMissed = false;
         int hint = 0;
+        std::optional<WrongTry> wrongTry;
     };
     std::optional<KeptPuzzle> keptPuzzle_;
     // whether the user can make a move in the puzzle now
     bool puzzleTurn() const;
     Status puzzleStatus() const;
     void refreshPuzzle();
+    // Asks why the puzzle's moves are good or bad once it is over, else searches the positions to come ahead.
+    void explainPuzzle();
     // the opening courses: a line learned with its moves shown, practised from memory, or practised as one picked at
     // random of the lines learned in a course or in all of them
     enum class Study { Learn, Practise, MixCourse, MixAll };
@@ -443,8 +455,8 @@ private:
     Comment moveComment(int ply) const;
     void showComment(const Comment &comment);
     // a comment's arrows on the board, faint under the best move's: red for threats, green for defences, yellow for
-    // plans; none clears only those the review showed
-    void showNoteArrows(const std::vector<chess::ReasonArrow> &arrows);
+    // plans; none clears only those the review or a puzzle showed. With `tried`, that move first, as a grey arrow.
+    void showNoteArrows(const std::vector<chess::ReasonArrow> &arrows, chess::Move tried = {});
     void showByRating(int i, const QColor &background);
     void sizeComment(int rows, bool tabs);
     static void showChip(QLabel *label, const std::optional<Chip> &chip, const QString &none);
@@ -813,6 +825,13 @@ private:
     bool lastMoveWrong_ = false;  // the user's last try
     bool puzzleReview_ = false;   // the puzzle was missed before and is due to come back
     bool noneMissed_ = false;     // shown in New, as no other missed puzzle was due in Missed
+    // why the puzzle's moves are good or bad, by their index, once it is over; the last wrong move and the count of
+    // wrong moves, for the explainer's id of the last
+    MoveExplainer *explainer_;
+    std::map<int, MoveExplainer::Explanation> puzzleNotes_;
+    size_t notesMeasured_ = 0; // the notes the Puzzle box's height fits
+    std::optional<WrongTry> wrongTry_;
+    int wrongTries_ = 0;
     chess::Move wrongMove_{};     // in a puzzle or an opening line, shown until it is taken back
     QTimer *puzzleTimer_;         // until the opponent's next move, or the solution's
     QTimer *wrongTimer_;          // until the wrong move is taken back

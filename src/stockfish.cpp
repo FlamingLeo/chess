@@ -264,3 +264,27 @@ void Stockfish::stopped(const QString &message)
     engines_.clear();
     emit failed(message);
 }
+
+// the lines with their moves as moves of `board`, each up to its first move that is not possible there; lines
+// whose first move is not possible are left out
+chess::Evaluation toEvaluation(const chess::Board &board, const std::vector<Stockfish::Line> &lines)
+{
+    chess::Evaluation evaluation;
+    for (const Stockfish::Line &line : lines) {
+        chess::Board b = board;
+        chess::EngineLine converted{line.score, {}};
+        for (const QString &uci : line.moves) {
+            chess::Move found{};
+            for (chess::Move m : b.legalMoves())
+                if (QString::fromStdString(chess::uciName(m)) == uci)
+                    found = m;
+            if (found.isNull())
+                break;
+            b.makeMove(found);
+            converted.moves.push_back(found);
+        }
+        if (!converted.moves.empty())
+            evaluation.push_back(converted);
+    }
+    return evaluation;
+}
