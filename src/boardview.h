@@ -235,7 +235,7 @@ private:
     std::optional<chess::Color> turn_;
     int animationMs_ = 200;
     int animationDuration_ = 0;    // of the slides in flight
-    QElapsedTimer animationClock_; // since they started
+    QElapsedTimer animationClock_; // since their first frame
     QTimer *frameTimer_;           // repaints once per screen refresh while they fly
     std::vector<Slide> slides_;
     std::vector<std::pair<int, int>> fading_; // square and piece of each piece leaving the board

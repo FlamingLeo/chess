@@ -73,6 +73,8 @@ BoardView::BoardView(QWidget *parent)
     frameTimer_ = new QTimer(this);
     frameTimer_->setTimerType(Qt::PreciseTimer);
     connect(frameTimer_, &QTimer::timeout, this, [this] {
+        if (!animationClock_.isValid())
+            animationClock_.start();
         if (animationClock_.elapsed() >= animationDuration_) {
             frameTimer_->stop();
             slides_.clear();
@@ -702,6 +704,8 @@ void BoardView::paintEvent(QPaintEvent *)
     // then the names and clocks, then the held piece under the mouse
     // how far the slides are, read from the clock when painting, eased in and out
     static const QEasingCurve easing(QEasingCurve::InOutCubic);
+    if (animating() && !animationClock_.isValid())
+        animationClock_.start();
     const qreal t = animating() ? easing.valueForProgress(std::min(1.0, animationClock_.nsecsElapsed() / 1e6 / animationDuration_)) : 1;
     auto inFlight = [this](int sq) {
         return std::any_of(slides_.begin(), slides_.end(), [sq](const Slide &s) { return s.to == sq; });
@@ -809,9 +813,10 @@ void BoardView::animateFrom(const std::array<int, 64> &before)
     fading_ = std::move(left);
     if (slides_.empty() && fading_.empty())
         return;
-    // a frame per screen refresh; Qt's own animations stop at about 60 per second
+    // a frame per screen refresh; Qt's own animations stop at about 60 per second. The slides start with their first
+    // frame, so that work done after the move does not cut them short.
     animationDuration_ = animationMs_;
-    animationClock_.start();
+    animationClock_.invalidate();
     frameTimer_->start(int(1000 / std::max<qreal>(screen()->refreshRate(), 60)));
     update();
 }
