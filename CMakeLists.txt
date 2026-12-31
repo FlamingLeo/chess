@@ -48,6 +48,7 @@ add_executable(chess
     src/sounds.cpp src/sounds.h
     src/boardlook.cpp src/boardlook.h
     src/imports.h
+    src/helpwindow.cpp src/helpwindow.h
 )
 target_link_libraries(chess PRIVATE PkgConfig::PULSE Qt6::Widgets Qt6::Svg)
 
@@ -68,6 +69,10 @@ qt_add_resources(chess courses PREFIX "/" FILES courses/courses.txt courses/chec
 
 # puzzles from lichess's puzzle database (public domain), picked by puzzles/select.py
 qt_add_resources(chess puzzles PREFIX "/" FILES puzzles/puzzles.qz)
+
+# the help pages
+file(GLOB help RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} CONFIGURE_DEPENDS help/*.md)
+qt_add_resources(chess help PREFIX "/" FILES ${help})
 
 # the helper that scores a game's moves with Maia-3 for the estimated ratings
 qt_add_resources(chess maia PREFIX "/" FILES maia/review.py)

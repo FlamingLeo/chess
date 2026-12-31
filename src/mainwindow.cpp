@@ -67,6 +67,7 @@
 #include "coordinatestopic.h"
 #include "tacticstopic.h"
 #include "evalgraph.h"
+#include "helpwindow.h"
 #include "history.h"
 #include "insightswindow.h"
 #include "maia.h"
@@ -1794,7 +1795,7 @@ MainWindow::MainWindow()
     side->addWidget(analysisBox);
     side->addWidget(editorBox);
 
-    // the menus: the game and the files, and the settings
+    // the menus: the game and the files, the settings, and the help pages
     auto *menuBar = new QMenuBar;
     QMenu *gameMenu = menuBar->addMenu(tr("&Game"));
     gameMenu->addAction(newGame_);
@@ -1837,6 +1838,21 @@ MainWindow::MainWindow()
     QAction *resetProgress = settingsMenu->addAction(tr("Reset progress…"), this, &MainWindow::resetProgress);
     resetProgress->setObjectName("resetProgress");
     resetProgress->setToolTip(tr("Delete the puzzle rating, what was learned in Study, or Your level"));
+    QMenu *helpMenu = menuBar->addMenu(tr("&Help"));
+    for (const HelpPage &p : helpPages()) {
+        const QString file = p.file;
+        helpMenu->addAction(QCoreApplication::translate("Help", p.title), this, [this, file] {
+            auto *window = findChild<HelpWindow *>();
+            if (!window)
+                window = new HelpWindow(this);
+            window->showPage(file);
+            window->show();
+            window->raise();
+            window->activateWindow();
+        });
+    }
+    helpMenu->addSeparator();
+    helpMenu->addAction(tr("About Chess"), this, &MainWindow::about);
 
     auto *layout = new QHBoxLayout(this);
     layout->setMenuBar(menuBar);
@@ -2584,6 +2600,18 @@ QString MainWindow::importSoundSet(const QString &folder)
     sounds_->setSoundSet(set);
     fillSoundSets();
     return {};
+}
+
+void MainWindow::about()
+{
+    const auto found = [this](bool yes) { return yes ? tr("installed") : tr("not installed"); };
+    QMessageBox::about(this, tr("About Chess"),
+                       tr("<p><b>Chess</b></p>"
+                          "<p>Made by FlamingLeo, 2026<br><a href=\"https://github.com/FlamingLeo/chess\">github.com/FlamingLeo/chess</a></p>"
+                          "<p>Stockfish: %1<br>Maia-3: %2<br>Tablebases: %3<br>Qt %4</p>"
+                          "<p>Pieces by Cburnett (3-clause BSD licence). Opening names and puzzles from lichess (CC0).</p>")
+                           .arg(found(stockfishInstalled_), found(maiaInstalled_),
+                                Stockfish::tablebases().isEmpty() ? tr("not found") : tr("found"), QString(qVersion())));
 }
 
 void MainWindow::resetProgress()

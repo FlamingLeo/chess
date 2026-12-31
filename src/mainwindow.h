@@ -138,6 +138,8 @@ private:
     QString importSoundSet(const QString &folder);
     // Settings > Reset progress…: deletes the kinds of progress ticked in a dialog
     void resetProgress();
+    // the About box: the author, the code's page, whether the engines and tablebases were found, the Qt version and the credits
+    void about();
     void nextPuzzle();
     void puzzleMove(chess::Move m);
     void puzzleStep();
