@@ -114,6 +114,7 @@ public:
 private:
     using Tone = StatusTone;
     using Status = StatusText;
+    // The status in its card, and in the window's title with the switch on.
     void showStatus(const Status &status, bool review);
     TextLook textLook(const QLabel *label, const QColor &background) const;
 
@@ -646,6 +647,7 @@ private:
     QAction *drawsResign_;
     QAction *sound_;
     QAction *pieceIcons_;
+    QAction *activityTitle_;
     QAction *boardLook_;
     QAction *keepGames_;
     QAction *askToSave_;

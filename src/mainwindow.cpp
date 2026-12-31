@@ -894,6 +894,8 @@ MainWindow::MainWindow()
     sound_ = newSwitch(tr("Sound"), "sound", true);
     pieceIcons_ = newSwitch(tr("Piece icons in moves"), "pieceIcons", false);
     pieceIcons_->setToolTip(tr("Show pieces as images instead of letters"));
+    activityTitle_ = newSwitch(tr("Activity in the window title"), "activityTitle", true);
+    activityTitle_->setToolTip(tr("What is going on, e.g. \"Your move \u00b7 Play \u00b7 Chess\"; when off, the title is only Chess"));
     boardLook_ = new QAction(tr("Board and pieces…"), this);
     boardLook_->setObjectName("boardLook");
     humanTime_ = newSwitch(tr("Human-like thinking time"), "humanTime", false);
@@ -1768,7 +1770,7 @@ MainWindow::MainWindow()
     quit->setShortcut(QKeySequence::Quit);
     QMenu *settingsMenu = menuBar->addMenu(tr("&Settings"));
     settingsMenu->setToolTipsVisible(true);
-    settingsMenu->addActions({boardLook_, sound_, pieceIcons_});
+    settingsMenu->addActions({boardLook_, sound_, pieceIcons_, activityTitle_});
     QMenu *animationMenu = settingsMenu->addMenu(tr("Animation"));
     animationMenu->addActions(animation_->actions());
     animationMenu->menuAction()->setToolTip(tr("How fast pieces slide"));
@@ -1868,6 +1870,7 @@ MainWindow::MainWindow()
     connect(view_, &BoardView::illegalDrop, this, [this] { sounds_->play(Sound::Illegal); });
     connect(animation_, &QActionGroup::triggered, this, [this](QAction *choice) { view_->setAnimationMs(choice->data().toInt()); });
     connect(sound_, &QAction::toggled, this, [this](bool on) { sounds_->setEnabled(on); });
+    connect(activityTitle_, &QAction::toggled, this, &MainWindow::refresh);
     connect(pieceIcons_, &QAction::toggled, this, [this, moveDelegate](bool on) {
         moveDelegate->pieceIcons = on;
         moves_->viewport()->update();
@@ -2137,6 +2140,7 @@ MainWindow::MainWindow()
     }
     const std::pair<QAction *, const char *> switches[] = {{sound_, "sound"},
                                                            {pieceIcons_, "pieceIcons"},
+                                                           {activityTitle_, "activityTitle"},
                                                            {humanTime_, "humanTime"},
                                                            {drawsResign_, "drawsAndResigning"},
                                                            {keepGames_, "keepGames"},
@@ -3901,6 +3905,19 @@ void MainWindow::showStatus(const Status &status, bool review)
     status_->setText(status.title);
     statusDetail_->setText(richText(status.details.join('\n'), textLook(statusDetail_, mix(base, edge, 0.15))));
     statusDetail_->setVisible(!status.details.isEmpty());
+    // the title: what is going on, without a trailing ellipsis, then the tab or Study topic and the program's name
+    QString title = tr("Chess");
+    if (activityTitle_->isChecked()) {
+        QString activity = review ? tr("Game review") : status.title;
+        if (activity.endsWith(QChar(0x2026)))
+            activity.chop(1);
+        const QString tab = puzzles_                         ? tr("Puzzles")
+                            : studying()                     ? topicChoice_->currentText()
+                            : analysis_ || replay_ || review ? tr("Analysis")
+                                                             : tr("Play");
+        title = QStringLiteral("%1 \u00b7 %2 \u00b7 %3").arg(activity, tab, title);
+    }
+    setWindowTitle(title);
 }
 
 void MainWindow::showNoteArrows(const std::vector<ReasonArrow> &arrows)
