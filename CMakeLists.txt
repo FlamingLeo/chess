@@ -74,8 +74,8 @@ qt_add_resources(chess maia PREFIX "/" FILES maia/review.py)
 
 # the sounds go in decoded to 16-bit stereo at 48 kHz, so the game needs no audio decoder
 find_program(FFMPEG ffmpeg REQUIRED)
-foreach(file move-self.mp3 move-opponent.mp3 capture.mp3 castle.mp3 promote.mp3 move-check.mp3 game-start.mp3 game-end.mp3
-             illegal.mp3 premove.mp3 tenseconds.mp3 notify.wav)
+foreach(file move-self.mp3 move-opponent.mp3 capture.wav castle.mp3 promote.mp3 move-check.mp3 game-start.mp3 game-end.mp3
+             illegal.wav premove.mp3 tenseconds.wav notify.wav)
     get_filename_component(name ${file} NAME_WE)
     set(pcm ${CMAKE_CURRENT_BINARY_DIR}/sounds/${name}.pcm)
     add_custom_command(OUTPUT ${pcm}
