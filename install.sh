@@ -72,7 +72,7 @@ cat > "$desktop" <<END
 [Desktop Entry]
 Type=Application
 Name=Chess
-Comment=Play against a bot or Maia-3, review games and solve puzzles
+Comment=Play against Maia-3, review games, solve puzzles and study
 Exec=$bin/chess
 Icon=$id
 Categories=Game;BoardGame;
