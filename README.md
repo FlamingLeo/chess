@@ -4,10 +4,10 @@
 
 A chess program for Linux, written in C++20 with Qt 6.
 
-- Play against Maia-3, a neural network that plays like a person of a chosen rating (600 to 2600). You can play with a clock and premove.
-- Review games with Stockfish. Each move gets a label and a one-sentence reason, and you also get each side's accuracy, a graph of the winning chances and, with Maia-3, an estimated rating for each player.
-- Solve 105,242 puzzles from lichess. Missed puzzles and mistakes from your own games come back on later days.
-- Study 11 opening courses, tactics, basic checkmates, basic endgames and board coordinates.
+- Play against Maia-3, a neural network that plays like a person of a chosen rating, with an optional clock.
+- Review games with Stockfish.
+- Solve puzzles from lichess. Missed puzzles and mistakes from your own games come back on later days.
+- Study openings, tactics, basic checkmates, basic endgames and board coordinates.
 - Analyse positions with Stockfish, set up your own, and open, paste or save games as PGN.
 - Import your own piece sets, board images and sounds.
 
@@ -78,6 +78,8 @@ Check the opening courses with Stockfish and Maia-3 (takes a few minutes):
 ## Credits
 
 - Pieces: [Cburnett](https://commons.wikimedia.org/wiki/Category:SVG_chess_pieces), under the 3-clause BSD licence (`pieces/cburnett/LICENSE`).
+- Icon: [Nuvola icon set](https://commons.wikimedia.org/wiki/Category:Nuvola_icons) by David Vignoni, LGPL 2.1.
+- Sounds: [freesound.org](https://freesound.org), CC0.
 - Opening names: [lichess chess-openings](https://github.com/lichess-org/chess-openings), CC0.
 - Puzzles: [lichess puzzle database](https://database.lichess.org/#puzzles), CC0.
 - [Maia-3](https://github.com/CSSLab/maia3) (University of Toronto, AGPL-3.0) and [Stockfish](https://stockfishchess.org) (GPL-3.0) are not included. The game runs them as separate programs.

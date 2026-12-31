@@ -2609,7 +2609,8 @@ void MainWindow::about()
                        tr("<p><b>Chess</b></p>"
                           "<p>Made by FlamingLeo, 2026<br><a href=\"https://github.com/FlamingLeo/chess\">github.com/FlamingLeo/chess</a></p>"
                           "<p>Stockfish: %1<br>Maia-3: %2<br>Tablebases: %3<br>Qt %4</p>"
-                          "<p>Pieces by Cburnett (3-clause BSD licence). Opening names and puzzles from lichess (CC0).</p>")
+                          "<p>Pieces by Cburnett (3-clause BSD licence). Icon from the Nuvola icon set by David Vignoni (LGPL 2.1). "
+                          "Sounds from freesound.org (CC0). Opening names and puzzles from lichess (CC0).</p>")
                            .arg(found(stockfishInstalled_), found(maiaInstalled_),
                                 Stockfish::tablebases().isEmpty() ? tr("not found") : tr("found"), QString(qVersion())));
 }
