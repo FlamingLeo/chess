@@ -100,8 +100,9 @@ public:
     static const chess::PuzzleSet &puzzleSet();
     // the opening courses built into the game, read on first use
     static const std::vector<chess::Course> &courses();
-    // Shows a puzzle by its index in puzzleSet(), in the puzzles; -1 for none.
-    void showPuzzle(int index);
+    // Shows a puzzle by its index in puzzleSet(), or with `mistake` one of the user's mistakes instead, in the
+    // puzzles; -1 for none.
+    void showPuzzle(int index, const std::optional<chess::Mistake> &mistake = std::nullopt);
     bool inPuzzles() const { return puzzles_; }
     bool inAnalysis() const { return analysis_; }
     bool editingPosition() const { return editing_; }
@@ -136,6 +137,16 @@ private:
     void hintClicked();
     void solutionClicked();
     void puzzleResult(bool solved);
+    // a move tried in one of the user's mistakes, and Stockfish's judgement of it
+    void mistakeMove(chess::Move m);
+    void mistakeJudged();
+    // whether the move tried in a mistake is on the board while Stockfish looks at it
+    bool mistakeChecking() const;
+    // the index in mistakes_ of the mistake shown; -1 if none, or if it was dropped
+    int shownMistake() const;
+    // Adds the user's mistakes in the reviewed game to mistakes_ once the review is done.
+    void keepMistakes();
+    void saveMistakes();
     // Leaves the puzzles, keeping the puzzle shown for keptPuzzle_.
     void stopPuzzles();
     // the last move tried in the puzzle that is not the solution's, in SAN, with why once Stockfish has searched it
@@ -151,6 +162,8 @@ private:
         bool failed = false, hinted = false, done = false, solution = false, lastWrong = false, review = false, noneMissed = false;
         int hint = 0;
         std::optional<WrongTry> wrongTry = std::nullopt;
+        std::optional<chess::Mistake> mistake = std::nullopt;
+        bool noneMistake = false;
     };
     std::optional<KeptPuzzle> keptPuzzle_;
     // whether the user can make a move in the puzzle now
@@ -555,6 +568,8 @@ private:
     Status replayStatus_;                 // what the status says during a replay
     bool noteArrowsShown_ = false;        // the board shows a review comment's arrows
     std::array<QString, 2> replayNames_; // the replayed game's players, by colour
+    std::optional<chess::Color> replayUser_; // the replayed game's player named "You"
+    QString replayDate_;                     // the replayed game's date, as "2026-12-30", or ""
     std::vector<double> clocks_; // the game's clock times after each move, as in chess::Game
     double increment_ = 0;       // seconds added to a clock after each move
     // the clocks: each side's time at the start and the time added after each of its moves in ms, 0 for a game
@@ -825,6 +840,10 @@ private:
     bool lastMoveWrong_ = false;  // the user's last try
     bool puzzleReview_ = false;   // the puzzle was missed before and is due to come back
     bool noneMissed_ = false;     // shown in New, as no other missed puzzle was due in Missed
+    bool noneMistake_ = false;    // shown in New, as no other mistake was due in My mistakes
+    // the user's mistakes from reviewed games, and the one shown instead of a puzzle
+    std::vector<chess::Mistake> mistakes_;
+    std::optional<chess::Mistake> mistake_;
     // why the puzzle's moves are good or bad, by their index, once it is over; the last wrong move and the count of
     // wrong moves, for the explainer's id of the last
     MoveExplainer *explainer_;
@@ -851,6 +870,7 @@ private:
     QWidget *puzzleBox_;
     QRadioButton *newPuzzles_;
     QRadioButton *missedPuzzles_;
+    QRadioButton *myMistakes_;
     CheckList *puzzleDifficulty_;
     CheckList *puzzleTheme_;
     CheckList *puzzleLength_;

@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "board.h"
+#include "review.h"
 
 namespace chess {
 
@@ -104,5 +105,35 @@ private:
     std::vector<std::string> themes_, openings_;
     std::unordered_map<std::string, int> themeIndexes_, openingIndexes_, ids_;
 };
+
+// A move of the user's in a reviewed game that the review labelled Mistake, Miss or Blunder, to find a better move
+// for in the puzzles: the position before it, the move, the first move of the position's best line in the review,
+// the label, the game's date ("2026-12-30", or empty) and opponent, and when it comes back.
+struct Mistake {
+    std::string fen;
+    Move move{};
+    Move best{};
+    Label label = Label::Mistake;
+    std::string played;
+    std::string opponent;
+    Review review;
+    bool operator==(const Mistake &) const = default;
+};
+// The mistakes of `user` in a game from `start`, from the move at `startPly` on: the moves labelled Mistake, Miss or
+// Blunder that have a best move (by ply in `best`), without the date, opponent and review.
+std::vector<Mistake> gameMistakes(Board start, const std::vector<Move> &moves, const std::vector<std::optional<Label>> &labels,
+                                  const std::vector<Move> &best, Color user, int startPly);
+// Adds the mistakes of `found` whose position and move are not in `kept` yet, due the day after `today` from the
+// first gap, as after a missed puzzle. Returns how many.
+int addMistakes(std::vector<Mistake> &kept, const std::vector<Mistake> &found, long long today);
+// A mistake as tab-separated fields, without the review: the position, the move and the best move in UCI, the
+// label, the date and the opponent, a tab in them a space. And back from such fields and maybe more after them; none
+// if they do not hold a mistake.
+std::string mistakeEntry(const Mistake &mistake);
+std::optional<Mistake> readMistake(const std::string &entry);
+// Of the mistakes due by `today`, the one due longest, the first of those due as long, other than the one at
+// `shown`; -1 if none. And how many are due.
+int dueMistake(const std::vector<Mistake> &mistakes, long long today, int shown);
+int dueMistakes(const std::vector<Mistake> &mistakes, long long today);
 
 } // namespace chess

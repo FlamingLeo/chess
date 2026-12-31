@@ -1309,8 +1309,8 @@ MainWindow::MainWindow()
     start_->setObjectName("start");
     start_->setEnabled(maiaInstalled_);
 
-    // the puzzles: new or missed ones, the difficulties, themes, lengths and phases to pick new ones by, what the puzzle
-    // was once it is over, and buttons for the solution and the next puzzle
+    // the puzzles: new or missed ones or the user's mistakes, the difficulties, themes, lengths and phases to pick new
+    // ones by, what the puzzle was once it is over, and buttons for the solution and the next puzzle
     newPuzzles_ = new QRadioButton(tr("New"));
     newPuzzles_->setObjectName("newPuzzles");
     newPuzzles_->setToolTip(tr("Puzzles you have not played"));
@@ -1318,7 +1318,14 @@ MainWindow::MainWindow()
     missedPuzzles_ = new QRadioButton;
     missedPuzzles_->setObjectName("missedPuzzles");
     missedPuzzles_->setToolTip(tr("Puzzles you missed, once they are due"));
-    connect(missedPuzzles_, &QRadioButton::toggled, this, &MainWindow::nextPuzzle);
+    myMistakes_ = new QRadioButton;
+    myMistakes_->setObjectName("myMistakes");
+    myMistakes_->setToolTip(tr("Positions from your reviewed games where you made a mistake, once they are due"));
+    for (QRadioButton *kind : {newPuzzles_, missedPuzzles_, myMistakes_})
+        connect(kind, &QRadioButton::toggled, this, [this](bool checked) {
+            if (checked)
+                nextPuzzle();
+        });
     puzzleDifficulty_ = new CheckList(QString(), tr("%1 difficulties"));
     puzzleDifficulty_->setObjectName("puzzleDifficulty");
     puzzleTheme_ = new CheckList(tr("All themes"), tr("%1 themes"));
@@ -1470,6 +1477,7 @@ MainWindow::MainWindow()
     puzzleKinds->addWidget(missedPuzzles_);
     puzzleKinds->addStretch();
     puzzleForm->addRow(puzzleKinds);
+    puzzleForm->addRow(myMistakes_);
     puzzleForm->addRow(tr("Difficulty:"), puzzleDifficulty_);
     puzzleForm->addRow(tr("Theme:"), puzzleTheme_);
     puzzleForm->addRow(tr("Length:"), puzzleLength_);
@@ -1996,8 +2004,10 @@ MainWindow::MainWindow()
     connect(explainer_, &MoveExplainer::explained, this, [this](int id, const MoveExplainer::Explanation &explanation) {
         if (id < wrongTryIds)
             puzzleNotes_[id] = explanation;
-        else if (wrongTry_ && id == wrongTryIds + wrongTries_)
+        else if (wrongTry_ && id == wrongTryIds + wrongTries_) {
             wrongTry_->explanation = explanation;
+            mistakeJudged();
+        }
         refresh();
     });
     connect(stockfish_, &Stockfish::evaluated, this, [this](int id, const std::vector<Stockfish::Line> &lines) {
@@ -2077,6 +2087,7 @@ MainWindow::MainWindow()
         showRating();
         refresh();
         keepReview();
+        keepMistakes();
     });
     connect(stockfish_, &Stockfish::failed, this, [this](const QString &message) {
         if (!reviewing_ && !helping())
@@ -2126,6 +2137,11 @@ MainWindow::MainWindow()
         const QStringList fields = entry.split('\t');
         puzzleReviews_[fields[0].toStdString()] = savedReview(fields, 1);
     }
+    for (const QString &entry : saved.value("mistakes").toStringList())
+        if (std::optional<Mistake> mistake = readMistake(entry.toStdString())) {
+            mistake->review = savedReview(entry.split('\t'), 6);
+            mistakes_.push_back(*mistake);
+        }
     const std::pair<QAction *, const char *> switches[] = {{sound_, "sound"},
                                                            {pieceIcons_, "pieceIcons"},
                                                            {activityTitle_, "activityTitle"},
@@ -2336,7 +2352,7 @@ void MainWindow::puzzlesClicked()
         return;
     }
     const KeptPuzzle kept = *std::exchange(keptPuzzle_, std::nullopt);
-    showPuzzle(kept.index);
+    showPuzzle(kept.index, kept.mistake);
     puzzleTimer_->stop();
     for (Move m : kept.moves) {
         sans_.push_back(QString::fromStdString(board_.san(m)));
@@ -2349,6 +2365,7 @@ void MainWindow::puzzlesClicked()
     lastMoveWrong_ = kept.lastWrong;
     puzzleReview_ = kept.review;
     noneMissed_ = kept.noneMissed;
+    noneMistake_ = kept.noneMistake;
     puzzleHint_ = kept.hint;
     // the opponent's move to come, and why the moves are good or bad, again from the searches before
     if (!puzzleDone_ && board_.sideToMove() != user_)
@@ -2486,6 +2503,7 @@ void MainWindow::resetProgress()
         return box;
     };
     QCheckBox *puzzles = addBox("puzzles", tr("Puzzles: the puzzle rating, the puzzles played and the missed ones"));
+    QCheckBox *mistakes = addBox("mistakes", tr("My mistakes: the positions from your reviewed games"));
     QCheckBox *openings = addBox("openings", tr("Opening courses: the lines learned"));
     std::vector<std::pair<StudyTopic *, QCheckBox *>> topics;
     for (StudyTopic *topic : topics_)
@@ -2506,6 +2524,10 @@ void MainWindow::resetProgress()
         for (const char *key : {"puzzleRating", "puzzleDeviation", "puzzlesPlayed", "puzzleReviews"})
             saved.remove(key);
         showDifficultyRanges();
+    }
+    if (mistakes->isChecked()) {
+        mistakes_.clear();
+        saved.remove("mistakes");
     }
     if (openings->isChecked()) {
         lineReviews_.clear();
@@ -2536,21 +2558,29 @@ void MainWindow::showDifficultyRanges()
     puzzleDifficulty_->update();
 }
 
-// In Missed, the missed puzzle due longest other than the one shown; with none, New, saying so. In New, one from the
-// range of ratings of one of the difficulties ticked, with one of the themes, lengths and phases ticked in each list,
-// one not played if there is one.
+// In Missed, the missed puzzle due longest other than the one shown, and in My mistakes the mistake; with none, New,
+// saying so. In New, one from the range of ratings of one of the difficulties ticked, with one of the themes, lengths
+// and phases ticked in each list, one not played if there is one.
 void MainWindow::nextPuzzle()
 {
     const PuzzleSet &set = puzzleSet();
-    bool noneMissed = false;
-    if (missedPuzzles_->isChecked()) {
+    bool noneMissed = false, noneMistake = false;
+    if (myMistakes_->isChecked()) {
+        if (const int due = dueMistake(mistakes_, today(), shownMistake()); due >= 0) {
+            showPuzzle(-1, mistakes_[size_t(due)]);
+            return;
+        }
+        noneMistake = true;
+    } else if (missedPuzzles_->isChecked()) {
         if (const int review = set.dueReview(puzzleReviews_, today(), puzzleIndex_); review >= 0) {
             showPuzzle(review);
             return;
         }
-        const QSignalBlocker blocker(missedPuzzles_);
-        newPuzzles_->setChecked(true);
         noneMissed = true;
+    }
+    if (noneMissed || noneMistake) {
+        const QSignalBlocker blocker(newPuzzles_);
+        newPuzzles_->setChecked(true);
     }
     // the ticked themes' groups' themes, and the phases, which are themes of their own
     std::vector<std::string> ticked, phases;
@@ -2570,15 +2600,17 @@ void MainWindow::nextPuzzle()
         skipped.insert(set[size_t(puzzleIndex_)].id);
     const int middle = int(std::lround(puzzleRating_.value)) + offset;
     showPuzzle(set.pickBetween(middle - difficultySpread, middle + difficultySpread, filter, skipped, QRandomGenerator::global()->generate64()));
-    if (noneMissed) {
-        noneMissed_ = true;
+    if (noneMissed || noneMistake) {
+        noneMissed_ = noneMissed;
+        noneMistake_ = noneMistake;
         refresh();
     }
 }
 
-void MainWindow::showPuzzle(int index)
+void MainWindow::showPuzzle(int index, const std::optional<Mistake> &mistake)
 {
-    // its position, the user playing the side that moves after the opponent's first move, which comes after a moment
+    // its position, the user playing the side that moves after the opponent's first move, which comes after a moment;
+    // in a mistake the side to move
     keepPlay();
     stopAnalysis();
     stopBot();
@@ -2589,11 +2621,12 @@ void MainWindow::showPuzzle(int index)
     fillPuzzleFilters();
     puzzles_ = true;
     puzzleIndex_ = index;
-    puzzleMoves_ = index >= 0 ? puzzleMoves(puzzleSet()[size_t(index)]) : std::vector<Move>{};
+    mistake_ = mistake;
+    puzzleMoves_ = mistake ? std::vector<Move>{mistake->best} : index >= 0 ? puzzleMoves(puzzleSet()[size_t(index)]) : std::vector<Move>{};
     puzzleFailed_ = puzzleHinted_ = showingSolution_ = lastMoveWrong_ = false;
     const auto review = index >= 0 ? puzzleReviews_.find(puzzleSet()[size_t(index)].id) : puzzleReviews_.end();
     puzzleReview_ = review != puzzleReviews_.end() && review->second.due <= today();
-    noneMissed_ = false;
+    noneMissed_ = noneMistake_ = false;
     puzzleHint_ = 0;
     puzzleDone_ = puzzleMoves_.empty();
     wrongMove_ = {};
@@ -2618,15 +2651,17 @@ void MainWindow::showPuzzle(int index)
     rated_ = false;
     sans_.clear();
     board_ = Board();
-    if (!puzzleMoves_.empty())
+    if (mistake)
+        board_.setFen(mistake->fen);
+    else if (!puzzleMoves_.empty())
         board_.setFen(puzzleSet()[size_t(index)].fen);
     firstSide_ = board_.sideToMove();
     firstMoveNumber_ = board_.fullmoveNumber();
-    user_ = puzzleMoves_.empty() ? White : opposite(firstSide_);
+    user_ = mistake ? firstSide_ : puzzleMoves_.empty() ? White : opposite(firstSide_);
     view_->setFlipped(user_ == Black);
     view_->clearMarks();
     view_->setPosition(board_, false);
-    if (!puzzleMoves_.empty())
+    if (!puzzleMoves_.empty() && !mistake)
         puzzleTimer_->start(puzzleDelayMs);
     explainPuzzle();
     refresh();
@@ -2636,6 +2671,10 @@ void MainWindow::showPuzzle(int index)
 // Stockfish searches why it is wrong.
 void MainWindow::puzzleMove(Move m)
 {
+    if (mistake_) {
+        mistakeMove(m);
+        return;
+    }
     if (solves(board_, m, puzzleMoves_[size_t(board_.plies())])) {
         lastMoveWrong_ = false;
         puzzleHint_ = 0;
@@ -2670,6 +2709,126 @@ void MainWindow::showWrongMove(Move m)
         sounds_->play(s);
     wrongTimer_->start(puzzleDelayMs);
     refresh();
+}
+
+// A move tried in one of the user's mistakes: the review's best move counts at once, the game's move is wrong at once.
+// Another stays on the board while Stockfish judges it as a move tried again in a review: good or better counts.
+// Without Stockfish only the best move counts.
+void MainWindow::mistakeMove(Move m)
+{
+    if (m == mistake_->best) {
+        lastMoveWrong_ = false;
+        puzzleHint_ = 0;
+        wrongTry_.reset();
+        play(m);
+        puzzleDone_ = true;
+        if (!puzzleFailed_)
+            puzzleResult(true);
+        explainPuzzle();
+        refresh();
+        return;
+    }
+    wrongTry_ = WrongTry{m, QString::fromStdString(board_.san(m)), std::nullopt};
+    if (stockfishInstalled_)
+        explainer_->explain(wrongTryIds + ++wrongTries_, board_, m, true);
+    if (m != mistake_->move && stockfishInstalled_) {
+        lastMoveWrong_ = false;
+        wrongMove_ = m;
+        Board tried = board_;
+        tried.makeMove(m);
+        for (Sound s : soundsAfterMove(tried, true))
+            sounds_->play(s);
+        refresh();
+        return;
+    }
+    if (!puzzleFailed_) {
+        puzzleFailed_ = true;
+        puzzleResult(false);
+    }
+    lastMoveWrong_ = true;
+    showWrongMove(m);
+}
+
+// Stockfish's judgement of the move on the board in a mistake: good or better plays on, worse is taken back after a
+// moment, and without one the move is taken back at once without counting.
+void MainWindow::mistakeJudged()
+{
+    if (!mistakeChecking() || !wrongTry_ || !wrongTry_->explanation)
+        return;
+    const MoveExplainer::Explanation explanation = *wrongTry_->explanation;
+    const Move m = std::exchange(wrongMove_, {});
+    if (!explanation.label)
+        return;
+    if (*explanation.label > Label::Good) {
+        if (!puzzleFailed_) {
+            puzzleFailed_ = true;
+            puzzleResult(false);
+        }
+        lastMoveWrong_ = true;
+        wrongMove_ = m;
+        wrongTimer_->start(puzzleDelayMs);
+        return;
+    }
+    puzzleHint_ = 0;
+    wrongTry_.reset();
+    puzzleNotes_[0] = explanation;
+    sans_.push_back(QString::fromStdString(board_.san(m)));
+    board_.makeMove(m);
+    puzzleDone_ = true;
+    if (!puzzleFailed_)
+        puzzleResult(true);
+}
+
+bool MainWindow::mistakeChecking() const
+{
+    return mistake_ && !wrongMove_.isNull() && !lastMoveWrong_;
+}
+
+int MainWindow::shownMistake() const
+{
+    if (!mistake_)
+        return -1;
+    const auto found = std::find_if(mistakes_.begin(), mistakes_.end(), [this](const Mistake &m) { return m.fen == mistake_->fen && m.move == mistake_->move; });
+    return found == mistakes_.end() ? -1 : int(found - mistakes_.begin());
+}
+
+// The user's moves labelled Mistake, Miss or Blunder in a game played here or one with "You" as a player, once the
+// review is done: from the moves the user played, with the opponent, the date and the review's best move.
+void MainWindow::keepMistakes()
+{
+    const std::optional<Color> user = replay_ ? replayUser_ : std::optional(user_);
+    if (!user || !reviewing_ || !reviewFinished() || maiaScoring_ || practicalScoring() || threatsSearching())
+        return;
+    std::string fen;
+    const std::vector<Move> moves = movesFromStart(board_, fen);
+    Board start;
+    start.setFen(fen);
+    std::vector<Move> best;
+    for (size_t i = 0; i < moves.size(); ++i) {
+        const std::optional<Evaluation> &lines = evals_[i];
+        best.push_back(lines && !lines->empty() && !lines->front().moves.empty() ? lines->front().moves.front() : Move{});
+    }
+    std::vector<Mistake> found = gameMistakes(start, moves, labels_, best, *user, replay_ ? 0 : openingPlies_);
+    const std::string opponent = replay_ ? replayNames_[opposite(*user)].toStdString() : gameRecord(false).tag(*user == White ? "Black" : "White");
+    const std::string played = (replay_ ? replayDate_ : QDate::currentDate().toString(Qt::ISODate)).toStdString();
+    for (Mistake &mistake : found) {
+        mistake.played = played;
+        mistake.opponent = opponent;
+    }
+    if (addMistakes(mistakes_, found, today()) > 0)
+        saveMistakes();
+}
+
+void MainWindow::saveMistakes()
+{
+    QStringList entries;
+    for (const Mistake &mistake : mistakes_)
+        entries << QString::fromStdString(mistakeEntry(mistake)) + '\t' + reviewFields(mistake.review);
+    QSettings saved;
+    if (entries.isEmpty())
+        saved.remove("mistakes");
+    else
+        saved.setValue("mistakes", entries);
 }
 
 // the opponent's move in a puzzle, or while the solution is shown, its next move
@@ -2724,6 +2883,16 @@ void MainWindow::solutionClicked()
 // played; kept for the next run.
 void MainWindow::puzzleResult(bool solved)
 {
+    if (mistake_) {
+        if (const int shown = shownMistake(); shown >= 0) {
+            if (const std::optional<Review> next = reviewed(mistakes_[size_t(shown)].review, solved, today()))
+                mistakes_[size_t(shown)].review = *next;
+            else
+                mistakes_.erase(mistakes_.begin() + shown);
+            saveMistakes();
+        }
+        return;
+    }
     const Puzzle &puzzle = puzzleSet()[size_t(puzzleIndex_)];
     const auto review = puzzleReviews_.find(puzzle.id);
     const std::optional<Review> next = reviewed(review == puzzleReviews_.end() ? std::nullopt : std::optional(review->second), solved, today());
@@ -2754,7 +2923,7 @@ void MainWindow::puzzleResult(bool solved)
 void MainWindow::stopPuzzles()
 {
     // the puzzle shown, with the whole solution if it was being shown
-    if (puzzles_ && puzzleIndex_ >= 0) {
+    if (puzzles_ && (puzzleIndex_ >= 0 || mistake_)) {
         std::string fen;
         KeptPuzzle kept{puzzleIndex_, showingSolution_ ? puzzleMoves_ : movesFromStart(board_, fen)};
         kept.failed = puzzleFailed_;
@@ -2765,11 +2934,14 @@ void MainWindow::stopPuzzles()
         kept.review = puzzleReview_;
         kept.noneMissed = noneMissed_;
         kept.hint = puzzleHint_;
-        kept.wrongTry = wrongTry_;
+        kept.wrongTry = mistakeChecking() ? std::nullopt : wrongTry_;
+        kept.mistake = mistake_;
+        kept.noneMistake = noneMistake_;
         keptPuzzle_ = kept;
     }
     puzzles_ = false;
     puzzleIndex_ = -1;
+    mistake_.reset();
     puzzleMoves_.clear();
     puzzleTimer_->stop();
     wrongTimer_->stop();
@@ -2814,6 +2986,19 @@ MainWindow::Status MainWindow::puzzleStatus() const
 {
     if (puzzleMoves_.empty())
         return {tr("No puzzle fits the choices"), {}, Tone::Neutral, QStringLiteral("i")};
+    if (mistake_ && !puzzleDone_ && !showingSolution_) {
+        if (mistakeChecking())
+            return {tr("Checking your move"), {tr("Stockfish is looking at %1\u2026").arg(lineText(board_, {wrongMove_}, 1))}, Tone::Busy, {}, user_};
+        if (lastMoveWrong_)
+            return {tr("Wrong move"),
+                    {stockfishInstalled_ ? tr("Try something else.") : tr("Without Stockfish, only the review's best move counts.")},
+                    Tone::Bad,
+                    QStringLiteral("\u00d7")};
+        if (wrongTry_ && wrongTry_->explanation && !wrongTry_->explanation->label)
+            return {tr("Not checked"), {tr("Stockfish could not judge %1. Try again.").arg(lineText(board_, {wrongTry_->move}, 1))}, Tone::Neutral,
+                    QStringLiteral("i")};
+        return {tr("Your move"), {tr("Find a better move than %1.").arg(lineText(board_, {mistake_->move}, 1))}, Tone::Good, {}, user_};
+    }
     if (!puzzleDone_) {
         if (showingSolution_)
             return {tr("The solution…"), {}, Tone::Busy, {}, user_};
@@ -2824,6 +3009,8 @@ MainWindow::Status MainWindow::puzzleStatus() const
         QStringList details{tr("Find the best move for %1.").arg(user_ == White ? tr("White") : tr("Black"))};
         if (noneMissed_)
             details << tr("No other missed puzzle is due.");
+        else if (noneMistake_)
+            details << tr("No other mistake of yours is due.");
         else if (puzzleReview_)
             details << tr("This is a puzzle you missed earlier.");
         return {tr("Your move"), details, Tone::Good, {}, user_};
@@ -2832,11 +3019,18 @@ MainWindow::Status MainWindow::puzzleStatus() const
                     : puzzleHinted_  ? Status{tr("Solved with a hint"), {}, Tone::Draw, QStringLiteral("\u2713")}
                     : puzzleFailed_  ? Status{tr("Solved after a wrong move"), {}, Tone::Draw, QStringLiteral("\u2713")}
                                      : Status{tr("Solved!"), {}, Tone::Good, QStringLiteral("\u2713")};
-    // then when the puzzle comes back if it was missed now or before
-    if (const auto review = puzzleReviews_.find(puzzleSet()[size_t(puzzleIndex_)].id); review != puzzleReviews_.end()) {
-        const long long days = review->second.due - today();
+    // then when the puzzle comes back if it was missed now or before, or the mistake
+    const Review *review = nullptr;
+    if (mistake_) {
+        if (const int shown = shownMistake(); shown >= 0)
+            review = &mistakes_[size_t(shown)].review;
+    } else if (const auto found = puzzleReviews_.find(puzzleSet()[size_t(puzzleIndex_)].id); found != puzzleReviews_.end()) {
+        review = &found->second;
+    }
+    if (review) {
+        const long long days = review->due - today();
         status.details << (days <= 1 ? tr("Due again tomorrow.") : tr("Due again in %1 days.").arg(days));
-    } else if (puzzleReview_) {
+    } else if (puzzleReview_ || mistake_) {
         status.details << tr("Not due again.");
     }
     return status;
@@ -2849,17 +3043,36 @@ void MainWindow::refreshPuzzle()
         return;
     hint_->setEnabled(puzzleTurn() && puzzleHint_ < 2);
     solution_->setEnabled(!puzzleDone_ && !showingSolution_);
-    // Missed with how many are due, and the lists for new puzzles only
-    const bool missed = missedPuzzles_->isChecked();
-    const int due = puzzleSet().dueCount(puzzleReviews_, today());
+    // Missed and My mistakes with how many are due, and the lists for new puzzles only
+    const bool missed = missedPuzzles_->isChecked(), mine = myMistakes_->isChecked();
+    const int due = puzzleSet().dueCount(puzzleReviews_, today()), mistakesDue = dueMistakes(mistakes_, today());
     missedPuzzles_->setText(tr("Missed (%1 due)").arg(due));
     missedPuzzles_->setEnabled(due > 0 || missed);
+    myMistakes_->setText(tr("My mistakes (%1 due)").arg(mistakesDue));
+    myMistakes_->setEnabled(mistakesDue > 0 || mine);
     for (QWidget *list : std::initializer_list<QWidget *>{puzzleDifficulty_, puzzleTheme_, puzzleLength_, puzzlePhase_})
-        list->setEnabled(!missed);
-    nextPuzzle_->setToolTip(missed ? tr("The next missed puzzle that is due") : tr("A puzzle you have not played, picked by the lists"));
+        list->setEnabled(!missed && !mine);
+    nextPuzzle_->setToolTip(mine     ? tr("The next mistake of yours that is due")
+                            : missed ? tr("The next missed puzzle that is due")
+                                     : tr("A puzzle you have not played, picked by the lists"));
     // what the puzzle was once it is over, as its themes could give it away before: each fact after its bold caption
+    // a mistake's game and move, and once it is over the review's best move
     QString info = tr("The rating and themes are hidden until the puzzle is finished.").toHtmlEscaped();
-    if (puzzleIndex_ < 0) {
+    const auto fact = [](const QString &caption, const QString &value) {
+        return QStringLiteral("<b>%1</b> %2").arg(caption.toHtmlEscaped(), value.toHtmlEscaped());
+    };
+    if (mistake_) {
+        Board before;
+        before.setFen(mistake_->fen);
+        const QString kind = mistake_->label == Label::Blunder ? tr("a blunder") : mistake_->label == Label::Miss ? tr("a miss") : tr("a mistake");
+        QStringList facts{fact(tr("Opponent:"), QString::fromStdString(mistake_->opponent))};
+        if (!mistake_->played.empty())
+            facts << fact(tr("Date:"), QString::fromStdString(mistake_->played));
+        facts << fact(tr("Played:"), tr("%1, %2").arg(lineText(before, {mistake_->move}, 1), kind));
+        if (puzzleDone_)
+            facts << fact(tr("Best move in the review:"), lineText(before, {mistake_->best}, 1));
+        info = facts.join(QStringLiteral("<br>"));
+    } else if (puzzleIndex_ < 0) {
         info.clear();
     } else if (puzzleDone_) {
         const Puzzle &puzzle = puzzleSet()[size_t(puzzleIndex_)];
@@ -2868,9 +3081,6 @@ void MainWindow::refreshPuzzle()
             if (puzzle.themes[t])
                 themes << themeName(puzzleSet().themes()[t]);
         themes.sort(Qt::CaseInsensitive);
-        const auto fact = [](const QString &caption, const QString &value) {
-            return QStringLiteral("<b>%1</b> %2").arg(caption.toHtmlEscaped(), value.toHtmlEscaped());
-        };
         info = QStringList{fact(tr("Rating:"), QString::number(puzzle.rating)), fact(tr("Lichess ID:"), QString::fromStdString(puzzle.id)),
                            fact(tr("Themes:"), themes.join(QStringLiteral(", ")))}
                    .join(QStringLiteral("<br>"));
@@ -2889,6 +3099,8 @@ void MainWindow::refreshPuzzle()
             note = MoveExplainer::puzzleNote(wrongTry_->san, false, *wrongTry_->explanation);
             arrows = wrongTry_->explanation->arrows;
             tried = wrongTry_->move;
+        } else if (mistake_) {
+            note = tr("%1 is the move from the game. Checking why\u2026").arg(markMove(wrongTry_->san));
         } else {
             note = tr("%1 is not the puzzle's move. Checking why\u2026").arg(markMove(wrongTry_->san));
         }
@@ -2921,10 +3133,13 @@ void MainWindow::refreshPuzzle()
         const Move next = puzzleMoves_[size_t(board_.plies())];
         view_->setHint(next.from, puzzleHint_ >= 2 ? next.to : next.from);
     }
-    if (!wrongMove_.isNull() && viewPly_ < 0)
+    // a mistake's right move with Stockfish's label
+    if (!wrongMove_.isNull() && viewPly_ < 0 && !mistakeChecking()) {
         view_->setBadge(wrongMove_.to, Label::Miss);
-    else if (viewPly_ < 0 && !showingSolution_ && board_.plies() >= 2 && sideAt(board_.plies() - 1) == user_)
-        view_->setBadge(board_.lastMove().to, Label::Best);
+    } else if (viewPly_ < 0 && !showingSolution_ && board_.plies() >= (mistake_ ? 1 : 2) && sideAt(board_.plies() - 1) == user_) {
+        const auto note = puzzleNotes_.find(board_.plies() - 1);
+        view_->setBadge(board_.lastMove().to, mistake_ && note != puzzleNotes_.end() && note->second.label ? *note->second.label : Label::Best);
+    }
 }
 
 const std::vector<Course> &MainWindow::courses()
@@ -4964,6 +5179,11 @@ QString MainWindow::openText(const std::string &marked, const QString &source, c
     if (!file.isEmpty())
         replayStatus_.details << file;
     replayNames_ = fen ? std::array<QString, 2>{} : std::array<QString, 2>{playerName(game, "White"), playerName(game, "Black")};
+    replayUser_.reset();
+    for (Color side : {White, Black})
+        if (!fen && game.tag(side == White ? "White" : "Black") == "You")
+            replayUser_ = side;
+    replayDate_ = QDate::fromString(QString::fromStdString(game.tag("Date")), QStringLiteral("yyyy.MM.dd")).toString(Qt::ISODate);
     opened_ = OpenedGame{chosen, source, kind, file, viewPly_, view_->flipped()};
     refresh();
     return {};
@@ -5660,6 +5880,7 @@ void MainWindow::updateReview()
         phaseAccuracy_[k] = accuracy_ ? accuracyBetween(wins, firstSide_, ranges[k].first, ranges[k].second) : std::array<std::optional<double>, 2>{};
     updateBranch();
     keepReview();
+    keepMistakes();
 }
 
 // White's chances after `ply` moves, if Stockfish has evaluated the position

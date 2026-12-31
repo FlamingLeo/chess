@@ -198,4 +198,100 @@ std::optional<Review> reviewed(const std::optional<Review> &review, bool right, 
     return Review{today + reviewGaps[size_t(next)], next};
 }
 
+namespace {
+
+// the names of the labels a mistake can have, as in the game history's files
+const std::pair<Label, const char *> mistakeLabels[] = {{Label::Mistake, "Mistake"}, {Label::Miss, "Miss"}, {Label::Blunder, "Blunder"}};
+
+// a legal move of `board` from its UCI name; null if there is none
+Move legalMove(const Board &board, const std::string &uci)
+{
+    for (Move m : Board(board).legalMoves())
+        if (uciName(m) == uci)
+            return m;
+    return {};
+}
+
+} // namespace
+
+std::vector<Mistake> gameMistakes(Board start, const std::vector<Move> &moves, const std::vector<std::optional<Label>> &labels,
+                                  const std::vector<Move> &best, Color user, int startPly)
+{
+    std::vector<Mistake> found;
+    for (size_t k = 0; k < moves.size(); ++k) {
+        const std::optional<Label> label = k < labels.size() ? labels[k] : std::nullopt;
+        if (int(k) >= startPly && start.sideToMove() == user && label && *label >= Label::Mistake && k < best.size() && !best[k].isNull())
+            found.push_back({start.fen(), moves[k], best[k], *label, {}, {}, {}});
+        start.makeMove(moves[k]);
+    }
+    return found;
+}
+
+int addMistakes(std::vector<Mistake> &kept, const std::vector<Mistake> &found, long long today)
+{
+    int added = 0;
+    for (Mistake mistake : found) {
+        if (std::any_of(kept.begin(), kept.end(), [&](const Mistake &m) { return m.fen == mistake.fen && m.move == mistake.move; }))
+            continue;
+        mistake.review = {today + reviewGaps[0], 0};
+        kept.push_back(mistake);
+        ++added;
+    }
+    return added;
+}
+
+std::string mistakeEntry(const Mistake &mistake)
+{
+    const auto field = [](std::string text) {
+        std::replace(text.begin(), text.end(), '\t', ' ');
+        return text;
+    };
+    const char *name = "";
+    for (const auto &[label, labelName] : mistakeLabels)
+        if (label == mistake.label)
+            name = labelName;
+    return mistake.fen + '\t' + uciName(mistake.move) + '\t' + uciName(mistake.best) + '\t' + name + '\t' + field(mistake.played) + '\t' +
+           field(mistake.opponent);
+}
+
+std::optional<Mistake> readMistake(const std::string &entry)
+{
+    std::vector<std::string> fields;
+    std::istringstream in(entry);
+    for (std::string field; std::getline(in, field, '\t');)
+        fields.push_back(field);
+    if (!entry.empty() && entry.back() == '\t')
+        fields.emplace_back();
+    if (fields.size() < 6)
+        return std::nullopt;
+    Mistake mistake;
+    Board board;
+    if (!board.setFen(fields[0]))
+        return std::nullopt;
+    mistake.fen = fields[0];
+    mistake.move = legalMove(board, fields[1]);
+    mistake.best = legalMove(board, fields[2]);
+    const auto *label = std::find_if(std::begin(mistakeLabels), std::end(mistakeLabels), [&](const auto &l) { return fields[3] == l.second; });
+    if (mistake.move.isNull() || mistake.best.isNull() || label == std::end(mistakeLabels))
+        return std::nullopt;
+    mistake.label = label->first;
+    mistake.played = fields[4];
+    mistake.opponent = fields[5];
+    return mistake;
+}
+
+int dueMistake(const std::vector<Mistake> &mistakes, long long today, int shown)
+{
+    int best = -1;
+    for (int i = 0; i < int(mistakes.size()); ++i)
+        if (i != shown && mistakes[size_t(i)].review.due <= today && (best < 0 || mistakes[size_t(i)].review.due < mistakes[size_t(best)].review.due))
+            best = i;
+    return best;
+}
+
+int dueMistakes(const std::vector<Mistake> &mistakes, long long today)
+{
+    return int(std::count_if(mistakes.begin(), mistakes.end(), [&](const Mistake &m) { return m.review.due <= today; }));
+}
+
 } // namespace chess
