@@ -144,6 +144,17 @@ private:
     bool mistakeChecking() const;
     // the index in mistakes_ of the mistake shown; -1 if none, or if it was dropped
     int shownMistake() const;
+    // The game's opening against the courses, once a game played here ends.
+    void checkOpenings();
+    // the opening check of the game in the review, if it has one
+    struct CourseResult {
+        std::vector<chess::Move> moves;
+        int startPly = 0;
+        chess::CourseFollow follow;
+        std::vector<std::pair<int, int>> due; // the lines made due, by course and line
+    };
+    const CourseResult *reviewedCourses() const;
+    void saveLineReviews();
     // Adds the user's mistakes in the reviewed game to mistakes_ once the review is done.
     void keepMistakes();
     void saveMistakes();
@@ -454,6 +465,7 @@ private:
         QString maiaTip = {};
         QString practicalTip = {};
         QString time = {};
+        QString course = {}, courseTip = {};
         QString why = {};
         QString best = {};
         bool nextBest = false; // `best` is the next best line, the move being Stockfish's best
@@ -466,6 +478,9 @@ private:
         bool loading = false; // the review has not got to it yet
     };
     Comment moveComment(int ply) const;
+    // the Course row of the game's move at `i` in a review with an opening check, with the course's arrows where the
+    // user's move left the courses
+    void addCourseFacts(Comment &comment, int i) const;
     void showComment(const Comment &comment);
     // a comment's arrows on the board, faint under the best move's: red for threats, green for defences, yellow for
     // plans; none clears only those the review or a puzzle showed. With `tried`, that move first, as a grey arrow.
@@ -689,6 +704,7 @@ private:
     QAction *viewThreat_; // Show threat's
     QAction *viewNoteArrows_;
     QAction *viewLines_;
+    QAction *courseCheck_; // the opening check against the courses at the end of a game
     // the Game menu
     QAction *newGame_;
     QAction *open_;
@@ -741,6 +757,9 @@ private:
     QWidget *timeRow_;
     QLabel *timeLabel_;
     QLabel *timeText_;
+    QWidget *courseRow_;
+    QLabel *courseLabel_;
+    QLabel *courseText_;
     QFrame *whyBox_;
     QLabel *whyIcon_;
     QLabel *why_;
@@ -896,6 +915,9 @@ private:
     bool linePreview_ = false;
     QTimer *lineTimer_; // until the opponent's next move
     std::map<std::pair<std::string, std::string>, std::optional<chess::Review>> lineReviews_;
+    // the opening check of the last game played here, and whether it has counted
+    std::optional<CourseResult> courseResult_;
+    bool courseChecked_ = false;
     QPushButton *studyButton_;
     QWidget *studyBox_;
     QGroupBox *lineBox_;

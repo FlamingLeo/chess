@@ -904,6 +904,9 @@ MainWindow::MainWindow()
     viewNoteArrows_->setToolTip(tr("Arrows for what the review's note names"));
     viewLines_ = newSwitch(tr("Stockfish's lines"), "viewLines", true);
     viewLines_->setToolTip(tr("Stockfish's best lines in the analysis box, and the best line and reply in a review"));
+    courseCheck_ = newSwitch(tr("Opening check"), "courseCheck", true);
+    courseCheck_->setToolTip(tr("At the end of a game, the opening against the courses with a line learned: a learned line left is due in "
+                                "Study today, and a due line played to its end counts as practised"));
 
     takeBack_ = new QPushButton(tr("Take back"));
     takeBack_->setObjectName("takeBack");
@@ -1100,7 +1103,8 @@ MainWindow::MainWindow()
     int captionWidth = 0;
     QLabel measure;
     measure.setFont(bold);
-    for (const QString &caption : {tr("Evaluation"), tr("Maia-3 at %1").arg(8888), tr("In practice"), tr("Time"), tr("Best"), tr("Best reply")}) {
+    for (const QString &caption :
+         {tr("Evaluation"), tr("Maia-3 at %1").arg(8888), tr("In practice"), tr("Time"), tr("Course"), tr("Best"), tr("Best reply")}) {
         measure.setText(caption);
         captionWidth = std::max(captionWidth, measure.sizeHint().width());
     }
@@ -1160,7 +1164,10 @@ MainWindow::MainWindow()
     timeText_ = new ElidedLabel;
     timeText_->setObjectName("time");
     timeRow_ = addRow(facts, "time", timeLabel_, timeText_);
-    for (QLabel *value : {maiaText_, timeText_})
+    courseText_ = new ElidedLabel;
+    courseText_->setObjectName("openingCourse");
+    courseRow_ = addRow(facts, "openingCourse", courseLabel_, courseText_);
+    for (QLabel *value : {maiaText_, timeText_, courseText_})
         value->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
 
     // why, after a mark, on two lines
@@ -1773,6 +1780,8 @@ MainWindow::MainWindow()
     QMenu *viewMenu = settingsMenu->addMenu(tr("Analysis and review"));
     viewMenu->setToolTipsVisible(true);
     viewMenu->addActions({viewBar_, viewBest_, viewThreat_, viewNoteArrows_, viewLines_});
+    viewMenu->addSeparator();
+    viewMenu->addAction(courseCheck_);
     viewMenu->menuAction()->setToolTip(tr("What the analysis board, opened games and reviews show"));
     settingsMenu->addSeparator();
     settingsMenu->addActions({keepGames_, askToSave_, askToClose_});
@@ -2158,7 +2167,8 @@ MainWindow::MainWindow()
                                                            {viewBest_, "viewBest"},
                                                            {viewThreat_, "viewThreat"},
                                                            {viewNoteArrows_, "viewNoteArrows"},
-                                                           {viewLines_, "viewLines"}};
+                                                           {viewLines_, "viewLines"},
+                                                           {courseCheck_, "courseCheck"}};
     for (auto [action, key] : switches) {
         action->setChecked(saved.value(key, action->isChecked()).toBool());
         connect(action, &QAction::toggled, this, [key](bool on) { QSettings().setValue(key, on); });
@@ -2240,6 +2250,8 @@ MainWindow::~MainWindow()
 void MainWindow::newGame(Color user, const std::string &fen, const std::vector<Move> &moves, bool wait)
 {
     keptPlay_.reset();
+    courseResult_.reset();
+    courseChecked_ = false;
     savedPgn_.clear();
     savedPlainPgn_.clear();
     stopAnalysis();
@@ -3444,14 +3456,133 @@ void MainWindow::lineFinished()
     const auto found = lineReviews_.find(key);
     lineReviews_[key] = study_ == Study::Learn || found == lineReviews_.end() ? reviewed(std::nullopt, false, today())
                                                                               : reviewed(found->second, lineWrong_ == 0 && !lineHinted_, today());
-    QStringList entries;
-    for (const auto &[name, review] : lineReviews_)
-        entries << QString::fromStdString(name.first) + '\t' + QString::fromStdString(name.second) + (review ? '\t' + reviewFields(*review) : QString());
-    QSettings().setValue("courseLines", entries);
+    saveLineReviews();
     if (courseChoice_->currentIndex() != lineCourse_)
         courseChoice_->setCurrentIndex(lineCourse_);
     const QSignalBlocker blocker(courseLines_);
     courseLines_->setCurrentItem(courseLines_->topLevelItem(lineIndex_));
+}
+
+void MainWindow::saveLineReviews()
+{
+    QStringList entries;
+    for (const auto &[name, review] : lineReviews_)
+        entries << QString::fromStdString(name.first) + '\t' + QString::fromStdString(name.second) + (review ? '\t' + reviewFields(*review) : QString());
+    QSettings().setValue("courseLines", entries);
+}
+
+// The opening of a game played here against the courses of the user's side with a line learned, once per game, with
+// Settings > Analysis and review > Opening check on: where the user's move left them, the first learned line of each
+// course there is due in Study today; a due line played to its end counts as practised without a mistake.
+void MainWindow::checkOpenings()
+{
+    if (courseChecked_ || !courseCheck_->isChecked() || puzzles_ || studying() || analysis_ || replay_)
+        return;
+    courseChecked_ = true;
+    std::vector<int> chosen;
+    for (int c = 0; c < int(courses().size()); ++c)
+        for (int l = 0; l < int(courses()[size_t(c)].lines.size()); ++l)
+            if (courses()[size_t(c)].side == user_ && learned(c, l)) {
+                chosen.push_back(c);
+                break;
+            }
+    std::string fen;
+    CourseResult result{movesFromStart(board_, fen), openingPlies_, {}, {}};
+    Board start;
+    start.setFen(fen);
+    result.follow = followCourses(courses(), chosen, user_, start, result.moves, openingPlies_);
+    if (result.follow.following.empty())
+        return;
+    const auto key = [](int c, int l) { return std::pair{courses()[size_t(c)].name, courses()[size_t(c)].lines[size_t(l)].name}; };
+    if (result.follow.left >= 0 && sideAt(result.follow.left) == user_)
+        for (const auto &[c, lines] : result.follow.leftLines)
+            for (int l : lines)
+                if (const auto found = lineReviews_.find(key(c, l)); found != lineReviews_.end()) {
+                    found->second = Review{today(), 0};
+                    result.due.push_back({c, l});
+                    break;
+                }
+    bool practised = false;
+    for (const CourseFollow::Finished &f : result.follow.finished)
+        if (const auto found = lineReviews_.find(key(f.course, f.line)); found != lineReviews_.end() && found->second && found->second->due <= today()) {
+            found->second = reviewed(found->second, true, today());
+            practised = true;
+        }
+    if (!result.due.empty() || practised)
+        saveLineReviews();
+    courseResult_ = result;
+}
+
+const MainWindow::CourseResult *MainWindow::reviewedCourses() const
+{
+    if (!reviewing_ || replay_ || !courseResult_)
+        return nullptr;
+    std::string fen;
+    return movesFromStart(board_, fen) == courseResult_->moves ? &*courseResult_ : nullptr;
+}
+
+void MainWindow::addCourseFacts(Comment &comment, int i) const
+{
+    const CourseResult *result = reviewedCourses();
+    if (!result || i < result->startPly || i - result->startPly >= int(result->follow.following.size()))
+        return;
+    const CourseFollow &follow = result->follow;
+    const auto name = [](int c) { return QString::fromStdString(courses()[size_t(c)].name); };
+    const auto lineName = [](int c, int l) { return QString::fromStdString(courses()[size_t(c)].lines[size_t(l)].name); };
+    const Board before = positionAt(i);
+    if (i == follow.left && sideAt(i) == user_) {
+        // each course's move there, its first line's, with the note and its arrows; then the lines made due
+        QStringList moves, tips;
+        for (const auto &[c, lines] : follow.leftLines) {
+            const Course &course = courses()[size_t(c)];
+            const CourseLine &line = course.lines[size_t(lines.front())];
+            Board board;
+            if (!line.fen.empty())
+                board.setFen(line.fen);
+            Move m{};
+            for (Move next : line.moves) {
+                if (positionKey(board) == positionKey(before)) {
+                    m = next;
+                    break;
+                }
+                board.makeMove(next);
+            }
+            const QString move = lineText(before, {m}, 1);
+            moves << tr("%1 %2").arg(name(c), move);
+            const std::string note = course.note(before, m);
+            tips << tr("The %1 course plays %2 here.").arg(name(c), move) + (note.empty() ? QString() : ' ' + QString::fromStdString(note));
+            for (const NoteArrow &a : course.noteArrows(before, m))
+                comment.arrows.push_back({a.color == 'R' ? ReasonArrow::Kind::Threat : a.color == 'G' ? ReasonArrow::Kind::Defence : ReasonArrow::Kind::Plan,
+                                          a.from, a.to});
+            if (follow.leftLines.size() == 1)
+                moves = QStringList{tr("%1 plays %2").arg(name(c), move)};
+        }
+        comment.course = moves.join(QStringLiteral(", "));
+        for (const auto &[c, l] : result->due)
+            tips << tr("The line \u201c%1\u201d of the %2 course is due in Study today.").arg(lineName(c, l), name(c));
+        comment.courseTip = tips.join('\n');
+    } else if (i == follow.left) {
+        QStringList names;
+        for (const auto &left : follow.leftLines)
+            names << name(left.first);
+        const QString move = lineText(before, {result->moves[size_t(i)]}, 1);
+        comment.course = tr("Maia-3 left %1").arg(names.join(QStringLiteral(", ")));
+        comment.courseTip = names.size() == 1 ? tr("%1 is not in the %2 course. Nothing is counted against you.").arg(move, names.front())
+                                              : tr("%1 is not in the courses %2. Nothing is counted against you.").arg(move, names.join(QStringLiteral(", ")));
+    } else if (const std::vector<int> &following = follow.following[size_t(i - result->startPly)]; !following.empty()) {
+        // the courses the game is in, and the lines it reached the end of
+        QStringList names, ends;
+        for (int c : following)
+            names << name(c);
+        comment.course = names.join(QStringLiteral(", "));
+        for (const CourseFollow::Finished &f : follow.finished)
+            if (f.ply == i)
+                ends << tr("The end of the line \u201c%1\u201d of the %2 course.").arg(lineName(f.course, f.line), name(f.course));
+        if (!ends.isEmpty()) {
+            comment.course = tr("%1 (end of a line)").arg(comment.course);
+            comment.courseTip = ends.join('\n');
+        }
+    }
 }
 
 // Learning, the next new line after this one, or the next if all are learned; practising, the next; mixed, another.
@@ -3807,6 +3938,7 @@ void MainWindow::play(Move m)
     if (board_.result() != Result::Ongoing) {
         rateGame();
         keepGame();
+        checkOpenings();
     }
     for (Sound s : soundsAfterMove(board_, byUser))
         sounds_->play(s);
@@ -3932,6 +4064,7 @@ void MainWindow::resign()
     resigned_ = user_;
     rateGame();
     keepGame();
+    checkOpenings();
     sounds_->play(Sound::GameEnd);
     refresh();
 }
@@ -4002,6 +4135,7 @@ void MainWindow::endByDecision()
     clearDrawOffers();
     rateGame();
     keepGame();
+    checkOpenings();
     sounds_->play(Sound::GameEnd);
     refresh();
 }
@@ -4137,6 +4271,7 @@ void MainWindow::flag(Color side)
     flagged_ = side;
     rateGame();
     keepGame();
+    checkOpenings();
     sounds_->play(Sound::GameEnd);
     refresh();
 }
@@ -6309,8 +6444,11 @@ MainWindow::Comment MainWindow::moveComment(int ply) const
         return comment;
     }
     const int i = ply - 1;
-    if (i >= int(labels_.size()) || !labels_[i])
-        return {.title = markMove(moveName(i)), .move = true, .chart = i, .loading = !evals_[size_t(i)] || !evals_[size_t(ply)]};
+    if (i >= int(labels_.size()) || !labels_[i]) {
+        Comment comment{.title = markMove(moveName(i)), .move = true, .chart = i, .loading = !evals_[size_t(i)] || !evals_[size_t(ply)]};
+        addCourseFacts(comment, i);
+        return comment;
+    }
     const Label label = *labels_[i];
     const Move played = positionAt(ply).lastMove();
     const EngineLine &best = evals_[i]->front();
@@ -6333,6 +6471,7 @@ MainWindow::Comment MainWindow::moveComment(int ply) const
         const std::optional<double> took = moveSeconds(i);
         comment.time = took ? tr("%1, %2 left").arg(durationText(*took), left) : tr("%1 left").arg(left);
     }
+    addCourseFacts(comment, i);
     // how often players of the mover's rating play the move, and Stockfish's best one, by Maia-3
     if (maiaScores_ && i < int(maiaScores_->chances.size())) {
         const MoveChances &chances = maiaScores_->chances[size_t(i)];
@@ -6498,6 +6637,7 @@ void MainWindow::showComment(const Comment &comment)
     const bool phases = !comment.phases.empty();
     const bool maiaRows = reviewing_ && maiaReviewInstalled_;
     const bool timeRow = replay_ || reviewing_ ? !clocks_.empty() : baseMs_ > 0;
+    const bool courseRow = reviewedCourses() != nullptr;
     // the tabs in a review with Maia-3, the moves by rating for the game's moves where chosen
     const bool chart = maiaRows && comment.chart >= 0;
     {
@@ -6508,7 +6648,7 @@ void MainWindow::showComment(const Comment &comment)
     const bool byRating = commentTabs_->currentIndex() == 1;
     // "Loading…" in the sections' place until the review has got to the shown position
     const bool loading = comment.loading || (byRating && byRatingLoading(comment.chart));
-    sizeComment(1 + (maiaRows ? 2 : 0) + (timeRow ? 1 : 0), maiaRows);
+    sizeComment(1 + (maiaRows ? 2 : 0) + (timeRow ? 1 : 0) + (courseRow ? 1 : 0), maiaRows);
     // at the start the evaluation's row, the best line's without its reply where there is one, and the phases between
     const bool linesShown = !reviewing_ || viewLines_->isChecked();
     const bool startBest = phases && !comment.best.isEmpty() && linesShown;
@@ -6521,6 +6661,7 @@ void MainWindow::showComment(const Comment &comment)
                                                 {maiaRow_, maiaRows && !phases},
                                                 {practicalRow_, maiaRows && !phases},
                                                 {timeRow_, timeRow && !phases},
+                                                {courseRow_, courseRow && !phases},
                                                 {factsBox_, !byRating && !loading},
                                                 {whyBox_, !phases && !byRating && !loading},
                                                 {bestBox_, (!phases || startBest) && linesShown && !byRating && !loading},
@@ -6566,6 +6707,10 @@ void MainWindow::showComment(const Comment &comment)
         label->setToolTip(comment.practicalTip);
     caption(timeLabel_, tr("Time"), !comment.time.isEmpty());
     timeText_->setText(comment.time.isEmpty() ? none : comment.time);
+    caption(courseLabel_, tr("Course"), !comment.course.isEmpty());
+    courseText_->setText(comment.course.isEmpty() ? none : comment.course);
+    for (QLabel *label : {courseLabel_, courseText_})
+        label->setToolTip(comment.courseTip);
     // why, or a dim line saying there is none
     why_->setText(comment.why.isEmpty() ? dimText(tr("No information available")) : richText(comment.why, textLook(why_, base)));
     loading_->setText(dimText(tr("Loading…")));

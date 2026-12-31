@@ -225,4 +225,72 @@ std::string readCourses(const std::string &text, std::vector<Course> &courses)
     return finished(true);
 }
 
+CourseFollow followCourses(const std::vector<Course> &courses, const std::vector<int> &chosen, Color side, Board start,
+                           const std::vector<Move> &moves, int startPly)
+{
+    // each chosen course's positions: the lines with a move from each, and those that end in each
+    struct Positions {
+        std::unordered_map<std::string, std::vector<int>> moving, ending;
+    };
+    std::vector<Positions> positions(chosen.size());
+    for (size_t c = 0; c < chosen.size(); ++c) {
+        const Course &course = courses[size_t(chosen[c])];
+        for (int l = 0; l < int(course.lines.size()); ++l) {
+            const CourseLine &line = course.lines[size_t(l)];
+            Board board;
+            if (!line.fen.empty())
+                board.setFen(line.fen);
+            for (Move m : line.moves) {
+                std::vector<int> &lines = positions[c].moving[positionKey(board)];
+                if (lines.empty() || lines.back() != l)
+                    lines.push_back(l);
+                board.makeMove(m);
+            }
+            positions[c].ending[positionKey(board)].push_back(l);
+        }
+    }
+    // the game's positions from startPly on with the side to move in each, and the courses that have each
+    std::vector<std::string> keys;
+    std::vector<Color> movers;
+    for (int i = 0; i <= int(moves.size()); ++i) {
+        if (i >= startPly) {
+            keys.push_back(positionKey(start));
+            movers.push_back(start.sideToMove());
+        }
+        if (i < int(moves.size()))
+            start.makeMove(moves[size_t(i)]);
+    }
+    std::vector<std::vector<int>> having(keys.size());
+    for (size_t k = 0; k < keys.size(); ++k)
+        for (size_t c = 0; c < chosen.size(); ++c)
+            if (positions[c].moving.count(keys[k]) || positions[c].ending.count(keys[k]))
+                having[k].push_back(chosen[c]);
+    // nothing unless one of the side's moves kept the game in a course
+    bool entered = false;
+    for (size_t k = 0; k + 1 < keys.size(); ++k)
+        entered = entered || (movers[k] == side && !having[k + 1].empty());
+    if (!entered)
+        return {};
+    CourseFollow follow;
+    follow.following.assign(having.begin() + 1, having.end());
+    // the last position in a course: left there where a course has a move for it and the game went on
+    int lastIn = 0;
+    for (int k = 0; k < int(keys.size()); ++k)
+        if (!having[size_t(k)].empty())
+            lastIn = k;
+    if (lastIn + 1 < int(keys.size()))
+        for (size_t c = 0; c < chosen.size(); ++c)
+            if (const auto found = positions[c].moving.find(keys[size_t(lastIn)]); found != positions[c].moving.end())
+                follow.leftLines.push_back({chosen[c], found->second});
+    if (!follow.leftLines.empty())
+        follow.left = startPly + lastIn;
+    // the lines whose last position the game reached
+    for (size_t k = 1; k < keys.size(); ++k)
+        for (size_t c = 0; c < chosen.size(); ++c)
+            if (const auto found = positions[c].ending.find(keys[k]); found != positions[c].ending.end())
+                for (int l : found->second)
+                    follow.finished.push_back({startPly + int(k) - 1, chosen[c], l});
+    return follow;
+}
+
 } // namespace chess

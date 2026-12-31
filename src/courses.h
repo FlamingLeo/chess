@@ -2,6 +2,7 @@
 
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "board.h"
@@ -40,6 +41,25 @@ struct Course {
     // the arrows of that note, none if it has none
     std::vector<NoteArrow> noteArrows(const Board &board, Move move) const;
 };
+
+// How a game followed the courses chosen (by index), by position, so that another order of moves counts too: from
+// the move at `startPly` on, the courses that have the position after each move; the move after which the game was
+// in none of them again, where a course had a move for the position before it, with those courses and their lines
+// through that position in course order; and the lines whose last position the game reached, with the move that
+// reached it. Nothing where none of `side`'s moves kept the game in a course.
+struct CourseFollow {
+    struct Finished {
+        int ply;
+        int course;
+        int line;
+    };
+    std::vector<std::vector<int>> following; // by move from startPly
+    int left = -1;
+    std::vector<std::pair<int, std::vector<int>>> leftLines;
+    std::vector<Finished> finished;
+};
+CourseFollow followCourses(const std::vector<Course> &courses, const std::vector<int> &chosen, Color side, Board start,
+                           const std::vector<Move> &moves, int startPly);
 
 // Reads courses written as in courses/courses.txt into `courses`. Returns "" on success, otherwise what is wrong
 // and on which row.
