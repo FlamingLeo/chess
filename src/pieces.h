@@ -9,9 +9,12 @@ class QPainter;
 
 namespace chess {
 
-// The piece sets in pieces/, each a folder with a drawing (SVG) or an image (PNG or WebP) of each piece, as "wp.svg"
-// for the white pawn: the sets with all twelve, by folder name.
+// The piece sets in pieces/, then the imported ones, each a folder with a drawing (SVG) or an image (PNG or WebP) of
+// each piece, as "wp.svg" for the white pawn: the sets with all twelve, by folder name.
 QStringList pieceSets();
+// Copies the set in `folder` into the imported ones, named after the folder, in place of an earlier set of that name;
+// a set drawn already is drawn again. Returns why it failed, empty if it did not.
+QString importPieces(const QString &folder);
 // the set the pieces are drawn from, cburnett at first; a name not in pieceSets() is left out
 QString pieceSet();
 void setPieceSet(const QString &name);

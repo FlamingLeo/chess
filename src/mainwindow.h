@@ -37,6 +37,7 @@ class QFrame;
 class QGroupBox;
 class QLabel;
 class QLineEdit;
+class QMenu;
 class QPushButton;
 class QRadioButton;
 class QStackedWidget;
@@ -130,6 +131,11 @@ private:
     void puzzlesClicked();
     void fillPuzzleFilters();
     void showDifficultyRanges();
+    // Settings > Sound set: Built-in, the imported sets, then Import sounds…; the saved set ticked, or Built-in
+    // without it
+    void fillSoundSets();
+    // imports the sound set in `folder` and chooses it; returns why it failed, empty if it did not
+    QString importSoundSet(const QString &folder);
     // Settings > Reset progress…: deletes the kinds of progress ticked in a dialog
     void resetProgress();
     void nextPuzzle();
@@ -695,6 +701,8 @@ private:
     QAction *humanTime_;
     QAction *drawsResign_;
     QAction *sound_;
+    QMenu *soundSetMenu_;
+    QActionGroup *soundSet_; // each set's name as data, empty for the built-in sounds
     QAction *pieceIcons_;
     QAction *activityTitle_;
     QAction *boardLook_;

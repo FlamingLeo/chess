@@ -21,9 +21,15 @@ constexpr int notifyAfterMs = 2000;
 // castling or a plain move, whichever comes first, then game end if the move ended the game.
 std::vector<Sound> soundsAfterMove(chess::Board &board, bool byUser);
 
-// The sound's clip from sounds/, decoded when the program was built: 16-bit samples at SoundRate,
-// SoundChannels interleaved.
-std::vector<qint16> soundClip(Sound sound);
+// The sound's clip from the imported sound set `set`, or else from sounds/, decoded when the program was built:
+// 16-bit samples at SoundRate, SoundChannels interleaved.
+std::vector<qint16> soundClip(Sound sound, const QString &set = {});
+// the imported sound sets, each a folder of the clips it has, by name
+QStringList soundSets();
+// Converts the files in `folder` named after the sounds (as "capture.mp3"), of any format ffmpeg reads, into an
+// imported sound set named after the folder, in place of an earlier set of that name. Returns why it failed, empty
+// if it did not.
+QString importSounds(const QString &folder);
 
 // Mixes the sounds started so far into one 16-bit stream, silence when there are none.
 class SoundMixer : public QObject {
@@ -33,6 +39,9 @@ public:
     explicit SoundMixer(QObject *parent = nullptr);
 
     void start(Sound sound);
+    // the clips of the imported sound set, or for an empty name the built-in ones; a sound playing goes on with the
+    // new clip
+    void setSoundSet(const QString &set);
     // the next `count` samples
     void mix(qint16 *out, size_t count);
 
@@ -83,6 +92,7 @@ public:
 
     void play(Sound sound);
     void setEnabled(bool enabled) { enabled_ = enabled; }
+    void setSoundSet(const QString &set);
 
 private:
     SoundMixer *mixer_;

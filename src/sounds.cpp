@@ -1,11 +1,18 @@
 #include "sounds.h"
 
+#include <QCoreApplication>
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
+#include <QProcess>
+#include <QTemporaryDir>
 #include <QtEndian>
 #include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <pulse/pulseaudio.h>
+
+#include "imports.h"
 
 using namespace chess;
 
@@ -27,11 +34,15 @@ std::vector<Sound> soundsAfterMove(Board &board, bool byUser)
     return sounds;
 }
 
-std::vector<qint16> soundClip(Sound sound)
+// the sounds' names, as their files'
+static const char *const soundNames[SoundCount] = {"move-self", "move-opponent", "capture", "castle",  "promote",    "move-check",
+                                                   "game-start", "game-end",     "illegal", "premove", "tenseconds", "notify"};
+
+std::vector<qint16> soundClip(Sound sound, const QString &set)
 {
-    static const char *const names[SoundCount] = {"move-self", "move-opponent", "capture",  "castle",  "promote",   "move-check",
-                                                  "game-start", "game-end",      "illegal", "premove", "tenseconds", "notify"};
-    QFile file(QString(":/sounds/%1.pcm").arg(names[int(sound)]));
+    QFile file(QStringLiteral("%1/%2/%3.pcm").arg(importFolder(QStringLiteral("sounds")), set, QLatin1String(soundNames[int(sound)])));
+    if (set.isEmpty() || !file.exists())
+        file.setFileName(QStringLiteral(":/sounds/%1.pcm").arg(QLatin1String(soundNames[int(sound)])));
     if (!file.open(QIODevice::ReadOnly))
         return {};
     const QByteArray bytes = file.readAll();
@@ -45,6 +56,79 @@ SoundMixer::SoundMixer(QObject *parent)
 {
     for (int i = 0; i < SoundCount; ++i)
         clips_[i] = soundClip(Sound(i));
+}
+
+QStringList soundSets()
+{
+    QStringList sets;
+    const QDir folder(importFolder(QStringLiteral("sounds")));
+    for (const QString &set : folder.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name))
+        if (std::any_of(std::begin(soundNames), std::end(soundNames), [&](const char *name) { return QFile::exists(QStringLiteral("%1/%2/%3.pcm").arg(folder.path(), set, QLatin1String(name))); }))
+            sets << set;
+    return sets;
+}
+
+QString importSounds(const QString &folder)
+{
+    const QString name = QDir(folder).dirName();
+    if (name.isEmpty() || name.startsWith('.'))
+        return QCoreApplication::translate("Sounds", "%1 cannot be a sound set's name. Rename the folder and import it again.").arg(folder);
+    const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+    if (ffmpeg.isEmpty())
+        return QCoreApplication::translate("Sounds", "Importing sounds needs ffmpeg to convert them. Install ffmpeg with your package manager.");
+    // the files named after the sounds
+    std::vector<std::pair<int, QString>> found;
+    const QFileInfoList files = QDir(folder).entryInfoList(QDir::Files, QDir::Name);
+    for (int i = 0; i < SoundCount; ++i)
+        for (const QFileInfo &file : files)
+            if (file.completeBaseName() == QLatin1String(soundNames[i])) {
+                found.emplace_back(i, file.filePath());
+                break;
+            }
+    if (found.empty()) {
+        QStringList names;
+        for (const char *name : soundNames)
+            names << QLatin1String(name);
+        return QCoreApplication::translate("Sounds", "No sounds found. Sound files are named after the game's sounds: %1.").arg(names.join(QStringLiteral(", ")));
+    }
+    // each converted into a new folder, which then takes the place of an earlier set of the name
+    const QDir sounds(importFolder(QStringLiteral("sounds")));
+    if (!sounds.mkpath(QStringLiteral(".")))
+        return QCoreApplication::translate("Sounds", "The folder %1 could not be made.").arg(sounds.path());
+    QTemporaryDir converted(sounds.filePath(QStringLiteral(".import-XXXXXX")));
+    if (!converted.isValid())
+        return QCoreApplication::translate("Sounds", "The folder %1 could not be made.").arg(sounds.path());
+    for (const auto &[i, file] : found) {
+        const QString out = converted.filePath(QLatin1String(soundNames[i]) + QStringLiteral(".pcm"));
+        QProcess ffmpegRun;
+        ffmpegRun.start(ffmpeg, {"-v", "error", "-y", "-i", file, "-f", "s16le", "-ac", QString::number(SoundChannels), "-ar", QString::number(SoundRate), out});
+        const bool finished = ffmpegRun.waitForFinished(30000);
+        if (!finished) {
+            ffmpegRun.kill();
+            ffmpegRun.waitForFinished();
+        }
+        if (!finished || ffmpegRun.exitStatus() != QProcess::NormalExit || ffmpegRun.exitCode() != 0 || QFileInfo(out).size() == 0) {
+            QString why = QString::fromLocal8Bit(ffmpegRun.readAllStandardError()).trimmed().section('\n', 0, 0);
+            if (why.isEmpty())
+                why = finished ? QCoreApplication::translate("Sounds", "no sound found") : ffmpegRun.errorString();
+            return QCoreApplication::translate("Sounds", "%1 could not be converted: %2").arg(QFileInfo(file).fileName(), why);
+        }
+    }
+    const QString set = sounds.filePath(name);
+    QDir(set).removeRecursively();
+    if (!QDir().rename(converted.path(), set))
+        return QCoreApplication::translate("Sounds", "The folder %1 could not be made.").arg(set);
+    converted.setAutoRemove(false);
+    return {};
+}
+
+void SoundMixer::setSoundSet(const QString &set)
+{
+    std::array<std::vector<qint16>, SoundCount> clips;
+    for (int i = 0; i < SoundCount; ++i)
+        clips[size_t(i)] = soundClip(Sound(i), set);
+    std::lock_guard lock(mutex_);
+    clips_.swap(clips);
 }
 
 void SoundMixer::start(Sound sound)
@@ -325,6 +409,11 @@ Sounds::~Sounds()
 {
     // stop the output before the mixer goes
     delete feed_;
+}
+
+void Sounds::setSoundSet(const QString &set)
+{
+    mixer_->setSoundSet(set);
 }
 
 void Sounds::play(Sound sound)

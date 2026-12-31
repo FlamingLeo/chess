@@ -1,9 +1,12 @@
 #include "pieces.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QImage>
 #include <QPainter>
+#include <QTemporaryDir>
 #include <QSvgRenderer>
 #include <algorithm>
 #include <array>
@@ -11,6 +14,7 @@
 #include <vector>
 
 #include "board.h"
+#include "imports.h"
 
 namespace chess {
 
@@ -38,22 +42,28 @@ struct Art {
     bool isNull() const { return !drawing && image.isNull(); }
 };
 
-// a set's file of a piece, in one of the formats; empty without one
-QString pieceFile(const QString &set, int piece)
+// the file of a piece in `folder`, in one of the formats; empty without one
+QString fileIn(const QString &folder, int piece)
 {
     for (const char *format : formats) {
-        const QString path = QStringLiteral(":/pieces/%1/%2.%3").arg(set, fileName(piece), QLatin1String(format));
+        const QString path = QStringLiteral("%1/%2.%3").arg(folder, fileName(piece), QLatin1String(format));
         if (QFile::exists(path))
             return path;
     }
     return {};
 }
 
-// A set's picture of a piece, null without a file or for a broken one; an image in full colour, since the files may
-// have palettes, and scaling keeps the palette, dithering the edges
-Art loadArt(const QString &set, int piece)
+// a set's file of a piece, built in or imported; empty without one
+QString pieceFile(const QString &set, int piece)
 {
-    const QString file = pieceFile(set, piece);
+    const QString builtIn = fileIn(QStringLiteral(":/pieces/") + set, piece);
+    return builtIn.isEmpty() ? fileIn(importFolder(QStringLiteral("pieces")) + '/' + set, piece) : builtIn;
+}
+
+// A piece's picture from its file, null without a file or for a broken one; an image in full colour, since the files
+// may have palettes, and scaling keeps the palette, dithering the edges
+Art loadArt(const QString &file)
+{
     Art art;
     if (file.endsWith(QStringLiteral(".svg"))) {
         auto drawing = std::make_shared<QSvgRenderer>(file);
@@ -102,7 +112,7 @@ const std::array<Art, 16> &arts()
     Drawn &d = drawn();
     if (d.arts[allPieces[0]].isNull())
         for (int piece : allPieces)
-            d.arts[piece] = loadArt(d.set, piece);
+            d.arts[piece] = loadArt(pieceFile(d.set, piece));
     return d.arts;
 }
 
@@ -119,13 +129,12 @@ QSize scaledSize(QSizeF shape, int pixels, bool standing)
 
 QStringList pieceSets()
 {
-    static const QStringList sets = [] {
-        QStringList out;
-        for (const QString &set : QDir(QStringLiteral(":/pieces")).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name))
-            if (std::all_of(std::begin(allPieces), std::end(allPieces), [&set](int piece) { return !pieceFile(set, piece).isEmpty(); }))
-                out << set;
-        return out;
-    }();
+    // the built-in sets, then the imported ones
+    QStringList sets;
+    for (const QDir &folder : {QDir(QStringLiteral(":/pieces")), QDir(importFolder(QStringLiteral("pieces")))})
+        for (const QString &set : folder.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name))
+            if (!sets.contains(set) && std::all_of(std::begin(allPieces), std::end(allPieces), [&set](int piece) { return !pieceFile(set, piece).isEmpty(); }))
+                sets << set;
     return sets;
 }
 
@@ -141,9 +150,49 @@ void setPieceSet(const QString &name)
     drawn() = Drawn{name, {}, {}};
 }
 
+QString importPieces(const QString &folder)
+{
+    const QString set = QDir(folder).dirName();
+    if (set.isEmpty() || set.startsWith('.'))
+        return QCoreApplication::translate("Pieces", "%1 cannot be a piece set's name. Rename the folder and import it again.").arg(folder);
+    if (QDir(QStringLiteral(":/pieces/") + set).exists())
+        return QCoreApplication::translate("Pieces", "%1 is the name of a built-in set. Rename the folder and import it again.").arg(set);
+    // a picture of each piece that the game can read
+    QStringList files, missing;
+    for (int piece : allPieces) {
+        const QString file = fileIn(folder, piece);
+        if (file.isEmpty())
+            missing << fileName(piece);
+        else if (loadArt(file).isNull())
+            return QCoreApplication::translate("Pieces", "%1 is not a picture the game can read.").arg(QFileInfo(file).fileName());
+        files << file;
+    }
+    if (!missing.isEmpty())
+        return QCoreApplication::translate("Pieces", "Pictures missing: %1. A piece set is a folder with wp, wn, wb, wr, wq, wk, bp, bn, bb, br, bq and bk, "
+                                                     "each as an SVG, PNG or WebP file.")
+            .arg(missing.join(QStringLiteral(", ")));
+    // copied into a new folder, which then takes the place of an earlier set of the name
+    const QDir sets(importFolder(QStringLiteral("pieces")));
+    if (!sets.mkpath(QStringLiteral(".")))
+        return QCoreApplication::translate("Pieces", "The folder %1 could not be made.").arg(sets.path());
+    QTemporaryDir copied(sets.filePath(QStringLiteral(".import-XXXXXX")));
+    if (!copied.isValid())
+        return QCoreApplication::translate("Pieces", "The folder %1 could not be made.").arg(sets.path());
+    for (const QString &file : files)
+        if (!QFile::copy(file, copied.filePath(QFileInfo(file).fileName())))
+            return QCoreApplication::translate("Pieces", "%1 could not be copied.").arg(file);
+    QDir(sets.filePath(set)).removeRecursively();
+    if (!QDir().rename(copied.path(), sets.filePath(set)))
+        return QCoreApplication::translate("Pieces", "The folder %1 could not be made.").arg(sets.filePath(set));
+    copied.setAutoRemove(false);
+    if (set == drawn().set)
+        drawn() = Drawn{set, {}, {}};
+    return {};
+}
+
 QImage pieceImage(const QString &set, int piece, int pixels)
 {
-    const Art art = loadArt(set, piece);
+    const Art art = loadArt(pieceFile(set, piece));
     if (art.isNull() || pixels <= 0)
         return {};
     return drawnArt(art, scaledSize(art.size(), pixels, false));

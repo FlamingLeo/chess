@@ -912,6 +912,8 @@ MainWindow::MainWindow()
         return action;
     };
     sound_ = newSwitch(tr("Sound"), "sound", true);
+    soundSet_ = new QActionGroup(this);
+    soundSet_->setObjectName("soundSet");
     pieceIcons_ = newSwitch(tr("Piece icons in moves"), "pieceIcons", false);
     pieceIcons_->setToolTip(tr("Show pieces as images instead of letters"));
     activityTitle_ = newSwitch(tr("Activity in the window title"), "activityTitle", true);
@@ -1806,7 +1808,12 @@ MainWindow::MainWindow()
     quit->setShortcut(QKeySequence::Quit);
     QMenu *settingsMenu = menuBar->addMenu(tr("&Settings"));
     settingsMenu->setToolTipsVisible(true);
-    settingsMenu->addActions({boardLook_, sound_, pieceIcons_, activityTitle_});
+    settingsMenu->addActions({boardLook_, sound_});
+    soundSetMenu_ = settingsMenu->addMenu(tr("Sound set"));
+    soundSetMenu_->setObjectName("soundSetMenu");
+    soundSetMenu_->setToolTipsVisible(true);
+    soundSetMenu_->menuAction()->setToolTip(tr("The built-in sounds or imported ones"));
+    settingsMenu->addActions({pieceIcons_, activityTitle_});
     QMenu *animationMenu = settingsMenu->addMenu(tr("Animation"));
     animationMenu->addActions(animation_->actions());
     animationMenu->menuAction()->setToolTip(tr("How fast pieces slide"));
@@ -1909,6 +1916,11 @@ MainWindow::MainWindow()
     connect(view_, &BoardView::illegalDrop, this, [this] { sounds_->play(Sound::Illegal); });
     connect(animation_, &QActionGroup::triggered, this, [this](QAction *choice) { view_->setAnimationMs(choice->data().toInt()); });
     connect(sound_, &QAction::toggled, this, [this](bool on) { sounds_->setEnabled(on); });
+    connect(soundSet_, &QActionGroup::triggered, this, [this](QAction *choice) {
+        const QString set = choice->data().toString();
+        sounds_->setSoundSet(set);
+        QSettings().setValue("soundSet", set);
+    });
     connect(activityTitle_, &QAction::toggled, this, &MainWindow::refresh);
     connect(pieceIcons_, &QAction::toggled, this, [this, moveDelegate](bool on) {
         moveDelegate->pieceIcons = on;
@@ -2216,6 +2228,8 @@ MainWindow::MainWindow()
         action->setChecked(saved.value(key, action->isChecked()).toBool());
         connect(action, &QAction::toggled, this, [key](bool on) { QSettings().setValue(key, on); });
     }
+    fillSoundSets();
+    sounds_->setSoundSet(soundSet_->checkedAction()->data().toString());
     connect(keepGames_, &QAction::toggled, this, [this] {
         if (insights_)
             insights_->reload();
@@ -2531,6 +2545,45 @@ void MainWindow::fillPuzzleFilters()
     }
     // the openings once ticked to pick puzzles by
     QSettings().remove("puzzleOpening");
+}
+
+void MainWindow::fillSoundSets()
+{
+    const QString saved = QSettings().value("soundSet").toString();
+    QStringList sets = soundSets();
+    sets.prepend(QString());
+    for (QAction *action : soundSet_->actions())
+        delete action;
+    soundSetMenu_->clear();
+    for (const QString &set : sets) {
+        QAction *action = soundSet_->addAction(set.isEmpty() ? tr("Built-in") : shownName(set));
+        action->setCheckable(true);
+        action->setData(set);
+        action->setChecked(set == saved || (set.isEmpty() && !sets.contains(saved)));
+    }
+    soundSetMenu_->addActions(soundSet_->actions());
+    soundSetMenu_->addSeparator();
+    QAction *import = soundSetMenu_->addAction(tr("Import sounds…"), this, [this] {
+        const QString folder = QFileDialog::getExistingDirectory(this, tr("Import sounds"));
+        if (const QString error = folder.isEmpty() ? QString() : importSoundSet(folder); !error.isEmpty())
+            QMessageBox::warning(this, tr("Import sounds"), error);
+    });
+    import->setObjectName("importSounds");
+    import->setToolTip(tr("Add a sound set: a folder of sound files named after the sounds, as capture.mp3"));
+}
+
+QString MainWindow::importSoundSet(const QString &folder)
+{
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const QString error = importSounds(folder);
+    QApplication::restoreOverrideCursor();
+    if (!error.isEmpty())
+        return error;
+    const QString set = QDir(folder).dirName();
+    QSettings().setValue("soundSet", set);
+    sounds_->setSoundSet(set);
+    fillSoundSets();
+    return {};
 }
 
 void MainWindow::resetProgress()

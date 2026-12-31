@@ -3,6 +3,8 @@
 #include <QApplication>
 #include <QDir>
 #include <QEasingCurve>
+#include <QFile>
+#include <QFileInfo>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -15,6 +17,7 @@
 
 #include "badges.h"
 #include "clock.h"
+#include "imports.h"
 #include "pieces.h"
 
 using namespace chess;
@@ -196,12 +199,54 @@ const std::vector<BoardView::Colors> &BoardView::colorPresets()
     return presets;
 }
 
+// the imported images' file types, as their extensions
+static const QStringList imageTypes = {QStringLiteral("png"), QStringLiteral("jpg"), QStringLiteral("jpeg"), QStringLiteral("webp")};
+
 QStringList BoardView::boardImages()
 {
     QStringList names;
     for (const QString &file : QDir(QStringLiteral(":/boards")).entryList({QStringLiteral("*.webp")}, QDir::Files, QDir::Name))
         names << file.chopped(5);
+    for (const QFileInfo &file : QDir(importFolder(QStringLiteral("boards"))).entryInfoList(QDir::Files, QDir::Name))
+        if (imageTypes.contains(file.suffix().toLower()) && !names.contains(file.completeBaseName()))
+            names << file.completeBaseName();
     return names;
+}
+
+QString BoardView::boardImageFile(const QString &name)
+{
+    if (const QString builtIn = QStringLiteral(":/boards/%1.webp").arg(name); QFile::exists(builtIn))
+        return builtIn;
+    for (const QFileInfo &file : QDir(importFolder(QStringLiteral("boards"))).entryInfoList(QDir::Files, QDir::Name))
+        if (file.completeBaseName() == name && imageTypes.contains(file.suffix().toLower()))
+            return file.filePath();
+    return {};
+}
+
+QString BoardView::importBoardImage(const QString &file)
+{
+    const QFileInfo info(file);
+    const QString name = info.completeBaseName(), type = info.suffix().toLower();
+    if (QFile::exists(QStringLiteral(":/boards/%1.webp").arg(name)))
+        return tr("%1 is the name of a built-in board. Rename the file and import it again.").arg(name);
+    if (name.isEmpty() || name.startsWith('.'))
+        return tr("%1 cannot be a board's name. Rename the file and import it again.").arg(info.fileName());
+    if (!imageTypes.contains(type) || QImage(file).isNull())
+        return tr("%1 is not an image the game can read: a PNG, JPEG or WebP file.").arg(info.fileName());
+    // copied under a hidden name, which then takes the place of an earlier image of the name
+    QDir folder(importFolder(QStringLiteral("boards")));
+    const QString copied = folder.filePath(QStringLiteral(".import.") + type);
+    QFile::remove(copied);
+    if (!folder.mkpath(QStringLiteral(".")) || !QFile::copy(file, copied))
+        return tr("%1 could not be copied.").arg(file);
+    for (const QFileInfo &old : folder.entryInfoList(QDir::Files))
+        if (old.completeBaseName() == name)
+            folder.remove(old.fileName());
+    if (!folder.rename(copied, name + '.' + type))
+        return tr("%1 could not be copied.").arg(file);
+    if (squares().image == name)
+        setBoardImage(name);
+    return {};
 }
 
 QString BoardView::boardImage()
@@ -211,7 +256,7 @@ QString BoardView::boardImage()
 
 bool BoardView::setBoardImage(const QString &name)
 {
-    const QImage source = QImage(QStringLiteral(":/boards/%1.webp").arg(name)).convertToFormat(QImage::Format_RGB32);
+    const QImage source = QImage(boardImageFile(name)).convertToFormat(QImage::Format_RGB32);
     if (source.isNull())
         return false;
     // the average colours of its light squares and of its dark ones, from every other pixel

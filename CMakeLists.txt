@@ -47,6 +47,7 @@ add_executable(chess
     src/movetext.cpp src/movetext.h
     src/sounds.cpp src/sounds.h
     src/boardlook.cpp src/boardlook.h
+    src/imports.h
 )
 target_link_libraries(chess PRIVATE PkgConfig::PULSE Qt6::Widgets Qt6::Svg)
 
