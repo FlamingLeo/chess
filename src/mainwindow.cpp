@@ -5655,7 +5655,7 @@ bool MainWindow::trickyCandidate(const Board &board, Move move, std::optional<La
 bool MainWindow::threatsSearching() const
 {
     for (size_t i = 0; i < threatAsked_.size(); ++i)
-        if (threatAsked_[i] && !threatEvals_[i])
+        if ((threatAsked_[i] && !threatEvals_[i]) || (i < bestThreatAsked_.size() && bestThreatAsked_[i] && !bestThreatEvals_[i]))
             return true;
     return false;
 }

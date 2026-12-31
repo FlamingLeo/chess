@@ -84,7 +84,7 @@ public:
     std::optional<int> ratingEstimate(chess::Color side) const { return ratings_[side]; }
     // Stockfish is scoring Maia-3's likely moves for the practical chances and the moves by rating
     bool practicalScoring() const;
-    // Stockfish is searching what good moves threaten
+    // Stockfish is searching what good moves threaten, or the best moves in place of tricky ones
     bool threatsSearching() const;
     // A branch of the review: moves played from the game's position after branchPly moves in place of the game's next
     // move, -1 without one; the branch's moves shown, 0 while the game's position is; where the list shows a move of
