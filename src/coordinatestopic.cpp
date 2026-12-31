@@ -234,8 +234,12 @@ void CoordinatesTopic::start()
 {
     started_ = true;
     wasFlipped_ = view_->flipped();
-    phase_ = Phase::Idle;
     rings_.clear();
+    // the round left before goes on
+    if (phase_ == Phase::Running) {
+        roundClock_.start();
+        clock_->start();
+    }
     view_->setEditing(true);
     view_->setMovable({});
     view_->setCoordinatesShown(false);
@@ -251,7 +255,8 @@ void CoordinatesTopic::stop()
     if (!started_)
         return;
     started_ = false;
-    phase_ = Phase::Idle;
+    if (phase_ == Phase::Running)
+        pausedMs_ = roundElapsed();
     clock_->stop();
     feedback_->stop();
     rings_.clear();
@@ -288,7 +293,7 @@ StatusText CoordinatesTopic::status() const
     case Phase::Learned:
         return {tr("Drill learned"), {tr("Next: practise against the clock.")}, StatusTone::Good, QStringLiteral("\u2713")};
     case Phase::Running: {
-        const int left = int((roundMs_ - roundClock_.elapsed() + 999) / 1000);
+        const int left = int((roundMs_ - roundElapsed() + 999) / 1000);
         return {drillName(drill_), {tr("Score %1 · %2 s left").arg(score_).arg(std::max(left, 0))}, StatusTone::Good, {}, side};
     }
     case Phase::Over:
@@ -343,6 +348,7 @@ void CoordinatesTopic::practise()
     rings_.clear();
     asked_ = -1;
     showNote(QString());
+    pausedMs_ = 0;
     roundClock_.start();
     clock_->start();
     ask();
@@ -450,7 +456,7 @@ void CoordinatesTopic::tick()
 {
     if (phase_ != Phase::Running)
         return;
-    if (roundClock_.elapsed() < roundMs_) {
+    if (roundElapsed() < roundMs_) {
         emit changed();
         return;
     }

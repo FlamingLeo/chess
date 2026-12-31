@@ -31,6 +31,7 @@ public:
     QWidget *chooser() const override { return chooser_; }
     QWidget *sheet() const override { return sheet_; }
     void start() override;
+    // Leaves the drill as it is for the next start(), the round's clock stopped.
     void stop() override;
     StatusText status() const override;
     QString progress() const override;
@@ -86,7 +87,9 @@ private:
     bool sheetShown_ = false;
     QTimer *clock_;    // shows the time left of a round
     QTimer *feedback_; // takes the rings of the last answer away
-    QElapsedTimer roundClock_;
+    QElapsedTimer roundClock_; // since the round began or went on after another tab
+    qint64 pausedMs_ = 0;      // the round's time before it was left for another tab
+    qint64 roundElapsed() const { return pausedMs_ + roundClock_.elapsed(); }
     int roundMs_ = 30000;
     bool started_ = false;
     bool wasFlipped_ = false; // the board, before start()

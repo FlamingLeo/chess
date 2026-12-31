@@ -116,7 +116,7 @@ python3 puzzles/select.py lichess_db_puzzle.csv.zst puzzles/puzzles.qz
 
 ## Study
 
-**Study** has topics, chosen in the **Topic** list at the top of the box at the bottom: **Openings**, **Checkmates** and **Coordinates**. The topic is kept for the next run. **Play** goes back to the game in Play. A line or checkmate stage left for another tab or topic is there again as it was. A line left for another tab or topic is there again as it was.
+**Study** has topics, chosen in the **Topic** list at the top of the box at the bottom: **Openings**, **Checkmates** and **Coordinates**. The topic is kept for the next run. **Play** goes back to the game in Play. A line, checkmate stage or coordinates drill left for another tab or topic is there again as it was, a round against the clock with its clock stopped meanwhile.
 
 ### Openings
 
