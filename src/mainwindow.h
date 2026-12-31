@@ -150,7 +150,7 @@ private:
         std::vector<chess::Move> moves;
         bool failed = false, hinted = false, done = false, solution = false, lastWrong = false, review = false, noneMissed = false;
         int hint = 0;
-        std::optional<WrongTry> wrongTry;
+        std::optional<WrongTry> wrongTry = std::nullopt;
     };
     std::optional<KeptPuzzle> keptPuzzle_;
     // whether the user can make a move in the puzzle now

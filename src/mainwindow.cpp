@@ -2878,7 +2878,7 @@ void MainWindow::refreshPuzzle()
     // verdict only on the opponent's moves that lose chances
     const TextLook look = textLook(puzzleInfo_, palette().color(QPalette::Base));
     const auto noteAt = [this](int k, const MoveExplainer::Explanation &explanation) {
-        return MoveExplainer::puzzleNote(sans_[size_t(k)], sideAt(k) == user_ || explanation.label <= Label::Good, explanation);
+        return MoveExplainer::puzzleNote(sans_[size_t(k)], sideAt(k) == user_ || !explanation.label || *explanation.label <= Label::Good, explanation);
     };
     QString note;
     std::vector<ReasonArrow> arrows;
@@ -2902,10 +2902,11 @@ void MainWindow::refreshPuzzle()
         if (puzzleNotes_.size() != notesMeasured_) {
             notesMeasured_ = puzzleNotes_.size();
             int tallest = puzzleInfo_->minimumHeight();
-            for (const auto &[at, explanation] : puzzleNotes_) {
-                puzzleInfo_->setText(info + QStringLiteral("<br><br>") + richText(noteAt(at, explanation), look));
-                tallest = std::max(tallest, puzzleInfo_->heightForWidth(puzzleInfo_->width()));
-            }
+            for (const auto &[at, explanation] : puzzleNotes_)
+                if (const QString atNote = noteAt(at, explanation); !atNote.isEmpty()) {
+                    puzzleInfo_->setText(info + QStringLiteral("<br><br>") + richText(atNote, look));
+                    tallest = std::max(tallest, puzzleInfo_->heightForWidth(puzzleInfo_->width()));
+                }
             puzzleInfo_->setMinimumHeight(tallest);
         }
     }

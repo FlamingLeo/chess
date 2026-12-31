@@ -126,11 +126,14 @@ void MoveExplainer::answer()
             continue;
         }
         asked_.erase(asked_.begin() + std::ptrdiff_t(i));
-        if (before->empty() || before->front().moves.empty() || afterLines->empty())
-            continue;
         Explanation explanation;
-        explanation.label = classify(chancesLost(before->front().score, afterLines->front().score), asked.move == before->front().moves.front());
-        const Reason reason = moveReason(asked.board, asked.move, explanation.label, *before, *afterLines, threat && !threat->empty() ? threat : nullptr,
+        if (before->empty() || before->front().moves.empty() || afterLines->empty()) {
+            ready.emplace_back(asked.id, explanation);
+            continue;
+        }
+        const Label label = classify(chancesLost(before->front().score, afterLines->front().score), asked.move == before->front().moves.front());
+        explanation.label = label;
+        const Reason reason = moveReason(asked.board, asked.move, label, *before, *afterLines, threat && !threat->empty() ? threat : nullptr,
                                          opponentThreat && !opponentThreat->empty() ? opponentThreat : nullptr, asked.answerHidden);
         explanation.reason = reasonText(reason, asked.board.sideToMove());
         explanation.arrows = reasonArrows(asked.board, asked.move, reason, *afterLines);
@@ -146,7 +149,9 @@ QString MoveExplainer::puzzleNote(const QString &move, bool solution, const Expl
 {
     QString note;
     if (!solution)
-        note = explanation.label <= Label::Good ? tr("%1 is good too, but not the puzzle's move.").arg(markMove(move)) : verdict(explanation.label, move) + '.';
+        note = !explanation.label                  ? tr("%1 is not the puzzle's move.").arg(markMove(move))
+               : *explanation.label <= Label::Good ? tr("%1 is good too, but not the puzzle's move.").arg(markMove(move))
+                                                   : verdict(*explanation.label, move) + '.';
     if (explanation.reason.isEmpty())
         return note;
     return note.isEmpty() ? explanation.reason : note + ' ' + explanation.reason;

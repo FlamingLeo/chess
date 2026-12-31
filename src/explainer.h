@@ -18,7 +18,7 @@ class MoveExplainer : public QObject {
 
 public:
     struct Explanation {
-        chess::Label label = chess::Label::Best; // by the chances the move loses
+        std::optional<chess::Label> label;       // by the chances the move loses; none where Stockfish gave no lines
         QString reason;                          // the review's reason, marked for richText; empty where there is none
         std::vector<chess::ReasonArrow> arrows;  // for the position after the move
     };
@@ -28,14 +28,15 @@ public:
     // Searches a position ahead of the moves that will be explained from it.
     void prepare(const chess::Board &board);
     // Asks why `move` from `board` is good or bad; with `answerHidden`, the reason names nothing of the best move. The
-    // answer comes with explained under `id`, after the searches it needs; none where Stockfish finds no move.
+    // answer comes with explained under `id`, after the searches it needs, without a label where Stockfish gives no
+    // lines.
     void explain(int id, const chess::Board &board, chess::Move move, bool answerHidden);
     // The asked explanations do not come, and the searches running stop.
     void clear();
 
     // What a puzzle says about the solver's move, marked for richText: for a move other than the solution's, the
     // verdict ("Rh7 is a blunder.") or, where it loses the chances of a Good move at most, that it is good but not the
-    // puzzle's move; then the reason.
+    // puzzle's move, or without a label only that it is not the puzzle's move; then the reason.
     static QString puzzleNote(const QString &move, bool solution, const Explanation &explanation);
 
 signals:
