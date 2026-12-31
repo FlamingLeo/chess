@@ -400,7 +400,18 @@ QRectF BoardView::boardRect() const
 
 int BoardView::barWidth() const
 {
-    return barShown_ ? std::clamp(height() / 28, 12, 28) : 0;
+    return barShown_ ? shownBarWidth() : 0;
+}
+
+int BoardView::shownBarWidth() const
+{
+    return std::clamp(height() / 28, 12, 28);
+}
+
+int BoardView::widthToFillHeight() const
+{
+    const int bar = shownBarWidth();
+    return (height() - 2 * takenRowHeight()) / 8 * 8 + bar + bar / 3;
 }
 
 int BoardView::takenRowHeight() const

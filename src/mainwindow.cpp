@@ -2214,6 +2214,10 @@ MainWindow::MainWindow()
     panel->setFixedWidth(std::clamp(width, panel->minimumWidth(), panel->maximumWidth()));
 
     setUpGame(true);
+    // wide enough for the board to fill the height, also beside the evaluation bar
+    ensurePolished();
+    this->layout()->activate();
+    resize(this->width() + std::max(0, view_->widthToFillHeight() - view_->width()), height());
 }
 
 MainWindow::~MainWindow()

@@ -93,6 +93,8 @@ public:
     bool flipped() const { return flipped_; }
     int selected() const { return selected_; }
     QRectF squareRect(int sq) const;
+    // the width at which the board is as large as the height allows, also beside the evaluation bar
+    int widthToFillHeight() const;
     void clearMarks();
     const std::vector<int> &markedSquares() const { return markedSquares_; }
     const std::vector<std::pair<int, int>> &arrows() const { return arrows_; }
@@ -182,6 +184,7 @@ private:
     void choose(int from, int to);
     void toggleMark(int from, int to);
     int barWidth() const;
+    int shownBarWidth() const; // the evaluation bar's width when it is shown
     void drawMark(QPainter &painter, int from, int to, const QColor &color, bool outlined = false) const;
     void updatePulse();
     void drawEvaluationBar(QPainter &painter) const;
