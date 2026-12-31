@@ -16,10 +16,11 @@ class QTimer;
 class QToolButton;
 class QTreeWidget;
 
-// The coordinates trainer, a topic of the Study mode: three drills, each learned trick by trick and practised in
+// The coordinates trainer, a topic of the Study mode: four drills, each learned trick by trick and practised in
 // rounds against the clock, from White's side or Black's. The best score of each drill and side, and the drills
 // learned, are kept for the next run. The board shows no pieces, except for the tricks about them, and no letters
-// and numbers along its edges. A cheat sheet over the boxes lists the tricks of the drill shown, if wanted.
+// and numbers along its edges; the move drill shows a position with them, to play the move named in the status. A
+// cheat sheet over the boxes lists the tricks of the drill shown, if wanted.
 class CoordinatesTopic : public StudyTopic {
     Q_OBJECT
 public:
@@ -53,6 +54,9 @@ private:
     void nextTrick();
     void beginTrick();
     void squareClicked(int square, bool right);
+    void moveChosen(int from, int to);
+    void askMove();
+    void next();
     void nameTyped(const QString &text);
     void answer(int square);
     void answerColour(bool light);
@@ -104,4 +108,11 @@ private:
     bool wrongShown_ = false; // the note on a wrong answer in place of the trick
     std::vector<BoardView::Arrow> rings_;
     std::vector<QString> missed_; // in the round, e.g. "d5 (e5)"
+    // the move drill: the position and the move asked, the right move shown made, the time it is shown for, and
+    // whether the board takes moves
+    chess::Board board_;
+    chess::Move move_{};
+    bool moveShown_ = false;
+    QTimer *moveTimer_;
+    bool moveBoard_ = false;
 };

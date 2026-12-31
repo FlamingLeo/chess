@@ -1,5 +1,6 @@
 #include "coordinates.h"
 
+#include <cctype>
 #include <random>
 
 #include "board.h"
@@ -168,7 +169,29 @@ const std::vector<Trick> &tricks(Drill drill)
          "other colour: e1 dark, e8 light.",
          squares({"d1", "d8", "e1", "e8"}), false, squares({"d1", "d8", "e1", "e8", "d4", "e4", "d5", "e5"})},
     };
-    return drill == Drill::Colour ? colourTricks : squareTricks;
+    static const std::vector<Trick> moveTricks = {
+        {"Pieces and squares",
+         "A move names the piece, then the square it goes to: K is the king, Q the queen, R a rook, B a bishop and N a knight. A pawn "
+         "has no letter. Nf3 is a knight to f3, e4 a pawn to e4.",
+         {}, false, {}, {}, {}, MoveKind::Plain},
+        {"Captures",
+         "x means the piece takes what is on the square: Bxe5 is a bishop taking on e5. A pawn that takes is named by the file it "
+         "comes from: exd5 is the e-pawn taking on d5.",
+         {}, false, {}, {}, {}, MoveKind::Capture},
+        {"Castling",
+         "O-O is castling on the king's side, O-O-O on the queen's side. Click the king, then the square it lands on: g1 or c1 for "
+         "White, g8 or c8 for Black.",
+         {}, false, {}, {}, {}, MoveKind::Castling},
+        {"Two pieces, one square",
+         "Where two pieces of a kind can go to the square, the name adds the file the moving one comes from: Nbd2 is the knight from "
+         "the b-file. On the same file, the rank: R1e2 is the rook from rank 1.",
+         {}, false, {}, {}, {}, MoveKind::Ambiguous},
+        {"Check, mate and promotion",
+         "+ at the end means the move gives check, # checkmate. A pawn on the last rank becomes the piece after =: e8=Q makes a "
+         "queen.",
+         {}, false, {}, {}, {}, MoveKind::Special},
+    };
+    return drill == Drill::Colour ? colourTricks : drill == Drill::Move ? moveTricks : squareTricks;
 }
 
 std::string squareNote(int asked, int answered)
@@ -195,6 +218,79 @@ std::string colourNote(int asked)
     return squareName(asked) + (isLight(asked) ? " is light: " : " is dark: ") + fileName(asked) + " is the " + ordinals[file - 1] +
            " file, and " + std::to_string(file) + " + " + std::to_string(rank) + " = " + std::to_string(total) +
            (total % 2 == 0 ? " is even." : " is odd.");
+}
+
+MoveKind moveKind(Board board, Move move)
+{
+    const std::string san = board.san(move);
+    if (san.rfind("O-O", 0) == 0)
+        return MoveKind::Castling;
+    if (san.find_first_of("+#=") != std::string::npos)
+        return MoveKind::Special;
+    // a piece's letter, then where it comes from if another can go to the square too
+    const bool piece = std::isupper(static_cast<unsigned char>(san[0]));
+    std::string rest = san.substr(piece ? 1 : 0);
+    std::erase(rest, 'x');
+    if (piece && rest.size() > 2)
+        return MoveKind::Ambiguous;
+    return san.find('x') != std::string::npos ? MoveKind::Capture : MoveKind::Plain;
+}
+
+Move pickMove(Board board, MoveKind kind)
+{
+    std::vector<Move> fits;
+    for (Move m : board.legalMoves())
+        if ((m.promotion == NoPiece || m.promotion == Queen) && moveKind(board, m) == kind)
+            fits.push_back(m);
+    if (fits.empty())
+        return {};
+    return fits[std::uniform_int_distribution<size_t>(0, fits.size() - 1)(random())];
+}
+
+std::string moveNote(Board board, Move asked, Move played)
+{
+    const std::string san = board.san(asked), playedText = played.isNull() ? std::string() : ' ' + board.san(played) + " was played.";
+    if (san.rfind("O-O", 0) == 0) {
+        const bool queens = san.rfind("O-O-O", 0) == 0;
+        const std::string rank = board.sideToMove() == White ? "1" : "8";
+        std::string note = std::string(queens ? "O-O-O is castling on the queen's side: the king goes to c" : "O-O is castling on the king's side: the king goes to g") +
+                           rank + " and the rook to " + (queens ? "d" : "f") + rank + ".";
+        if (san.back() == '+' || san.back() == '#')
+            note += san.back() == '+' ? " + means it gives check." : " # means it gives checkmate.";
+        return note + playedText;
+    }
+    // each part in the name's order: the piece, where it comes from, the capture, the square, the promotion, the check
+    static const char *pieceNames[7] = {"", "pawn", "knight", "bishop", "rook", "queen", "king"};
+    const int type = typeOf(board.at(asked.from));
+    const std::string square = squareName(asked.to);
+    std::vector<std::string> parts;
+    size_t k = 0;
+    if (type == Pawn) {
+        parts.push_back("no letter means a pawn");
+    } else {
+        parts.push_back(std::string(1, san[0]) + " is a " + pieceNames[type]);
+        ++k;
+    }
+    const size_t at = san.find(square, k);
+    if (at - k - (san.find('x', k) < at ? 1 : 0) > 0) {
+        const std::string from = san.substr(k, 1);
+        const bool rank = std::isdigit(static_cast<unsigned char>(from[0]));
+        parts.push_back(from + (rank ? " the rank it comes from" : " the file it comes from") +
+                        (type == Pawn ? std::string() : std::string(" (another ") + pieceNames[type] + " can go to " + square + " too)"));
+    }
+    if (san.find('x') != std::string::npos)
+        parts.push_back("x that it takes");
+    parts.push_back(square + " the square it goes to");
+    if (const size_t equals = san.find('='); equals != std::string::npos)
+        parts.push_back(san.substr(equals, 2) + " that it becomes a " + pieceNames[asked.promotion]);
+    if (san.back() == '+')
+        parts.push_back("+ that it gives check");
+    else if (san.back() == '#')
+        parts.push_back("# that it gives checkmate");
+    std::string note = "In " + san + ":";
+    for (size_t i = 0; i < parts.size(); ++i)
+        note += (i == 0 ? " " : ", ") + parts[i];
+    return note + "." + playedText;
 }
 
 int pick(const std::vector<int> &from, int last)

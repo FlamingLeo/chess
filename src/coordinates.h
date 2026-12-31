@@ -3,12 +3,18 @@
 #include <string>
 #include <vector>
 
-// The coordinates trainer: its drills, the tricks that help to remember the squares' names and colours, and the note
-// that fits a wrong answer.
+#include "board.h"
+
+// The coordinates trainer: its drills, the tricks that help to remember the squares' names and colours and to read
+// moves, and the note that fits a wrong answer.
 namespace coordinates {
 
-// Find the named square, name the marked square, or tell the named square's colour
-enum class Drill { Find, Name, Colour };
+// Find the named square, name the marked square, tell the named square's colour, or play the named move
+enum class Drill { Find, Name, Colour, Move };
+
+// The kinds of moves the move drill asks, by what their names show: a piece or pawn and its square, a capture,
+// castling, a piece named by the file or rank it comes from, and check, mate or promotion
+enum class MoveKind { None, Plain, Capture, Castling, Ambiguous, Special };
 
 bool isLight(int square);
 
@@ -20,6 +26,7 @@ struct Trick {
     std::vector<int> asks;            // the squares its questions ask about
     std::vector<int> alsoMarked = {}; // squares ringed in a second colour while it is shown
     std::string ringNote = {};        // the sentence about the ringed squares, shown with them
+    MoveKind moveKind = MoveKind::None; // the moves its questions ask, in the move drill
 };
 const std::vector<Trick> &tricks(Drill drill);
 
@@ -32,5 +39,12 @@ std::string colourNote(int asked);
 
 // a square at random from `from`, or from the whole board if it is empty, other than `last` where there is another
 int pick(const std::vector<int> &from, int last);
+
+// the kind of `move`'s name in `board`
+MoveKind moveKind(chess::Board board, chess::Move move);
+// a legal move of `kind` at random, a pawn promoting only to a queen; a null move if there is none
+chess::Move pickMove(chess::Board board, MoveKind kind);
+// The note after `played` was played for `asked` in `board`: what each part of the asked move's name means.
+std::string moveNote(chess::Board board, chess::Move asked, chess::Move played);
 
 } // namespace coordinates

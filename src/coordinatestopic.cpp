@@ -15,6 +15,10 @@
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
+#include <random>
+
+#include "mainwindow.h"
+#include "puzzles.h"
 
 using namespace chess;
 using coordinates::Drill;
@@ -22,7 +26,7 @@ using coordinates::Drill;
 namespace {
 
 constexpr int questionsPerTrick = 4;
-constexpr Drill drills[] = {Drill::Find, Drill::Name, Drill::Colour};
+constexpr Drill drills[] = {Drill::Find, Drill::Name, Drill::Colour, Drill::Move};
 
 const QColor rightRing(21, 120, 27, 210);
 const QColor wrongRing(200, 40, 40, 210);
@@ -36,7 +40,10 @@ QString text(const std::string &s)
 
 QString drillKey(Drill drill)
 {
-    return drill == Drill::Find ? QStringLiteral("find") : drill == Drill::Name ? QStringLiteral("name") : QStringLiteral("colour");
+    return drill == Drill::Find     ? QStringLiteral("find")
+           : drill == Drill::Name   ? QStringLiteral("name")
+           : drill == Drill::Colour ? QStringLiteral("colour")
+                                    : QStringLiteral("move");
 }
 
 } // namespace
@@ -121,7 +128,7 @@ CoordinatesTopic::CoordinatesTopic(BoardView *view, QObject *parent)
     drills_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
     for (Drill drill : drills)
         drills_->addTopLevelItem(new QTreeWidgetItem({drillName(drill), QString()}));
-    drills_->setCurrentItem(drills_->topLevelItem(std::clamp(QSettings().value("coordinates/drill").toInt(), 0, 2)));
+    drills_->setCurrentItem(drills_->topLevelItem(std::clamp(QSettings().value("coordinates/drill").toInt(), 0, int(std::size(drills)) - 1)));
     black_ = new QCheckBox(tr("From Black's side"));
     black_->setObjectName("blackSide");
     black_->setToolTip(tr("The board turned around, with best scores of its own"));
@@ -147,8 +154,15 @@ CoordinatesTopic::CoordinatesTopic(BoardView *view, QObject *parent)
     feedback_ = new QTimer(this);
     feedback_->setSingleShot(true);
     feedback_->setInterval(700);
+    moveTimer_ = new QTimer(this);
+    moveTimer_->setSingleShot(true);
+    moveTimer_->setInterval(600);
 
     connect(clock_, &QTimer::timeout, this, &CoordinatesTopic::tick);
+    connect(moveTimer_, &QTimer::timeout, this, [this] {
+        ask();
+        emit changed();
+    });
     connect(feedback_, &QTimer::timeout, this, [this] {
         rings_.clear();
         showBoard();
@@ -205,7 +219,10 @@ QString CoordinatesTopic::chooseTitle() const
 
 QString CoordinatesTopic::drillName(Drill drill) const
 {
-    return drill == Drill::Find ? tr("Find the square") : drill == Drill::Name ? tr("Name the square") : tr("Light or dark");
+    return drill == Drill::Find     ? tr("Find the square")
+           : drill == Drill::Name   ? tr("Name the square")
+           : drill == Drill::Colour ? tr("Light or dark")
+                                    : tr("Play the move");
 }
 
 Drill CoordinatesTopic::chosen() const
@@ -240,11 +257,13 @@ void CoordinatesTopic::start()
         roundClock_.start();
         clock_->start();
     }
+    moveBoard_ = false;
     view_->setEditing(true);
     view_->setMovable({});
     view_->setCoordinatesShown(false);
     view_->setFlipped(black_->isChecked());
     connect(view_, &BoardView::squareClicked, this, &CoordinatesTopic::squareClicked);
+    connect(view_, &BoardView::moveChosen, this, &CoordinatesTopic::moveChosen);
     refreshList();
     showWidgets();
     showBoard();
@@ -260,7 +279,14 @@ void CoordinatesTopic::stop()
     clock_->stop();
     feedback_->stop();
     rings_.clear();
+    // the next question of the move drill, for when the topic comes back
+    if (moveTimer_->isActive()) {
+        moveTimer_->stop();
+        ask();
+    }
     disconnect(view_, &BoardView::squareClicked, this, &CoordinatesTopic::squareClicked);
+    disconnect(view_, &BoardView::moveChosen, this, &CoordinatesTopic::moveChosen);
+    view_->setMovable({});
     view_->setEditing(false);
     view_->setCoordinatesShown(true);
     view_->setBlank(false);
@@ -278,7 +304,7 @@ StatusText CoordinatesTopic::status() const
     case Phase::Idle:
         return {tr("Choose a drill"), {tr("Learn the tricks, or practise against the clock.")}, StatusTone::Neutral, QStringLiteral("i")};
     case Phase::Learning:
-        return {drillName(drill_),
+        return {drill_ == Drill::Move && !move_.isNull() ? tr("Play %1").arg(QString::fromStdString(Board(board_).san(move_))) : drillName(drill_),
                 {tr("Trick %1 of %2: %3. Found %4 of %5.")
                      .arg(trick_ + 1)
                      .arg(tricks.size())
@@ -294,7 +320,8 @@ StatusText CoordinatesTopic::status() const
         return {tr("Drill learned"), {tr("Next: practise against the clock.")}, StatusTone::Good, QStringLiteral("\u2713")};
     case Phase::Running: {
         const int left = int((roundMs_ - roundElapsed() + 999) / 1000);
-        return {drillName(drill_), {tr("Score %1 · %2 s left").arg(score_).arg(std::max(left, 0))}, StatusTone::Good, {}, side};
+        const QString title = drill_ == Drill::Move && !move_.isNull() ? tr("Play %1").arg(QString::fromStdString(Board(board_).san(move_))) : drillName(drill_);
+        return {title, {tr("Score %1 · %2 s left").arg(score_).arg(std::max(left, 0))}, StatusTone::Good, {}, side};
     }
     case Phase::Over:
         if (!hadBest_ ? score_ > 0 : score_ > best_)
@@ -318,6 +345,7 @@ void CoordinatesTopic::learn()
 void CoordinatesTopic::beginTrick()
 {
     clock_->stop();
+    moveTimer_->stop();
     phase_ = Phase::Learning;
     found_ = 0;
     wrongShown_ = false;
@@ -340,6 +368,7 @@ void CoordinatesTopic::nextTrick()
 void CoordinatesTopic::practise()
 {
     drill_ = chosen();
+    moveTimer_->stop();
     phase_ = Phase::Running;
     score_ = 0;
     hadBest_ = QSettings().contains(bestKey(drill_));
@@ -405,6 +434,72 @@ void CoordinatesTopic::answerColour(bool light)
     judge(right, {{asked_, asked_, right ? rightRing : wrongRing}}, right ? QString() : text(coordinates::colourNote(asked_)));
 }
 
+// The move drill's answer. Right: the move made on the board, its square ringed in green. Wrong: its square ringed in
+// red with the note on the asked move's name, practising also the asked move as a green arrow.
+void CoordinatesTopic::moveChosen(int from, int to)
+{
+    if (!answering() || drill_ != Drill::Move || moveShown_ || moveTimer_->isActive())
+        return;
+    Move played{};
+    for (Move m : board_.legalMoves())
+        if (m.from == from && m.to == to && (played.isNull() || m == move_))
+            played = m;
+    if (played.isNull())
+        return;
+    if (played.from == move_.from && played.to == move_.to) {
+        moveShown_ = true;
+        judge(true, {{move_.to, move_.to, rightRing}}, QString());
+        return;
+    }
+    std::vector<BoardView::Arrow> rings{{played.to, played.to, wrongRing}};
+    if (phase_ == Phase::Running)
+        rings.push_back({move_.from, move_.to, rightRing});
+    judge(false, rings, text(coordinates::moveNote(board_, move_, played)));
+}
+
+// a position from a puzzle after the opponent's first move, with the board's side to move, and a move there of the
+// trick's kind, or of any kind practising; the usual position if none is found
+void CoordinatesTopic::askMove()
+{
+    static std::mt19937 random{std::random_device{}()};
+    const PuzzleSet &set = MainWindow::puzzleSet();
+    const Color side = black_->isChecked() ? Black : White;
+    move_ = {};
+    for (int tries = 0; tries < 10000 && move_.isNull() && set.size() > 0; ++tries) {
+        const auto kind = phase_ == Phase::Learning ? coordinates::tricks(drill_)[trick_].moveKind
+                                                    : coordinates::MoveKind(std::uniform_int_distribution<int>(1, 5)(random));
+        const Puzzle &puzzle = set[std::uniform_int_distribution<size_t>(0, set.size() - 1)(random)];
+        const std::vector<Move> moves = puzzleMoves(puzzle);
+        if (moves.empty())
+            continue;
+        Board board;
+        board.setFen(puzzle.fen);
+        board.makeMove(moves.front());
+        if (board.sideToMove() != side)
+            continue;
+        board_.setFen(board.fen());
+        move_ = coordinates::pickMove(board_, kind);
+    }
+    if (move_.isNull()) {
+        board_ = Board();
+        if (side == Black)
+            board_.makeMove(board_.legalMoves().front());
+        move_ = coordinates::pickMove(board_, coordinates::MoveKind::Plain);
+    }
+    asked_ = move_.to;
+}
+
+// the next question: in the move drill after the answer was shown for a moment
+void CoordinatesTopic::next()
+{
+    if (drill_ != Drill::Move) {
+        ask();
+        return;
+    }
+    moveTimer_->start();
+    showBoard();
+}
+
 // The answer's rings for a moment, a wrong one's note. Practising, the score and the next square; learning, the same
 // square again after a wrong answer, after a right one the next until the trick has its right answers.
 void CoordinatesTopic::judge(bool right, const std::vector<BoardView::Arrow> &rings, const QString &note)
@@ -417,8 +512,8 @@ void CoordinatesTopic::judge(bool right, const std::vector<BoardView::Arrow> &ri
         if (right)
             ++score_;
         else
-            missed_.push_back(QString::fromStdString(squareName(asked_)));
-        ask();
+            missed_.push_back(QString::fromStdString(drill_ == Drill::Move ? Board(board_).san(move_) : squareName(asked_)));
+        next();
     } else if (!right) {
         wrongShown_ = true;
         showBoard();
@@ -427,7 +522,7 @@ void CoordinatesTopic::judge(bool right, const std::vector<BoardView::Arrow> &ri
             showNote(trickText(coordinates::tricks(drill_)[trick_]));
         wrongShown_ = false;
         if (++found_ < questionsPerTrick) {
-            ask();
+            next();
         } else {
             const bool last = trick_ + 1 == coordinates::tricks(drill_).size();
             phase_ = last ? Phase::Learned : Phase::TrickDone;
@@ -443,10 +538,16 @@ void CoordinatesTopic::judge(bool right, const std::vector<BoardView::Arrow> &ri
     emit changed();
 }
 
-// the next square: of the trick learned, or of the whole board
+// the next square: of the trick learned, or of the whole board; in the move drill the next position and move
 void CoordinatesTopic::ask()
 {
-    asked_ = coordinates::pick(phase_ == Phase::Learning ? coordinates::tricks(drill_)[trick_].asks : std::vector<int>{}, asked_);
+    if (!answering())
+        return;
+    moveShown_ = false;
+    if (drill_ == Drill::Move)
+        askMove();
+    else
+        asked_ = coordinates::pick(phase_ == Phase::Learning ? coordinates::tricks(drill_)[trick_].asks : std::vector<int>{}, asked_);
     showBoard();
     showWidgets();
 }
@@ -461,6 +562,7 @@ void CoordinatesTopic::tick()
         return;
     }
     clock_->stop();
+    moveTimer_->stop();
     phase_ = Phase::Over;
     asked_ = -1;
     if (!hadBest_ || score_ > best_)
@@ -470,7 +572,10 @@ void CoordinatesTopic::tick()
     for (const QString &square : missed_)
         if (!missed.contains(square))
             missed << square;
-    showNote(missed.isEmpty() ? tr("No square missed.") : tr("<b>Squares missed:</b> %1.").arg(missed.join(QStringLiteral(", "))));
+    if (drill_ == Drill::Move)
+        showNote(missed.isEmpty() ? tr("No move missed.") : tr("<b>Moves missed:</b> %1.").arg(missed.join(QStringLiteral(", ")).toHtmlEscaped()));
+    else
+        showNote(missed.isEmpty() ? tr("No square missed.") : tr("<b>Squares missed:</b> %1.").arg(missed.join(QStringLiteral(", "))));
     showBoard();
     showWidgets();
     emit changed();
@@ -484,6 +589,28 @@ void CoordinatesTopic::showBoard()
         return;
     const Drill drill = shownDrill();
     const bool asking = answering() && asked_ >= 0;
+    // the move drill's position, after the right move while it is shown, with the letters and numbers, taking moves
+    // while asking; the other drills' board takes clicks on squares
+    const bool moves = drill == Drill::Move && phase_ != Phase::Idle && !move_.isNull();
+    if (moves != moveBoard_) {
+        moveBoard_ = moves;
+        view_->setEditing(!moves);
+        view_->setCoordinatesShown(moves);
+        if (!moves)
+            view_->setMovable({});
+    }
+    if (moves) {
+        Board shown = board_;
+        if (moveShown_)
+            shown.makeMove(move_);
+        view_->setPrompt(QString());
+        view_->setHint(-1, -1);
+        view_->setBlank(false);
+        view_->setNoteArrows(rings_);
+        view_->setPosition(shown, moveShown_);
+        view_->setMovable(answering() && !moveShown_ && !moveTimer_->isActive() ? board_.legalMoves() : std::vector<Move>{});
+        return;
+    }
     view_->setPrompt(asking && drill != Drill::Name ? QString::fromStdString(squareName(asked_)) : QString());
     if (asking && drill == Drill::Name)
         view_->setHint(asked_, asked_, true);
@@ -524,6 +651,7 @@ void CoordinatesTopic::showWidgets()
             QT_TR_NOOP("A square's name is shown on the board: click that square."),
             QT_TR_NOOP("A square is ringed on the board: type its name, such as e4."),
             QT_TR_NOOP("A square's name is shown over a board without colours: answer Light or Dark, or press L or D."),
+            QT_TR_NOOP("A position is shown and the status names a move, such as Nf3: play it on the board."),
         };
         showNote(tr(descriptions[int(drill)]) + QStringLiteral("<br><br>") +
                  tr("<b>Learn:</b> the tricks, one at a time.<br><b>Practise:</b> as many right answers as you can give in 30 seconds."));
@@ -582,7 +710,7 @@ void CoordinatesTopic::forgetProgress()
 void CoordinatesTopic::refreshList()
 {
     QSettings settings;
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < int(std::size(drills)); ++i) {
         const Drill drill = drills[i];
         const QString state = settings.contains(bestKey(drill))                              ? tr("Best %1").arg(settings.value(bestKey(drill)).toInt())
                               : settings.value("coordinates/learned/" + drillKey(drill)).toBool() ? tr("Learned")
