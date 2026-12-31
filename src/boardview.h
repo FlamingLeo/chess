@@ -52,15 +52,14 @@ public:
     void setTinted(uint64_t squares, const QColor &color = {});
     uint64_t tinted() const { return tinted_; }
     bool lighter() const { return lighter_; }
-    // The squares of every board: an image of boards/ or an imported one, its top left square a light one, or two
-    // colours, the light and dark squares', at first the first preset's. Lighter squares are a fifth of the way to
-    // white.
+    // The squares of every board: an imported image, its top left square a light one, or two colours, the light and
+    // dark squares', at first the first preset's. Lighter squares are a fifth of the way to white.
     struct Colors {
         const char *name; // translated in the "BoardView" context
         QColor light, dark;
     };
     static const std::vector<Colors> &colorPresets();
-    // the images, built in, then imported, by file name without its extension
+    // the imported images, by file name without its extension
     static QStringList boardImages();
     // an image's file, empty without one
     static QString boardImageFile(const QString &name);

@@ -205,8 +205,6 @@ static const QStringList imageTypes = {QStringLiteral("png"), QStringLiteral("jp
 QStringList BoardView::boardImages()
 {
     QStringList names;
-    for (const QString &file : QDir(QStringLiteral(":/boards")).entryList({QStringLiteral("*.webp")}, QDir::Files, QDir::Name))
-        names << file.chopped(5);
     for (const QFileInfo &file : QDir(importFolder(QStringLiteral("boards"))).entryInfoList(QDir::Files, QDir::Name))
         if (imageTypes.contains(file.suffix().toLower()) && !names.contains(file.completeBaseName()))
             names << file.completeBaseName();
@@ -215,8 +213,6 @@ QStringList BoardView::boardImages()
 
 QString BoardView::boardImageFile(const QString &name)
 {
-    if (const QString builtIn = QStringLiteral(":/boards/%1.webp").arg(name); QFile::exists(builtIn))
-        return builtIn;
     for (const QFileInfo &file : QDir(importFolder(QStringLiteral("boards"))).entryInfoList(QDir::Files, QDir::Name))
         if (file.completeBaseName() == name && imageTypes.contains(file.suffix().toLower()))
             return file.filePath();
@@ -227,8 +223,6 @@ QString BoardView::importBoardImage(const QString &file)
 {
     const QFileInfo info(file);
     const QString name = info.completeBaseName(), type = info.suffix().toLower();
-    if (QFile::exists(QStringLiteral(":/boards/%1.webp").arg(name)))
-        return tr("%1 is the name of a built-in board. Rename the file and import it again.").arg(name);
     if (name.isEmpty() || name.startsWith('.'))
         return tr("%1 cannot be a board's name. Rename the file and import it again.").arg(info.fileName());
     if (!imageTypes.contains(type) || QImage(file).isNull())
