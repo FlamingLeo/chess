@@ -30,6 +30,7 @@ struct Course {
     std::string name; // e.g. "Italian Game"
     Color side = White;
     std::string about;
+    std::vector<std::string> themes; // lichess puzzle themes, for the tactics' practice
     std::vector<CourseLine> lines;
     std::unordered_map<std::string, std::string> notes;             // by positionKey, a space and the move in UCI
     std::unordered_map<std::string, std::vector<NoteArrow>> arrows; // the notes' arrows, by the same keys

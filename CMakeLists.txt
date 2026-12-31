@@ -27,6 +27,7 @@ add_executable(chess
     src/maia.cpp src/maia.h
     src/stockfish.cpp src/stockfish.h
     src/explainer.cpp src/explainer.h
+    src/tacticstopic.cpp src/tacticstopic.h
     src/review.cpp src/review.h
     src/drawresign.cpp src/drawresign.h
     src/insights.cpp src/insights.h
@@ -83,7 +84,7 @@ qt_add_resources(chess openings PREFIX "/" FILES
 )
 
 # the opening courses, checked by courses/check.py, and the checkmate lessons
-qt_add_resources(chess courses PREFIX "/" FILES courses/courses.txt courses/checkmates.txt)
+qt_add_resources(chess courses PREFIX "/" FILES courses/courses.txt courses/checkmates.txt courses/tactics.txt)
 
 # puzzles from lichess's puzzle database (public domain), picked by puzzles/select.py
 qt_add_resources(chess puzzles PREFIX "/" FILES puzzles/puzzles.qz)

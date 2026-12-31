@@ -83,7 +83,7 @@ The buttons at the top of the column choose what the board is for: **Play** (gam
 - **Board and pieces…** (Settings menu) chooses the piece set, one of the folders in `pieces/` (Neo at first), and the board: an image from `boards/`, or colors for the light and dark squares, from ten presets (Brown, the first, then Blue, Gray, Green, Orange, Pink, Purple, Red, Sky and Tan) or picked with **Light squares** and **Dark squares**. Each choice shows at once. A color picked while the board is an image starts from the image's average light or dark square, and the other kind of square keeps its average. Pieces taller than a square, as in the 3D sets, stand on their square and reach into the one above. Squares turn lighter for positions off the game's moves as before, also on an image.
 - **Ask before leaving a game** (Settings menu, on at first): before a game against Maia-3 that has a move of yours and is not saved, finished or not, is replaced, a question asks to save it, with **Save…**, **Don't save** and **Cancel**. This covers New game, also from another tab, Play on in the Analysis tab or a lesson, and quitting. The other tabs and opening, pasting or loading a game keep the game in Play, so they ask nothing. Games kept by Keep finished games are not asked about. **Don't ask again** in the question turns the setting off.
 - **Ask before closing the analysis** (Settings menu, on at first): a question before what the Analysis tab holds is closed. An analysis board with moves of its own that are not saved asks to save them, with **Save…**, **Don't save** and **Cancel**, before a game begins in Play, a game is opened, pasted or loaded, or the program is closed. A review of the game in Play asks before a game begins, unless the question about saving that game comes instead; an opened game asks before a game begins. These two have **Close review** or **Close game**, and **Cancel**. Play on in the Analysis tab continues what is shown there, without a question. **Don't ask again** in the question turns the setting off.
-- **Reset progress…** (Settings menu) deletes the kinds of progress ticked in its dialog: the puzzle rating with the puzzles played and missed, the opening lines learned, the checkmate stages learned and done, the best coordinates scores and the drills learned, and Your level against Maia-3. Choices such as the puzzle lists and the course, lesson or drill shown are kept.
+- **Reset progress…** (Settings menu) deletes the kinds of progress ticked in its dialog: the puzzle rating with the puzzles played and missed, the opening lines learned, the tactics examples learned and rounds done, the checkmate stages learned and done, the best coordinates scores and the drills learned, and Your level against Maia-3. Choices such as the puzzle lists and the course, lesson or drill shown are kept.
 
 The settings (Maia rating, human-like thinking time, reply delay, draw offers and resigning, animation, sound, piece icons, the piece set and board, the color to play, the time and whether finished games are kept) are kept in `~/.config/chess/chess.conf` and restored at the next start; the first game uses the saved color. The puzzle rating, the puzzles played, the puzzle filters, your rating against Maia-3, the puzzles you got wrong and the opening lines you learned, with the days they come back, and the course last shown are kept there too.
 
@@ -118,7 +118,7 @@ python3 puzzles/select.py lichess_db_puzzle.csv.zst puzzles/puzzles.qz
 
 ## Study
 
-**Study** has topics, chosen in the **Topic** list at the top of the box at the bottom: **Openings**, **Checkmates** and **Coordinates**. The topic is kept for the next run. **Play** goes back to the game in Play. A line, checkmate stage or coordinates drill left for another tab or topic is there again as it was, a round against the clock with its clock stopped meanwhile.
+**Study** has topics, chosen in the **Topic** list at the top of the box at the bottom: **Openings**, **Tactics**, **Checkmates** and **Coordinates**. The topic is kept for the next run. **Play** goes back to the game in Play. A line, tactics example or puzzle, checkmate stage or coordinates drill left for another tab or topic is there again as it was, a round against the clock with its clock stopped meanwhile.
 
 ### Openings
 
@@ -138,6 +138,16 @@ The courses are in `courses/courses.txt`, where the file's first lines describe 
 ```sh
 "$(dirname "$(readlink -f ~/.local/bin/maia3-uci)")/python" -I courses/check.py
 ```
+
+### Tactics
+
+The **Tactics** topic teaches the common tactical motifs, a lesson each: **Hanging piece**, **Fork**, **Pin**, **Skewer**, **Discovered attack**, **Deflection**, **Back rank mate** and **Smothered mate**. Each lesson has two or three examples from real games and a round of puzzles. At the bottom of the column is the **Exercise** box, with the notes over Hint, Again and Next, over **Choose a lesson**, with the topic, the lesson, its examples and puzzles, and the ways to play them.
+
+- The lesson list shows how many of its examples you learned and whether you did a round of its puzzles, e.g. "Fork (2 of 4)". Each example shows New or Learned, the puzzles New, Done or e.g. "Done 3×". Double-click an example to learn it, or the puzzles to practise.
+- **Learn** plays the example with its notes and arrows, as in the Openings topic, from the side that finds the tactic: the opponent's moves come after a moment, a blue arrow shows each of yours, and another move gets a red cross and is taken back. **Next example** goes on to the lesson's next example, and after the last to its puzzles.
+- **Practise** plays a round of five puzzles from the Puzzles tab's set with the lesson's motif, the first about 600 below your puzzle rating and each next one 150 higher, the last at your rating. They play as in Puzzles: after a moment the opponent moves, only the solution's moves count (or any mate), and a wrong move gets a red cross and is taken back. With Stockfish installed, the box says why each of your moves is right or wrong, as in Puzzles. **Hint** rings the piece to move, pressed again it shows the move. **Again** plays the same puzzle from its start, **Next puzzle** goes on, and after the fifth **New round** starts another with other puzzles. All five solved without a wrong move or a hint count as done. The rounds do not change your puzzle rating or the puzzles missed in Puzzles.
+
+The lessons are in `courses/tactics.txt`, in the format of the opening courses, each example a line with the position it starts from and a "themes" field naming the lichess puzzle themes practice takes puzzles from. The examples are lichess puzzles (CC0), by their IDs in comments.
 
 ### Checkmates
 

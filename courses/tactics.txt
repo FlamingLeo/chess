@@ -1,0 +1,167 @@
+# Tactics lessons, written as the opening courses in courses.txt: each lesson a course of one motif, each example a
+# line with a "fen" field, the position it starts from, the side to move finding the tactic. "themes" names the
+# lichess puzzle themes practice takes puzzles from. The positions come from lichess puzzles (CC0), by their IDs.
+
+course Hanging piece
+themes hangingPiece
+about A piece with no defender can be taken for free. After each of the opponent's moves, check what the move
+    left undefended, and before each of yours, what yours leaves.
+
+# JtVnq
+line Free rook
+about White's last move put the rook on g4, where nothing defends it.
+fen 1k5r/1r1qb1pp/1p1p1p2/8/P5R1/1P2B3/2PQ2PP/5R1K b - - 0 1
+moves 1... Qxg4 {Nothing defends the rook on g4: the queen takes it for free.}
+
+# UqYwH
+line Back-rank rook
+about The rook on d8 has no defender, and White's rook on d1 looks straight at it.
+fen 3r2k1/p4ppp/1p6/2q5/2P1pPP1/7P/PP6/2KR4 w - - 0 1
+moves 1. Rxd8+ {Nothing defends the rook on d8, and taking it gives check: the king has no square off the back
+    rank. [%cal Rd8g8]} Qf8 {The only way out: the queen blocks the check.}
+    2. Rxf8+ {The queen is lost too. [%cal Rf8g8]}
+
+course Fork
+themes fork
+about One piece attacks two at once, and only one of them can get away. Knights fork best, but any piece can, even
+    a pawn. A fork with check is the strongest: the king has to move, and the other piece is lost.
+
+# 01o70
+line Knight fork
+about The black king and queen are a knight's move from the same square.
+fen 8/8/q7/P7/1K6/1N1k4/8/8 w - - 0 1
+moves 1. Nc5+ {The knight checks the king and attacks the queen at once: a fork. [%cal Rc5d3,Rc5a6]} Kd4 {The
+    king has to get out of check, and the queen cannot be saved.}
+    2. Nxa6 {With the queen gone, White is a knight and a pawn up.}
+
+# Vex6S
+line Pawn fork
+about White's king and rook stand on d2 and b2, the two squares a pawn on c3 would attack.
+fen 8/5ppp/8/p7/2pkP3/5P2/1R1K2PP/8 b - - 0 1
+moves 1... c3+ {The pawn checks the king and attacks the rook: a pawn fork. The king on d4 protects the pawn, so
+    White cannot take it. [%cal Rc3d2,Rc3b2,Gd4c3]} 2. Kc2 cxb2 {Black wins a rook for a pawn.}
+
+# FpMsM
+line Queen fork
+about The black king is on the back rank and the rook on h5 is not defended.
+fen 7k/pp4p1/8/7r/Q7/1KP1P2P/PP1q4/8 w - - 0 1
+moves 1. Qe8+ {The queen checks along the back rank and attacks the rook along the diagonal. [%cal Re8h8,Re8h5]}
+    Kh7 2. Qxh5+ {The rook is gone, with check.}
+
+course Pin
+themes pin
+about A piece is pinned when moving it would expose a more valuable piece behind it. Pinned to the king, it cannot
+    move at all. Attack the pinned piece before it can be defended.
+
+# JoyGP
+line Bishop pins knight
+about The black knight on d5 and the king on g8 are on the same diagonal, and nothing defends the knight.
+fen 6k1/6pp/8/p2n4/1p6/1P4P1/4B2P/5K2 w - - 0 1
+moves 1. Bc4 {The bishop pins the knight to the king: the knight cannot move, as that would leave the king in
+    check. [%cal Rc4d5,Rd5g8]} Kf7 {The king heads for e6 to defend the knight, one move too late.}
+    2. Bxd5+ {White wins the knight, with check.}
+
+# wUs5p
+line Bishop pins rook
+about White's rook on c5 and king on d4 are on the same diagonal.
+fen 3b4/8/4kp2/p1R3pp/3KP3/6P1/P6P/8 b - - 0 1
+moves 1... Bb6 {The bishop pins the rook to the king: the rook cannot move without leaving the king in check.
+    [%cal Rb6c5,Rc5d4]} 2. Kc4 {The king defends the rook, but the pin still wins it.}
+    2... Bxc5 {Black gives the bishop for the rook: the exchange.}
+
+course Skewer
+themes skewer
+about A skewer is a pin the other way round: the more valuable piece is in front and has to move, and the piece
+    behind it is lost. Rooks, bishops and queens skewer along lines.
+
+# EilYs
+line Rook skewer
+about The black king and rook are on the same rank, with nothing between them.
+fen 8/8/3k3r/R7/8/2K5/8/8 w - - 0 1
+moves 1. Ra6+ {The rook checks the king along the 6th rank, with the black rook behind it: a skewer. [%cal
+    Ra6d6,Rd6h6]} Kd5 {The king has to step off the rank.}
+    2. Rxh6 {The rook behind is lost.}
+
+# lg3gG
+line Bishop skewer
+about The black king on f7 and the rook on g8 are on the same diagonal.
+fen 6r1/5k2/3p4/1p3p1p/8/P1p1K1PP/2N3B1/8 w - - 0 1
+moves 1. Bd5+ {The bishop checks along the diagonal, with the rook on g8 behind the king. [%cal Rd5f7,Rf7g8]} Kg7
+    {The king steps off the diagonal.} 2. Bxg8 {White wins the rook for the bishop, as the king takes back.}
+
+course Discovered attack
+themes discoveredAttack discoveredCheck
+about One piece moves out of the way of another, which then attacks. When the moving piece makes a threat of its
+    own, there are two threats at once. A discovered check is the strongest kind: the check has to be answered first.
+
+# lopBs
+line Discovered check
+about The pawn on e4 stands between White's rook and the black king, and the black queen is near.
+fen 8/8/5q2/7p/3RP2k/3K4/8/8 w - - 0 1
+moves 1. e5+ {The pawn moves off the 4th rank and uncovers the rook's check. At the same time the pawn attacks the
+    queen. [%cal Rd4h4,Re5f6]} Kg5 {Black has to answer the check first.}
+    2. exf6 {The pawn takes the queen.}
+
+# gGlij
+line Rook uncovers bishop
+about White's rook on f2 stands between the bishop on e1 and the black queen on g3.
+fen 5rk1/p5p1/4p2p/8/3P4/2P3qP/P4RP1/4B2K w - - 0 1
+moves 1. Rxf8+ {The rook takes with check and leaves the diagonal: now the bishop attacks the queen. [%cal
+    Rf8g8,Re1g3]} Kxf8 {Black has to answer the check first.}
+    2. Bxg3 {The bishop takes the queen.}
+
+course Deflection
+themes deflection
+about A defender can only do one job. Chase it away, or give it something to take, and what it defended falls.
+
+# ibumx
+line Chase the defender
+about Black's king on c7 is the only defender of the rook on d8, which White's king attacks.
+fen 3r4/2k1K3/5p2/8/7R/8/8/8 w - - 0 1
+moves 1. Rc4+ {The check drives the king away from the rook: a deflection. [%cal Rc4c7,Gc7d8,Re7d8]} Kb6 {Every
+    square the king can go to leaves the rook undefended.}
+    2. Kxd8 {The king takes the rook.}
+
+# uWUvp
+line Lure the defender
+about White's knight on d3 keeps Black's pawn on e2 from becoming a queen on e1.
+fen 8/8/8/8/8/3N1pk1/4p3/6K1 b - - 0 1
+moves 1... f2+ {The other pawn checks the king. Taking it would pull the knight away from e1. [%cal Rf2g1,Gd3e1]}
+    2. Nxf2 {The knight takes, and e1 is free.} 2... e1=Q# {The pawn becomes a queen, with mate. [%cal Re1g1]}
+
+course Back rank mate
+themes backRankMate
+about A king behind a row of its own pawns has no square to step to. A rook or queen checking on the back rank
+    then mates, unless something can block or take it.
+
+# zw5yr
+line Rook on the back rank
+about White's king on g1 is shut in by its own pawns on f2, g2 and h2.
+fen 8/1R4pp/r3k3/3p4/8/8/5PPP/6K1 b - - 0 1
+moves 1... Ra1+ {The rook checks on the back rank: the pawns take away every square off it. [%cal Ra1g1]} 2. Rb1
+    {The only block.} 2... Rxb1# {Back rank mate. [%cal Rb1g1]}
+
+# VTwAc
+line Queen sacrifice
+about The black king on h8 is shut in by its pawns, and only the rook on a8 guards the back rank.
+fen r6k/3Q2pp/q7/8/8/8/1P1R3P/1K6 w - - 0 1
+moves 1. Qd8+ {The queen gives herself up: the rook has to take, or the king is mated at once. [%cal Rd8h8]} Rxd8
+    2. Rxd8# {The rook takes back with mate: g7 and h7 keep the king in. [%cal Rd8h8]}
+
+course Smothered mate
+themes smotheredMate
+about A king surrounded by its own pieces can be mated by a lone knight, as nothing can block a knight's check.
+
+# S5Nc9
+line Knight in the corner
+about The black king on h8 is boxed in by its rook on g8 and pawns on g7 and h7.
+fen 6rk/pp4pp/7N/8/P7/8/6PP/q5BK w - - 0 1
+moves 1. Nf7# {The knight checks, and the king has no square: a smothered mate. [%cal Rf7h8]}
+
+# 85MrZ
+line Check, block, mate
+about White's king on h1 has its pawns on g2 and h2 beside it, and only the queen can cover the back rank.
+fen 4r1k1/5p2/6p1/R6p/3Q4/3n1P2/6PP/7K b - - 0 1
+moves 1... Re1+ {The rook checks on the back rank, and White can only block with the queen. [%cal Re1h1]} 2. Qg1
+    {Now the king is surrounded by its own queen and pawns.} 2... Nf2# {The knight checks, and the king has no
+    square: a smothered mate. [%cal Rf2h1]}

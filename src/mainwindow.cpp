@@ -64,6 +64,7 @@
 #include "checkmatestopic.h"
 #include "clock.h"
 #include "coordinatestopic.h"
+#include "tacticstopic.h"
 #include "evalgraph.h"
 #include "history.h"
 #include "insightswindow.h"
@@ -1386,7 +1387,7 @@ MainWindow::MainWindow()
     topicChoice_ = new QComboBox;
     topicChoice_->setObjectName("topic");
     topicChoice_->addItem(tr("Openings"));
-    topics_ = {new CheckmatesTopic(view_, this), new CoordinatesTopic(view_, this)};
+    topics_ = {new TacticsTopic(view_, this), new CheckmatesTopic(view_, this), new CoordinatesTopic(view_, this)};
     for (StudyTopic *topic : topics_) {
         topicChoice_->addItem(topic->name());
         connect(topic, &StudyTopic::changed, this, [this, topic] {
