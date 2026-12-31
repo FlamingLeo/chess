@@ -189,11 +189,14 @@ void Stockfish::send(Engine &engine, const QString &command)
 
 void Stockfish::readOutput(Engine &engine)
 {
+    // for the analysis board, the deepest whole depth of the lines read now, by search
+    std::optional<std::pair<int, std::vector<Line>>> deepest;
     while (engine.process->canReadLine()) {
         const QStringList words = QString::fromUtf8(engine.process->readLine()).trimmed().split(' ', Qt::SkipEmptyParts);
         if (words.isEmpty() || !engine.searching)
             continue;
         if (words[0] == "bestmove") {
+            deepest.reset();
             engine.searching = false;
             std::vector<Line> lines = std::move(engine.lines);
             engine.lines.clear();
@@ -238,10 +241,11 @@ void Stockfish::readOutput(Engine &engine)
         if (int(engine.lines.size()) < number)
             engine.lines.resize(number);
         engine.lines[number - 1] = {score, moves, depth, nodes};
-        // for the analysis board, each depth's lines once the last of them has come
         if (engine.analysis && number == engine.lineCount && !engine.dropped)
-            emit evaluated(engine.searchId, engine.lines);
+            deepest = {engine.searchId, engine.lines};
     }
+    if (deepest)
+        emit evaluated(deepest->first, deepest->second);
 }
 
 // A program failed: all are stopped, so the failure is told once.

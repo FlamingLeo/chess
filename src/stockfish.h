@@ -4,6 +4,7 @@
 #include <QStringList>
 #include <deque>
 #include <map>
+#include <optional>
 #include <memory>
 #include <vector>
 
@@ -56,7 +57,7 @@ public:
     void evaluateLine(int id, const QString &fen, const QStringList &moves);
     // Queues the position for the analysis board, at the back: searched to analysisDepth, keeping what the program
     // found in positions before, with the best `lineCount` lines (at most multiPv) coming with evaluated after each
-    // depth and when the search ends.
+    // depth (the deepest of those read at once) and when the search ends.
     void analyse(int id, const QString &fen, const QStringList &moves, int lineCount);
     // The queued positions and the ones being evaluated do not come.
     void clear();
