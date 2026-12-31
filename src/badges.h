@@ -9,7 +9,7 @@
 class QPainter;
 class QRectF;
 
-// How a review shows a move's label: its icon from icons/, a symbol in a coloured disc, and the label's name and
+// How a review shows a move's label: its icon, a symbol in a coloured disc, and the label's name and
 // colour.
 QColor labelColor(chess::Label label);
 QString labelName(chess::Label label);

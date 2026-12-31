@@ -89,7 +89,7 @@ The settings (Maia rating, human-like thinking time, reply delay, draw offers an
 
 All rules are supported, including castling, en passant and promotion. Checkmate, stalemate, threefold repetition, the 50-move rule and positions where neither side can mate end the game automatically.
 
-The piece sets in `pieces/`, the boards in `boards/` (as WebP files of about a fifth of the size), the label and program icons in `icons/`, the sounds in `sounds/`, the opening names in `openings/`, the opening courses in `courses/` and the puzzles in `puzzles/` are built into the program. The opening names come from [lichess's chess-openings](https://github.com/lichess-org/chess-openings), which is in the public domain (CC0).
+The piece sets in `pieces/`, the boards in `boards/` (as WebP files of about a fifth of the size), the program icon in `icons/`, the sounds in `sounds/`, the opening names in `openings/`, the opening courses in `courses/` and the puzzles in `puzzles/` are built into the program. The opening names come from [lichess's chess-openings](https://github.com/lichess-org/chess-openings), which is in the public domain (CC0).
 
 ## Puzzles
 

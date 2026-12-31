@@ -73,11 +73,8 @@ file(CONFIGURE OUTPUT images.qrc CONTENT "${images_qrc}")
 qt_add_big_resources(image_objects ${CMAKE_CURRENT_BINARY_DIR}/images.qrc)
 target_sources(chess PRIVATE ${image_objects})
 
-# the program's icon and the labels' icons
-qt_add_resources(chess icons PREFIX "/" FILES
-    icons/icon.png icons/book.png icons/brilliant.png icons/great.png icons/tricky.png icons/best.png icons/excellent.png icons/good.png
-    icons/inaccuracy.png icons/mistake.png icons/miss.png icons/blunder.png
-)
+# the program's icon
+qt_add_resources(chess icons PREFIX "/" FILES icons/icon.png)
 
 # opening names from lichess's chess-openings (public domain)
 qt_add_resources(chess openings PREFIX "/" FILES
