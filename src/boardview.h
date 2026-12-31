@@ -98,8 +98,8 @@ public:
     const std::vector<std::pair<int, int>> &arrows() const { return arrows_; }
 
     // a move, as an arrow in a colour of its own, or a square, as a ring in that colour when `to` is `from`; -1 for none.
-    // With `pulse`, for the move to play in a lesson, it is more opaque and fades a little and back, or stays nearly
-    // opaque while the animations are off; a new move's arrow starts opaque.
+    // With `pulse`, for the move to play in a lesson, it has a dark outline and is more opaque and fades a little and
+    // back, or stays nearly opaque while the animations are off; a new move's arrow starts opaque.
     void setHint(int from, int to, bool pulse = false);
     std::pair<int, int> hint() const { return hint_; }
     bool hintPulses() const { return hintPulse_; }
@@ -182,7 +182,7 @@ private:
     void choose(int from, int to);
     void toggleMark(int from, int to);
     int barWidth() const;
-    void drawMark(QPainter &painter, int from, int to, const QColor &color) const;
+    void drawMark(QPainter &painter, int from, int to, const QColor &color, bool outlined = false) const;
     void updatePulse();
     void drawEvaluationBar(QPainter &painter) const;
     void updateCursor(QPointF pos);

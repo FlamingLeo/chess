@@ -56,6 +56,7 @@ const QColor premoveTargetColor(20, 30, 85, 80);
 const QColor markColor(21, 120, 27, 170);
 const QColor markedSquareColor(235, 97, 80, 204);
 const QColor hintColor(40, 110, 200, 170);
+const QColor hintOutlineColor(15, 35, 75, 220);
 const QColor threatColor(200, 40, 40, 170);
 const QColor barWhite(235, 235, 235);
 const QColor barBlack(64, 64, 64);
@@ -80,7 +81,7 @@ BoardView::BoardView(QWidget *parent)
         update();
     });
     pulseTimer_ = new QTimer(this);
-    pulseTimer_->setInterval(25);
+    pulseTimer_->setTimerType(Qt::PreciseTimer);
     connect(pulseTimer_, &QTimer::timeout, this,
             [this] { update(squareRect(hint_.first).united(squareRect(hint_.second)).toAlignedRect().adjusted(-1, -1, 1, 1)); });
 }
@@ -303,8 +304,8 @@ int BoardView::hintAlpha() const
         return hintColor.alpha();
     if (animationMs_ == 0)
         return 245;
-    // from 245 to 155 and back in 1.4 s
-    constexpr int period = 1400;
+    // from 245 to 155 and back in 1 s
+    constexpr int period = 1000;
     return qRound(200 + 45 * std::cos(2 * std::numbers::pi * double(pulseClock_.elapsed() % period) / period));
 }
 
@@ -315,13 +316,13 @@ void BoardView::setAnimationMs(int ms)
     update();
 }
 
-// the pulse runs while the hint pulses and the animations are on
+// the pulse runs while the hint pulses and the animations are on, a frame per refresh of the screen
 void BoardView::updatePulse()
 {
     if (!hintPulse_ || animationMs_ == 0)
         pulseTimer_->stop();
     else if (!pulseTimer_->isActive())
-        pulseTimer_->start();
+        pulseTimer_->start(int(1000 / std::max<qreal>(screen()->refreshRate(), 60)));
 }
 
 void BoardView::setThreat(int from, int to)
@@ -717,7 +718,7 @@ void BoardView::paintEvent(QPaintEvent *)
     for (const Arrow &a : noteArrows_)
         drawMark(p, a.from, a.to, a.color);
     if (hint_.first >= 0 && hint_.second >= 0)
-        drawMark(p, hint_.first, hint_.second, QColor(hintColor.red(), hintColor.green(), hintColor.blue(), hintAlpha()));
+        drawMark(p, hint_.first, hint_.second, QColor(hintColor.red(), hintColor.green(), hintColor.blue(), hintAlpha()), hintPulse_);
     if (threat_.first >= 0 && threat_.second >= 0)
         drawMark(p, threat_.first, threat_.second, threatColor);
     for (auto [from, to] : arrows_)
@@ -921,28 +922,37 @@ void BoardView::toggleMark(int from, int to)
 }
 
 // a ring inside the square, or an arrow from the centre of one square to the centre of another
-void BoardView::drawMark(QPainter &p, int from, int to, const QColor &color) const
+void BoardView::drawMark(QPainter &p, int from, int to, const QColor &color, bool outlined) const
 {
     const QRectF a = squareRect(from);
     const qreal s = a.width();
+    // a ring, or an arrow as one polygon, so the translucent shaft and head do not overlap
+    QPainterPath shape;
     if (from == to) {
-        p.setPen(QPen(color, s * 0.07));
-        p.setBrush(Qt::NoBrush);
-        p.drawEllipse(a.adjusted(s * 0.06, s * 0.06, -s * 0.06, -s * 0.06));
-        return;
+        QPainterPath circle;
+        circle.addEllipse(a.adjusted(s * 0.06, s * 0.06, -s * 0.06, -s * 0.06));
+        QPainterPathStroker ring;
+        ring.setWidth(s * 0.07);
+        shape = ring.createStroke(circle);
+    } else {
+        const QPointF start = a.center(), tip = squareRect(to).center();
+        const QPointF d = tip - start;
+        const QPointF u = d / std::hypot(d.x(), d.y());
+        const QPointF n(-u.y(), u.x());
+        const qreal shaft = s * 0.08, head = s * 0.2;
+        const QPointF base = tip - u * (s * 0.38);
+        shape.addPolygon(QPolygonF{start + n * shaft, base + n * shaft, base + n * head, tip, base - n * head, base - n * shaft,
+                                   start - n * shaft});
+        shape.closeSubpath();
     }
-    const QPointF start = a.center(), tip = squareRect(to).center();
-    const QPointF d = tip - start;
-    const QPointF u = d / std::hypot(d.x(), d.y());
-    const QPointF n(-u.y(), u.x());
-    const qreal shaft = s * 0.08, head = s * 0.2;
-    const QPointF base = tip - u * (s * 0.38);
-    // one polygon, so the translucent shaft and head do not overlap
-    const QPolygonF arrow{start + n * shaft, base + n * shaft, base + n * head, tip,
-                          base - n * head, base - n * shaft, start - n * shaft};
-    p.setPen(Qt::NoPen);
-    p.setBrush(color);
-    p.drawPolygon(arrow);
+    // the outline around it, outside it
+    if (outlined) {
+        QPainterPathStroker edge;
+        edge.setWidth(s * 0.06);
+        edge.setJoinStyle(Qt::RoundJoin);
+        p.fillPath(edge.createStroke(shape).subtracted(shape), hintOutlineColor);
+    }
+    p.fillPath(shape, color);
 }
 
 void BoardView::drawEvaluationBar(QPainter &p) const
