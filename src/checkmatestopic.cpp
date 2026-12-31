@@ -301,14 +301,21 @@ void CheckmatesTopic::start()
 {
     started_ = true;
     wasFlipped_ = view_->flipped();
-    phase_ = Phase::Idle;
     view_->setEditing(false);
     view_->setFlipped(false);
     connect(view_, &BoardView::moveChosen, this, &CheckmatesTopic::moveChosen);
     refreshList();
     showWidgets();
+    // the stage left before goes on, Black's reply to come after a moment; a practice prepared meanwhile begins
+    if (running() && board_.sideToMove() == Black)
+        replyTimer_->start();
     showBoard(false);
-    if (!lessons_.empty())
+    if (phase_ == Phase::Preparing) {
+        const mates::Material material = *mates::materialOf(stageStart(lesson_, stage_));
+        prepare(material);
+        if (!worker_ && table_ && table_->material() == material)
+            beginPractice(false);
+    } else if (!lessons_.empty())
         prepare(*mates::materialOf(stageStart(chosenLesson(), 0)));
 }
 
@@ -317,7 +324,6 @@ void CheckmatesTopic::stop()
     if (!started_)
         return;
     started_ = false;
-    phase_ = Phase::Idle;
     replyTimer_->stop();
     wrongTimer_->stop();
     wrongMove_ = {};
@@ -353,7 +359,7 @@ void CheckmatesTopic::prepare(mates::Material material)
         worker_ = nullptr;
         if (!table_ || table_->material() != *wanted_)
             prepare(*wanted_);
-        else if (phase_ == Phase::Preparing && table_->material() == mates::materialOf(stageStart(lesson_, stage_)))
+        else if (started_ && phase_ == Phase::Preparing && table_->material() == mates::materialOf(stageStart(lesson_, stage_)))
             beginPractice(false);
     });
     worker_->start(QThread::LowPriority);

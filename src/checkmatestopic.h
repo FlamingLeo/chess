@@ -37,6 +37,7 @@ public:
     QLabel *notesLabel() const override { return note_; }
     QString notes() const override;
     void start() override;
+    // Leaves the stage as it is for the next start(), without Black's reply to come or a wrong move shown.
     void stop() override;
     StatusText status() const override;
     QString progress() const override;
