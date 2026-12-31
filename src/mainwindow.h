@@ -20,6 +20,7 @@
 
 class BoardView;
 class CheckList;
+class CornerBadge;
 class EvalGraph;
 class InsightsWindow;
 class Maia;
@@ -181,6 +182,10 @@ private:
     bool puzzleTurn() const;
     Status puzzleStatus() const;
     void refreshPuzzle();
+    // the due counts on the Study and Puzzles buttons and the Openings topic
+    void refreshDue();
+    int dueLines(int course) const;
+    QString topicName(int index) const;
     // Asks why the puzzle's moves are good or bad once it is over, else searches the positions to come ahead.
     void explainPuzzle();
     // the opening courses: a line learned with its moves shown, practised from memory, or practised as one picked at
@@ -862,6 +867,7 @@ private:
     bool noneMistake_ = false;    // shown in New, as no other mistake was due in My mistakes
     // the user's mistakes from reviewed games, and the one shown instead of a puzzle
     std::vector<chess::Mistake> mistakes_;
+    bool mistakesPlayed_ = false; // whether My mistakes was played, from when the mistakes due count on Puzzles
     std::optional<chess::Mistake> mistake_;
     // why the puzzle's moves are good or bad, by their index, once it is over; the last wrong move and the count of
     // wrong moves, for the explainer's id of the last
@@ -883,6 +889,7 @@ private:
     static constexpr std::array<int, 5> difficultyOffsets{-600, -300, 0, 300, 600};
     static constexpr int difficultySpread = 150;
     QPushButton *puzzlesButton_;
+    CornerBadge *puzzlesBadge_;
     InsightsWindow *insights_ = nullptr;
     QString keptPath_;     // the file of the game on the board if it is kept, "" if not
     QString historyError_; // why it could not be kept
@@ -919,6 +926,7 @@ private:
     std::optional<CourseResult> courseResult_;
     bool courseChecked_ = false;
     QPushButton *studyButton_;
+    CornerBadge *studyBadge_;
     QWidget *studyBox_;
     QGroupBox *lineBox_;
     QFrame *lineFacts_; // the section around lineNote_

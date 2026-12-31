@@ -744,6 +744,46 @@ QString drawReason(Result result)
 
 } // namespace
 
+// a count in a small red circle at the top right corner of its parent, hidden at 0
+class CornerBadge : public QLabel {
+public:
+    explicit CornerBadge(QWidget *parent) : QLabel(parent)
+    {
+        setAlignment(Qt::AlignCenter);
+        QFont small = font();
+        small.setBold(true);
+        small.setPointSizeF(small.pointSizeF() * 0.75);
+        setFont(small);
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        parent->installEventFilter(this);
+        hide();
+    }
+    void setCount(int count)
+    {
+        if (count == count_)
+            return;
+        count_ = count;
+        setText(count > 99 ? QStringLiteral("99+") : QString::number(count));
+        const int height = fontMetrics().height();
+        resize(std::max(height, fontMetrics().horizontalAdvance(text()) + height / 2), height);
+        setStyleSheet(QStringLiteral("background: #c83228; color: white; border-radius: %1px;").arg(height / 2));
+        place();
+        setVisible(count > 0);
+    }
+
+protected:
+    bool eventFilter(QObject *, QEvent *event) override
+    {
+        if (event->type() == QEvent::Resize)
+            place();
+        return false;
+    }
+
+private:
+    void place() { move(parentWidget()->width() - width() - 2, 1); }
+    int count_ = 0;
+};
+
 MainWindow::MainWindow()
 {
     setWindowTitle(tr("Chess"));
@@ -972,10 +1012,8 @@ MainWindow::MainWindow()
     playButton_->setToolTip(tr("Play Maia-3"));
     puzzlesButton_ = new QPushButton(tr("Puzzles"));
     puzzlesButton_->setObjectName("puzzles");
-    puzzlesButton_->setToolTip(tr("Solve puzzles"));
     studyButton_ = new QPushButton(tr("Study"));
     studyButton_->setObjectName("study");
-    studyButton_->setToolTip(tr("Learn and practise openings, checkmates and coordinates"));
     analysisButton_ = new QPushButton(tr("Analysis"));
     analysisButton_->setObjectName("analysis");
     analysisButton_->setToolTip(tr("Analyse positions with Stockfish"));
@@ -992,6 +1030,10 @@ MainWindow::MainWindow()
         modeBar->addWidget(button);
     }
     playButton_->setChecked(true);
+    studyBadge_ = new CornerBadge(studyButton_);
+    studyBadge_->setObjectName("studyBadge");
+    puzzlesBadge_ = new CornerBadge(puzzlesButton_);
+    puzzlesBadge_->setObjectName("puzzlesBadge");
 
     nextKey_ = new QPushButton(tr("Next key move"));
     nextKey_->setObjectName("nextKey");
@@ -1434,7 +1476,6 @@ MainWindow::MainWindow()
     mixCourse_->setToolTip(tr("A line you learned in this course, picked at random, a due one first"));
     mixAll_ = new QPushButton(tr("All courses"));
     mixAll_->setObjectName("mixAll");
-    mixAll_->setToolTip(tr("A line you learned in any course, picked at random, a due one first"));
     lineTimer_ = new QTimer(this);
     lineTimer_->setSingleShot(true);
 
@@ -1971,7 +2012,7 @@ MainWindow::MainWindow()
         if (studying())
             showTopic(index);
         else
-            QSettings().setValue("studyTopic", topicChoice_->itemText(index));
+            QSettings().setValue("studyTopic", topicName(index));
     });
     const auto chosenLine = [this] { return courseLines_->indexOfTopLevelItem(courseLines_->currentItem()); };
     connect(learnLine_, &QPushButton::clicked, this, [this, chosenLine] { startLine(courseChoice_->currentIndex(), chosenLine(), Study::Learn); });
@@ -2151,6 +2192,7 @@ MainWindow::MainWindow()
             mistake->review = savedReview(entry.split('\t'), 6);
             mistakes_.push_back(*mistake);
         }
+    mistakesPlayed_ = saved.value("mistakesPlayed").toBool();
     const std::pair<QAction *, const char *> switches[] = {{sound_, "sound"},
                                                            {pieceIcons_, "pieceIcons"},
                                                            {activityTitle_, "activityTitle"},
@@ -2632,6 +2674,10 @@ void MainWindow::showPuzzle(int index, const std::optional<Mistake> &mistake)
     stopStudy();
     fillPuzzleFilters();
     puzzles_ = true;
+    if (mistake && !mistakesPlayed_) {
+        mistakesPlayed_ = true;
+        QSettings().setValue("mistakesPlayed", true);
+    }
     puzzleIndex_ = index;
     mistake_ = mistake;
     puzzleMoves_ = mistake ? std::vector<Move>{mistake->best} : index >= 0 ? puzzleMoves(puzzleSet()[size_t(index)]) : std::vector<Move>{};
@@ -3048,6 +3094,52 @@ MainWindow::Status MainWindow::puzzleStatus() const
     return status;
 }
 
+// The badges on Study and Puzzles: the opening lines due, and the missed puzzles due with, once My mistakes was
+// played, the mistakes due; the tooltips break them down, and the Openings topic has the lines' count.
+void MainWindow::refreshDue()
+{
+    int lines = 0;
+    QStringList byCourse;
+    for (int c = 0; c < int(courses().size()); ++c)
+        if (const int due = dueLines(c); due > 0) {
+            lines += due;
+            byCourse << tr("%1 %2").arg(QString::fromStdString(courses()[size_t(c)].name)).arg(due);
+        }
+    studyBadge_->setCount(lines);
+    const QString study = tr("Learn and practise openings, tactics, checkmates and coordinates");
+    studyButton_->setToolTip(lines == 0   ? study
+                             : lines == 1 ? study + '\n' + tr("1 opening line due: %1").arg(byCourse.front())
+                                          : study + '\n' + tr("%1 opening lines due: %2").arg(lines).arg(byCourse.join(QStringLiteral(", "))));
+    if (const QString openings = topicName(0) + (lines == 0 ? QString() : tr(" (%1 due)").arg(lines)); topicChoice_->itemText(0) != openings)
+        topicChoice_->setItemText(0, openings);
+    // the missed puzzles counted without loading the puzzle set
+    const long long now = today();
+    const int missed = int(std::count_if(puzzleReviews_.begin(), puzzleReviews_.end(), [now](const auto &entry) { return entry.second.due <= now; }));
+    const int mistakes = mistakesPlayed_ ? dueMistakes(mistakes_, now) : 0;
+    puzzlesBadge_->setCount(missed + mistakes);
+    QStringList puzzles{tr("Solve puzzles")};
+    if (missed > 0)
+        puzzles << (missed == 1 ? tr("1 missed puzzle due") : tr("%1 missed puzzles due").arg(missed));
+    if (mistakes > 0)
+        puzzles << (mistakes == 1 ? tr("1 mistake of yours due") : tr("%1 mistakes of yours due").arg(mistakes));
+    puzzlesButton_->setToolTip(puzzles.join('\n'));
+}
+
+int MainWindow::dueLines(int course) const
+{
+    const Course &c = courses()[size_t(course)];
+    return int(std::count_if(c.lines.begin(), c.lines.end(), [&](const CourseLine &line) {
+        const auto found = lineReviews_.find({c.name, line.name});
+        return found != lineReviews_.end() && found->second && found->second->due <= today();
+    }));
+}
+
+// the Study topic's name without its count, as kept for the next run
+QString MainWindow::topicName(int index) const
+{
+    return index == 0 ? tr("Openings") : topics_[size_t(index - 1)]->name();
+}
+
 // the puzzle box, and on the board the hint and the last try: a wrong move crossed out, a right one with a star
 void MainWindow::refreshPuzzle()
 {
@@ -3181,7 +3273,7 @@ void MainWindow::studyClicked()
 // The Study mode's topic: the openings, or another topic's boxes and board, with no game; kept for the next run.
 void MainWindow::showTopic(int index)
 {
-    QSettings().setValue("studyTopic", topicChoice_->itemText(index));
+    QSettings().setValue("studyTopic", topicName(index));
     if (index == 0) {
         openingsClicked();
         return;
@@ -3739,17 +3831,24 @@ void MainWindow::refreshOpenings()
                                                  : tr("Practise the next line"));
     linePlayOn_->setEnabled(lineDone_ && maiaInstalled_);
     bool anyLearned = false;
+    int allDue = 0;
     for (int c = 0; c < int(courses().size()); ++c) {
         const Course &course = courses()[size_t(c)];
         int count = 0;
         for (int l = 0; l < int(course.lines.size()); ++l)
             count += learned(c, l);
         anyLearned = anyLearned || count > 0;
-        courseChoice_->setItemText(c, tr("%1 (%2 of %3)").arg(QString::fromStdString(course.name)).arg(count).arg(course.lines.size()));
+        const int due = dueLines(c);
+        allDue += due;
+        const QString name = QString::fromStdString(course.name);
+        courseChoice_->setItemText(c, due == 0 ? tr("%1 (%2 of %3)").arg(name).arg(count).arg(course.lines.size())
+                                               : tr("%1 (%2 of %3, %4 due)").arg(name).arg(count).arg(course.lines.size()).arg(due));
         if (c == courseChoice_->currentIndex())
             mixCourse_->setEnabled(count > 0);
     }
     mixAll_->setEnabled(anyLearned);
+    const QString mixAll = tr("A line you learned in any course, picked at random, a due one first");
+    mixAll_->setToolTip(allDue == 0 ? mixAll : allDue == 1 ? mixAll + '\n' + tr("1 line due") : mixAll + '\n' + tr("%1 lines due").arg(allDue));
     const int shownCourse = courseChoice_->currentIndex();
     for (int i = 0; shownCourse >= 0 && i < courseLines_->topLevelItemCount(); ++i)
         courseLines_->topLevelItem(i)->setText(1, lineState(shownCourse, i));
@@ -4381,6 +4480,7 @@ void MainWindow::paletteIcons()
 
 void MainWindow::refresh()
 {
+    refreshDue();
     if (topic_) {
         refreshTopic();
         return;
