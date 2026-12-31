@@ -46,10 +46,10 @@ QPixmap setPicture(const QString &set, int square, qreal ratio)
     for (Color side : {White, Black}) {
         const QRectF place(side * square, 0, square, square);
         painter.fillRect(place, side == White ? BoardView::lightSquares() : BoardView::darkSquares());
-        // a taller image as high as the square, in its middle
-        const QImage image = pieceImage(set, makePiece(side, Knight));
-        const qreal wide = image.height() > image.width() ? square * qreal(image.width()) / image.height() : square;
-        painter.drawImage(QRectF(place.center().x() - wide / 2, 0, wide, square), image);
+        // a taller one as high as the square, in its middle
+        const QImage image = pieceImage(set, makePiece(side, Knight), qRound(square * ratio));
+        const QSizeF size = QSizeF(image.size()) / ratio;
+        painter.drawImage(QRectF(place.center().x() - size.width() / 2, 0, size.width(), size.height()), image);
     }
     return pixmap;
 }
@@ -128,7 +128,7 @@ void loadBoardLook()
 {
     QSettings saved;
     const QString set = saved.value("pieceSet").toString();
-    setPieceSet(pieceSets().contains(set) ? set : QStringLiteral("neo"));
+    setPieceSet(pieceSets().contains(set) ? set : QStringLiteral("cburnett"));
     const auto color = [&saved](const char *key, const QColor &otherwise) {
         const QString name = saved.value(key).toString();
         return QColor::isValidColor(name) ? QColor(name) : otherwise;

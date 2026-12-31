@@ -5,7 +5,8 @@
 class QListWidget;
 class QPushButton;
 
-// Uses the saved piece set and squares, or the defaults for those not saved or gone: neo and the first colour preset.
+// Uses the saved piece set and squares, or the defaults for those not saved or gone: cburnett and the first colour
+// preset.
 void loadBoardLook();
 
 // The Board and pieces dialog: the piece sets and the boards, first the colour presets, then the board images, each

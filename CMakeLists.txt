@@ -10,7 +10,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release)
 endif()
 
-find_package(Qt6 REQUIRED COMPONENTS Widgets)
+find_package(Qt6 REQUIRED COMPONENTS Widgets Svg)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(PULSE REQUIRED IMPORTED_TARGET libpulse)
 
@@ -48,12 +48,12 @@ add_executable(chess
     src/sounds.cpp src/sounds.h
     src/boardlook.cpp src/boardlook.h
 )
-target_link_libraries(chess PRIVATE PkgConfig::PULSE Qt6::Widgets)
+target_link_libraries(chess PRIVATE PkgConfig::PULSE Qt6::Widgets Qt6::Svg)
 
 # the piece sets (pieces/<set>/) and the boards (boards/), the boards as WebP files of a fifth of the size: too big
 # for a resource source file, so rcc writes them into an object file
 find_program(FFMPEG ffmpeg REQUIRED)
-file(GLOB pieces RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} CONFIGURE_DEPENDS pieces/*/*.png)
+file(GLOB pieces RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} CONFIGURE_DEPENDS pieces/*/*.png pieces/*/*.svg)
 file(GLOB boards RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} CONFIGURE_DEPENDS boards/*.png)
 set(images_qrc "<RCC><qresource prefix=\"/\">\n")
 foreach(image ${pieces})
