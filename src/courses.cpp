@@ -211,6 +211,12 @@ std::string readCourses(const std::string &text, std::vector<Course> &courses)
             if (Board board; !board.setFen(field.value))
                 return where + field.value + " is not a position that can be set up";
             courses.back().lines.back().fen = field.value;
+        } else if (field.word == "practice") {
+            if (lineRow == 0)
+                return where + "a practice position before the first line of the course";
+            if (Board board; !board.setFen(field.value))
+                return where + field.value + " is not a position that can be set up";
+            courses.back().lines.back().practice.push_back(field.value);
         } else if (field.word == "moves") {
             if (lineRow == 0)
                 return where + "moves before the first line of the course";

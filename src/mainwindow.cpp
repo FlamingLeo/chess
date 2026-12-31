@@ -62,6 +62,7 @@
 #include "boardview.h"
 #include "checklist.h"
 #include "checkmatestopic.h"
+#include "endgamestopic.h"
 #include "clock.h"
 #include "coordinatestopic.h"
 #include "tacticstopic.h"
@@ -1443,7 +1444,7 @@ MainWindow::MainWindow()
     topicChoice_ = new QComboBox;
     topicChoice_->setObjectName("topic");
     topicChoice_->addItem(tr("Openings"));
-    topics_ = {new TacticsTopic(view_, this), new CheckmatesTopic(view_, this), new CoordinatesTopic(view_, this)};
+    topics_ = {new TacticsTopic(view_, this), new CheckmatesTopic(view_, this), new EndgamesTopic(view_, this), new CoordinatesTopic(view_, this)};
     for (StudyTopic *topic : topics_) {
         topicChoice_->addItem(topic->name());
         connect(topic, &StudyTopic::changed, this, [this, topic] {
@@ -3106,7 +3107,7 @@ void MainWindow::refreshDue()
             byCourse << tr("%1 %2").arg(QString::fromStdString(courses()[size_t(c)].name)).arg(due);
         }
     studyBadge_->setCount(lines);
-    const QString study = tr("Learn and practise openings, tactics, checkmates and coordinates");
+    const QString study = tr("Learn and practise openings, tactics, checkmates, endgames and coordinates");
     studyButton_->setToolTip(lines == 0   ? study
                              : lines == 1 ? study + '\n' + tr("1 opening line due: %1").arg(byCourse.front())
                                           : study + '\n' + tr("%1 opening lines due: %2").arg(lines).arg(byCourse.join(QStringLiteral(", "))));

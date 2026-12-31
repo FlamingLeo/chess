@@ -31,11 +31,11 @@ The game looks for `maia3-uci` on the PATH (uv puts it in `~/.local/bin`); witho
 
 ## Stockfish
 
-[Stockfish](https://stockfishchess.org) is the chess engine that reviews games, shows the best lines on the analysis board, judges draw offers and resigning, gives the help while playing and says why puzzle moves are right or wrong (see Playing, Puzzles, Reviewing and Analysis board below). It is not part of the game. Install it with your package manager (`sudo apt install stockfish`), or put the program from its [download page](https://stockfishchess.org/download/) on the PATH, e.g. in `~/.local/bin`. The game looks for `stockfish` on the PATH; without it, **Review game**, **Draw offers and resigning** and the **While playing** and **Analysis and review** switches are greyed out and the analysis board shows no lines. Stockfish is licensed under the GPL-3.0.
+[Stockfish](https://stockfishchess.org) is the chess engine that reviews games, shows the best lines on the analysis board, judges draw offers and resigning, gives the help while playing, says why puzzle moves are right or wrong and plays the endgame practice (see Playing, Puzzles, Study, Reviewing and Analysis board below). It is not part of the game. Install it with your package manager (`sudo apt install stockfish`), or put the program from its [download page](https://stockfishchess.org/download/) on the PATH, e.g. in `~/.local/bin`. The game looks for `stockfish` on the PATH; without it, **Review game**, **Draw offers and resigning**, the **While playing** and **Analysis and review** switches and **Practise** in the Endgames topic are greyed out and the analysis board shows no lines. Stockfish is licensed under the GPL-3.0.
 
 ## Tablebases
 
-The Syzygy endgame tablebases hold the result with best play (win, draw or loss) of every position with up to 5 pieces, kings included. They are not part of the game. With them, Stockfish gets these endgames right for certain in the review, on the analysis board and in the threat search. Without them it misjudges some: king, bishop and knight against king, a win, comes out at about +2, and king and rook against king and bishop, mostly a draw, at +0.4. A move that throws away such a win is then labelled a mistake instead of a blunder. Download the 290 files (939 MiB) from lichess's mirror into `~/.local/share/syzygy`, with the list of [syzygy-tables.info](https://syzygy-tables.info) (`-c` resumes a download that was cut off):
+The Syzygy endgame tablebases hold the result with best play (win, draw or loss) of every position with up to 5 pieces, kings included. They are not part of the game. With them, Stockfish gets these endgames right for certain in the review, on the analysis board, in the threat search and in the endgame practice. Without them it misjudges some: king, bishop and knight against king, a win, comes out at about +2, and king and rook against king and bishop, mostly a draw, at +0.4. A move that throws away such a win is then labelled a mistake instead of a blunder. Download the 290 files (939 MiB) from lichess's mirror into `~/.local/share/syzygy`, with the list of [syzygy-tables.info](https://syzygy-tables.info) (`-c` resumes a download that was cut off):
 
 ```
 curl -s 'https://syzygy-tables.info/download.txt?source=lichess&max-pieces=5' | wget -c -P ~/.local/share/syzygy -i -
@@ -45,7 +45,7 @@ If that folder exists (`$XDG_DATA_HOME/syzygy` if that is set), the game gives i
 
 ## Playing
 
-The buttons at the top of the column choose what the board is for: **Play** (games against Maia-3), **Puzzles**, **Study** (openings, checkmates and coordinates) or **Analysis** (the analysis board, opened or pasted games and reviews). Under the moves are ◀, ▶ and **Flip board**, then the boxes of the mode: in Play, one with the game's buttons and one with the choices for a new game. The **Game** menu has New game, Open game…, Paste game…, Save game…, Insights… and Quit (Ctrl+Q); the **Settings** menu has the settings below.
+The buttons at the top of the column choose what the board is for: **Play** (games against Maia-3), **Puzzles**, **Study** (openings, tactics, checkmates, endgames and coordinates) or **Analysis** (the analysis board, opened or pasted games and reviews). Under the moves are ◀, ▶ and **Flip board**, then the boxes of the mode: in Play, one with the game's buttons and one with the choices for a new game. The **Game** menu has New game, Open game…, Paste game…, Save game…, Insights… and Quit (Ctrl+Q); the **Settings** menu has the settings below.
 
 - Move a piece by clicking it and then its target square, or by dragging it. Dots show where it can go, rings show captures. Any of your pieces can be picked up, also one that cannot move.
 - When a pawn reaches the last rank, pick the new piece from the column that opens.
@@ -120,7 +120,7 @@ python3 puzzles/select.py lichess_db_puzzle.csv.zst puzzles/puzzles.qz
 
 ## Study
 
-**Study** has topics, chosen in the **Topic** list at the top of the box at the bottom: **Openings**, **Tactics**, **Checkmates** and **Coordinates**. The topic is kept for the next run. A red number in the top right corner of the **Study** button counts the opening lines due, and the tooltip names their courses, e.g. "3 opening lines due: Italian Game 2, Vienna Game 1"; the Openings topic shows the same count, e.g. "Openings (3 due)". **Play** goes back to the game in Play. A line, tactics example or puzzle, checkmate stage or coordinates drill left for another tab or topic is there again as it was, a round against the clock with its clock stopped meanwhile.
+**Study** has topics, chosen in the **Topic** list at the top of the box at the bottom: **Openings**, **Tactics**, **Checkmates**, **Endgames** and **Coordinates**. The topic is kept for the next run. A red number in the top right corner of the **Study** button counts the opening lines due, and the tooltip names their courses, e.g. "3 opening lines due: Italian Game 2, Vienna Game 1"; the Openings topic shows the same count, e.g. "Openings (3 due)". **Play** goes back to the game in Play. A line, tactics example or puzzle, checkmate or endgame stage or coordinates drill left for another tab or topic is there again as it was, a round against the clock with its clock stopped meanwhile.
 
 ### Openings
 
@@ -163,6 +163,17 @@ The **Checkmates** topic teaches the basic mates against a lone king, in lessons
 - For practice, every position of the lesson's pieces is worked out with its moves to mate when the topic or a lesson is chosen, one lesson at a time: under 0.1 s for the queen or the rook, about 2 to 3 s for the others. Until then the status says "Preparing".
 
 The lessons are in `courses/checkmates.txt`, in the format of the opening courses, each stage a line with the position it starts from.
+
+### Endgames
+
+The **Endgames** topic teaches basic endgames, in lessons of one or two stages, each lesson for one side: **Pawn endings: winning** (key squares, the opposition), **Pawn endings: defending** (into the square, keeping the opposition), **Lucena position** (building a bridge) and **Philidor position** (the third-rank defence). The boxes are those of the Checkmates topic; in the lessons for Black the board is seen from Black's side.
+
+- **Learn** plays the stage's line with its notes and arrows, as in the Checkmates topic.
+- **Practise** starts from the stage's position or one of five or six others of the same kind, seen in a mirror half the time, against Stockfish. The side with more material plays to win: the pawn has to promote, or the king be mated, within 30 moves. The other side plays to draw: it has to hold for 10 moves, or reach a draw by the rules first, e.g. by taking the pawn. While Stockfish judges a move, the status says "Checking…" (0.1 to 0.3 s). A move that throws away the win or the draw gets a red cross and is taken back, and the box names Stockfish's answer to it, e.g. "After Kb4 Black can draw with 1... Kd5." **Hint** rings the piece of Stockfish's best move, pressed again it shows the move.
+- With the tablebases (see Tablebases), each move is judged exactly and Stockfish defends perfectly. Without them, Stockfish's evaluation decides: a win needs +3.0 or more, a draw no worse than -2.0. That is not always exact, and the notes say so at the start of practice.
+- The status counts your moves, e.g. "Win: move 4 of 30" or "Hold the draw: move 2 of 10". At the end it says "Won!" or "Draw held!" in green without a wrong move or a hint, which counts as done, else "Won" or "Draw held" in grey with how many. Practice needs Stockfish; without it, **Practise** is greyed out.
+
+The lessons are in `courses/endgames.txt`, in the format of the opening courses, each stage a line with the position it starts from and "practice" fields with the other positions to practise from.
 
 ### Coordinates
 
@@ -254,9 +265,9 @@ The **Coordinates** topic trains the squares' names and moves, with four drills:
 - `src/board.*`: rules, move generation, FEN and move notation
 - `src/pgn.*`: reading and writing games as PGN, and splitting files with several games
 - `src/openings.*`: opening names by position and each name's line
-- `src/courses.*`: reading the opening courses and the checkmate lessons
+- `src/courses.*`: reading the opening courses and the checkmate, tactics and endgame lessons
 - `src/coordinates.*`: the coordinates drills' tricks and the notes after wrong answers
-- `src/studytopic.h`, `src/coordinatestopic.*`, `src/checkmatestopic.*`: the Study mode's topics besides the openings, the coordinates trainer and the checkmate lessons
+- `src/studytopic.h`, `src/tacticstopic.*`, `src/checkmatestopic.*`, `src/endgamestopic.*`, `src/coordinatestopic.*`: the Study mode's topics besides the openings, the tactics, checkmate and endgame lessons and the coordinates trainer
 - `src/mates.*`: the basic mates' positions with their moves to mate, the king's box, and how practice judges a move
 - `courses/check.py`: checking the opening courses' lines with Stockfish and Maia-3
 - `src/puzzles.*`: reading the puzzles, which moves solve them, the puzzle rating, picking a puzzle and when a missed puzzle or an opening line comes back

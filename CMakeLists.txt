@@ -40,6 +40,7 @@ add_executable(chess
     src/insightswindow.cpp src/insightswindow.h
     src/mainwindow.cpp src/mainwindow.h
     src/checkmatestopic.cpp src/checkmatestopic.h
+    src/endgamestopic.cpp src/endgamestopic.h
     src/coordinatestopic.cpp src/coordinatestopic.h
     src/studytopic.h
     src/moveline.cpp src/moveline.h
@@ -83,8 +84,8 @@ qt_add_resources(chess openings PREFIX "/" FILES
     openings/a.tsv openings/b.tsv openings/c.tsv openings/d.tsv openings/e.tsv
 )
 
-# the opening courses, checked by courses/check.py, and the checkmate lessons
-qt_add_resources(chess courses PREFIX "/" FILES courses/courses.txt courses/checkmates.txt courses/tactics.txt)
+# the opening courses, checked by courses/check.py, and the checkmate, tactics and endgame lessons
+qt_add_resources(chess courses PREFIX "/" FILES courses/courses.txt courses/checkmates.txt courses/tactics.txt courses/endgames.txt)
 
 # puzzles from lichess's puzzle database (public domain), picked by puzzles/select.py
 qt_add_resources(chess puzzles PREFIX "/" FILES puzzles/puzzles.qz)

@@ -15,6 +15,7 @@ struct CourseLine {
     std::string about; // what happens in it
     std::string fen;   // the position it starts from, "" for the usual one
     std::vector<Move> moves;
+    std::vector<std::string> practice; // other positions to practise from, for the endgames
 };
 
 // An arrow on the board, or a circled square where `from` is `to`, for a note on a move: in green (G) where a piece

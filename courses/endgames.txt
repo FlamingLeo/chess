@@ -1,0 +1,139 @@
+# Endgame lessons, written as the opening courses in courses.txt: each lesson a course for the side the user plays,
+# each stage a line with a "fen" field, the position it starts from with that side to move, before its moves. The
+# side with more material plays to win, the other to draw. Practice starts from the stage's position or one of its
+# "practice" positions, seen in a mirror half the time, against Stockfish. Each position and each of the side's moves
+# keeps the result, by the Syzygy endgame tablebases.
+
+course Pawn endings: winning
+side white
+about King and pawn against king. White wins once the king stands on a key square of the pawn: for a pawn on the 2nd,
+    3rd or 4th rank, the three squares two ranks in front of it. The kings fight for those squares with the
+    opposition: kings on the same file with one square between them, and the other side to move, whose king has to
+    give way.
+
+line Key squares
+about The king goes first and the pawn follows. The key squares move up with the pawn, so the pawn moves only when
+    the king can stay on or reach the new key squares.
+fen 8/8/4k3/8/8/2K5/4P3/8 w - - 0 1
+practice 8/8/3k4/8/8/2K5/4P3/8 w - - 0 1
+practice 8/8/8/3k4/8/5K2/4P3/8 w - - 0 1
+practice 8/8/5k2/8/6K1/8/4P3/8 w - - 0 1
+practice 8/8/3k4/8/2K5/8/4P3/8 w - - 0 1
+practice 8/8/4k3/8/2K5/8/4P3/8 w - - 0 1
+practice 8/8/4k3/8/8/6K1/4P3/8 w - - 0 1
+moves 1. Kd4 {The key squares of the e2 pawn are d4, e4 and f4. The king steps onto d4, and White wins whatever
+    Black does. [%cal Gd4d4,Ge4e4,Gf4f4]} Kd6
+    2. e3 {The pawn moves up one square. Its key squares are now d5, e5 and f5. [%cal Gd5d5,Ge5e5,Gf5f5]} Ke6
+    3. Ke4 {The opposition: the kings face each other with one square between them, and Black is to move. Black's
+    king has to give way. [%cal Ye4e6]} Kd6
+    4. Kf5 {Black's king went to the d-file, so White's goes past on the f-file, to the key square f5. The pawn
+    promotes from here. [%cal Gf5f5]}
+
+line The opposition
+about Kings on the same file with one square between them: the side not to move has the opposition. White takes it,
+    and when Black's king gives way, White's king goes past on the other side.
+fen 8/4k3/8/5K2/8/4P3/8/8 w - - 0 1
+practice 8/8/4k3/8/3K4/4P3/8/8 w - - 0 1
+practice 8/8/8/4k3/8/3K4/4P3/8 w - - 0 1
+practice 8/8/3k4/8/2K5/4P3/8/8 w - - 0 1
+practice 8/8/8/3k4/8/2K5/4P3/8 w - - 0 1
+practice 8/8/5k2/8/8/6K1/4P3/8 w - - 0 1
+practice 8/8/2k5/8/8/1K6/4P3/8 w - - 0 1
+moves 1. Ke5 {The opposition: Black's king has to give way to one side. [%cal Ye5e7]} Kf7
+    2. Kd6 {Black's king went to the f-file, so White's goes past on the d-file, in front of the pawn.
+    [%cal Gd6d6]} Kf6
+    3. e4 {With the king in front, the pawn moves up. [%cal Ge4e5]} Kf7
+    4. e5 Ke8
+    5. Ke6 {The opposition again, on the 6th rank. [%cal Ye6e8]} Kf8
+    6. Kd7 {The king guards e7 and e8, the squares in front of the pawn. [%cal Ge7e7,Ge8e8]} Kf7
+    7. e6+ Kf8
+    8. e7+ Kf7
+    9. e8=Q+ {The pawn promotes.}
+
+course Pawn endings: defending
+side black
+about Against king and pawn, the defending king draws by getting in front of the pawn. It catches a pawn on its own
+    if it can step into the square of the pawn. In front of the pawn it takes the opposition, and when it has to give
+    way, it goes straight back.
+
+line Into the square
+about The square of a pawn runs from the pawn to its promotion rank, and as far to the side. A king that can step
+    into it catches the pawn.
+fen 8/8/8/6k1/1P6/8/8/7K b - - 0 1
+practice 8/8/8/8/2P4k/8/8/7K b - - 0 1
+practice 8/8/8/8/1P4k1/8/7K/8 b - - 0 1
+practice 8/7k/8/8/8/1P5K/8/8 b - - 0 1
+practice 6k1/8/8/8/1P6/8/8/7K b - - 0 1
+practice 7k/8/8/8/8/1P5K/8/8 b - - 0 1
+practice 8/8/8/8/2P5/7k/8/7K b - - 0 1
+moves 1... Kf5 {The square of the b4 pawn runs from b4 to f8. The king steps into it on f5 and catches the pawn.
+    [%cal Yb4f8,Yb4b8,Yb4f4]}
+    2. b5 Ke6 {The square shrinks as the pawn moves up, now b5 to e8, and the king stays in it. [%cal Yb5e8]}
+    3. b6 Kd7
+    4. b7 Kc7
+    5. b8=Q+ Kxb8 {The pawn is taken: a draw.}
+
+line Keeping the opposition
+about In front of the pawn, the defending king takes the opposition. When it has to give way, it goes straight back,
+    so that it can take the opposition again when White's king comes up.
+fen 8/8/4k3/8/3K4/4P3/8/8 b - - 0 1
+practice 8/3k4/8/4K3/4P3/8/8/8 b - - 0 1
+practice 3k4/8/8/3K4/4P3/8/8/8 b - - 0 1
+practice 4k3/8/8/5K2/4P3/8/8/8 b - - 0 1
+practice 8/4k3/8/5K2/4P3/8/8/8 b - - 0 1
+practice 8/4k3/8/8/5K2/4P3/8/8 b - - 0 1
+practice 8/6k1/8/5K2/4P3/8/8/8 b - - 0 1
+moves 1... Kd6 {The opposition: the kings face each other with one square between them, and White is to move.
+    White's king cannot come forward. [%cal Yd6d4]}
+    2. e4 Ke6 {The king stays in front of the pawn.}
+    3. Kc5 Ke7 {The king has to give way, so it goes straight back. [%cal Ye7e5]}
+    4. Kd5 Kd7 {The opposition again. [%cal Yd7d5]}
+    5. e5 Ke7
+    6. e6 Ke8 {Straight back again, the only move that draws.}
+    7. Kd6 Kd8 {The opposition on the last rank. [%cal Yd8d6]}
+    8. e7+ Ke8 {White can only give up the pawn or play Ke6, which is stalemate: a draw.}
+
+course Lucena position
+side white
+about Rook and pawn against rook, with the pawn on the 7th rank, its king in front of it and the black king cut off
+    by a file. White wins by building a bridge: the rook goes to the 4th rank, where it can block the rook's checks
+    once the king comes out.
+
+line Building a bridge
+about The rook checks the black king one more file away, goes to the 4th rank, and blocks the checks when the king
+    comes out in front of the pawn.
+fen 1K6/1P1k4/8/8/8/8/r7/2R5 w - - 0 1
+practice 2K5/2P1k3/8/8/8/3R4/r7/8 w - - 0 1
+practice 3K4/3P1k2/8/8/8/8/8/1r2R3 w - - 0 1
+practice 4K3/4P1k1/8/8/8/8/8/r4R2 w - - 0 1
+practice 3K4/1k1P4/8/8/8/8/7r/2R5 w - - 0 1
+practice 4K3/4P1k1/8/8/8/8/8/2r2R2 w - - 0 1
+moves 1. Rd1+ {The rook checks, and the king has to go one file further from the pawn. [%cal Rd1d7]} Ke7
+    2. Rd4 {The bridge: the rook goes to the 4th rank. [%cal Yd4b4]} Ra1
+    3. Kc7 {The king comes out from in front of the pawn.} Rc1+
+    4. Kb6 Rb1+
+    5. Kc6 Rc1+
+    6. Kb5 Rb1+
+    7. Rb4 {The rook blocks the check: the bridge is built, and the pawn promotes next. [%cal Gb4b7]}
+
+course Philidor position
+side black
+about Rook and pawn against rook, with the pawn not yet on the 6th rank and Black's king in front of it. Black draws
+    with the rook on the 6th rank, where White's king cannot come forward. Once the pawn moves to the 6th rank, it no
+    longer shelters the king, and the rook checks from behind.
+
+line Third-rank defence
+about The rook keeps White's king off the 6th rank, then checks from behind once the pawn moves up.
+fen 4k3/R7/8/3KP3/8/8/8/7r b - - 0 1
+practice 3k4/7R/8/2PK4/8/8/8/5r2 b - - 0 1
+practice 4k3/7R/8/5PK1/8/8/r7/8 b - - 0 1
+practice 4k3/2R5/8/4KP2/8/8/1r6/8 b - - 0 1
+practice 3k4/5R2/8/2PK4/6r1/8/8/8 b - - 0 1
+practice 4k3/7R/8/5PK1/8/r7/8/8 b - - 0 1
+practice 3k4/5R2/8/1KP5/6r1/8/8/8 b - - 0 1
+moves 1... Rh6 {The rook goes to the 6th rank: White's king cannot come forward. [%cal Gh6a6]}
+    2. e6 {White moves the pawn up to make room for the king.} Rh1 {Now the rook goes back: the pawn on e6 cannot
+    shelter the king from checks. [%cal Yh1h8]}
+    3. Kd6 Rd1+ {A check from behind.}
+    4. Ke5 Re1+
+    5. Kd6 Rd1+ {The checks go on, as the king has nowhere to hide from them: a draw.}
