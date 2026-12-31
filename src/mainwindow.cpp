@@ -5734,6 +5734,7 @@ void MainWindow::insightsClicked()
     if (!insights_) {
         insights_ = new InsightsWindow(openingBook(), this);
         connect(insights_, &InsightsWindow::gameChosen, this, &MainWindow::openKept);
+        connect(insights_, &InsightsWindow::phasePuzzles, this, &MainWindow::phasePuzzles);
     }
     insights_->reload();
     insights_->show();
@@ -5756,6 +5757,26 @@ void MainWindow::openKept(const QString &path)
         return;
     }
     keptPath_ = path;
+    activateWindow();
+    raise();
+}
+
+// New puzzles of one phase, from the Insights' Mistakes tab: only that phase ticked in Phase
+void MainWindow::phasePuzzles(int phase)
+{
+    static const char *phases[] = {"opening", "middlegame", "endgame"};
+    fillPuzzleFilters();
+    puzzlePhase_->tick({QString::fromLatin1(phases[phase])});
+    QSettings().setValue("puzzlePhase", puzzlePhase_->ticked());
+    {
+        const QSignalBlocker blocker(newPuzzles_);
+        newPuzzles_->setChecked(true);
+    }
+    keptPuzzle_.reset();
+    if (puzzles_)
+        nextPuzzle();
+    else
+        puzzlesClicked();
     activateWindow();
     raise();
 }

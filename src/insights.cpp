@@ -121,6 +121,21 @@ std::array<PhaseMistakes, 3> mistakesByPhase(const std::vector<KeptGame> &games)
     return phases;
 }
 
+int weakestPhase(const std::array<PhaseMistakes, 3> &phases)
+{
+    int weakest = -1;
+    double worst = 0;
+    for (size_t k = 0; k < phases.size(); ++k)
+        if (const PhaseMistakes &phase = phases[k]; phase.moves > 0) {
+            const double rate = double(phase.mistakes + phase.misses + phase.blunders) / phase.moves;
+            if (rate > worst) {
+                worst = rate;
+                weakest = int(k);
+            }
+        }
+    return weakest;
+}
+
 bool inTimeTrouble(double left, double base, double increment)
 {
     return left < (base + 40 * increment) * timeTroublePercent / 100;

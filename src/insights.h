@@ -83,6 +83,8 @@ struct PhaseMistakes {
     int blunders = 0;
 };
 std::array<PhaseMistakes, 3> mistakesByPhase(const std::vector<KeptGame> &games);
+// the phase with the most mistakes, misses and blunders per move, by index; -1 if none has any
+int weakestPhase(const std::array<PhaseMistakes, 3> &phases);
 
 // Time trouble as lichess's insights count time pressure: a move after which the mover has less than
 // timeTroublePercent of the starting time plus 40 increments left.

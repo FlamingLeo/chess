@@ -159,10 +159,15 @@ InsightsWindow::InsightsWindow(const OpeningBook &book, QWidget *parent)
 
     phases_ = table("mistakesByPhase", {tr("Phase"), tr("Your moves"), tr("Accuracy"), tr("Inaccuracies"), tr("Mistakes"), tr("Misses"), tr("Blunders")});
     trouble_ = table("timeTrouble", {tr("Time left"), tr("Your moves"), tr("Blunders"), tr("Blunder rate")});
+    practisePhase_ = new QPushButton;
+    practisePhase_->setObjectName("practisePhase");
+    practisePhase_->setToolTip(tr("Puzzles from the phase of your reviewed games with the most mistakes, misses and blunders per move"));
+    connect(practisePhase_, &QPushButton::clicked, this, [this] { emit phasePuzzles(weakestPhase_); });
     auto *mistakes = new QWidget;
     auto *mistakesLayout = new QVBoxLayout(mistakes);
     mistakesLayout->addWidget(heading(tr("By game phase")));
     mistakesLayout->addWidget(phases_);
+    mistakesLayout->addWidget(practisePhase_, 0, Qt::AlignRight);
     mistakesLayout->addWidget(heading(tr("In time trouble: under %1% of your time left")
                                           .arg(timeTroublePercent)));
     mistakesLayout->addWidget(trouble_);
@@ -245,6 +250,12 @@ void InsightsWindow::reload()
     }
     fill(phases_, rows);
     fitRows(phases_);
+    // puzzles of the phase with the most mistakes, misses and blunders per move
+    weakestPhase_ = weakestPhase(phases);
+    static const char *practiseNames[] = {QT_TR_NOOP("Practise opening puzzles"), QT_TR_NOOP("Practise middlegame puzzles"),
+                                          QT_TR_NOOP("Practise endgame puzzles")};
+    practisePhase_->setText(weakestPhase_ < 0 ? tr("Practise puzzles of a phase") : tr(practiseNames[weakestPhase_]));
+    practisePhase_->setEnabled(weakestPhase_ >= 0);
     const auto trouble = timeTrouble(games);
     const QString troubleNames[] = {tr("Under %1%").arg(timeTroublePercent), tr("%1% or more").arg(timeTroublePercent)};
     rows.clear();

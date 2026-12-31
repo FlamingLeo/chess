@@ -410,6 +410,7 @@ private:
     void keepGame();
     void keepReview();
     void insightsClicked();
+    void phasePuzzles(int phase);
     // opens a kept game to replay and review it
     void openKept(const QString &path);
     // Opens a game of a PGN text, asking which one if there are several, or a position in FEN. `source` names the

@@ -37,8 +37,8 @@ private:
 };
 
 // The insights over the kept games (kept while the setting "keepGames" is on): the user's accuracy and estimated
-// rating in each reviewed game; results by colour and by opening; mistakes by game phase and in time trouble; the
-// kept games, each opened with a double-click.
+// rating in each reviewed game; results by colour and by opening; mistakes by game phase, with puzzles of the phase
+// with the most, and in time trouble; the kept games, each opened with a double-click.
 class InsightsWindow : public QDialog {
     Q_OBJECT
 
@@ -51,6 +51,8 @@ public:
 signals:
     // a kept game double-clicked, by its file
     void gameChosen(const QString &path);
+    // puzzles of a phase asked for: 0 the opening, 1 the middlegame, 2 the endgame
+    void phasePuzzles(int phase);
 
 private:
     void deleteClicked();
@@ -63,6 +65,8 @@ private:
     QTableWidget *colours_;
     QTableWidget *openings_;
     QTableWidget *phases_;
+    QPushButton *practisePhase_;
+    int weakestPhase_ = -1; // the phase with the most mistakes, misses and blunders per move, if any
     QTableWidget *trouble_;
     QTableWidget *list_;
 };
