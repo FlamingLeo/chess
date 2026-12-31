@@ -33,25 +33,28 @@ cmake --build build
 
 ```sh
 ./install.sh              # build and install as ~/.local/bin/chess, with a menu entry
-./install.sh --uninstall  # remove the program, menu entry and icon; the settings stay
+./install.sh --all        # also install Stockfish, Maia-3 and the tablebases
+./install.sh --uninstall  # remove the program, menu entry and icon; the settings and engines stay
 ```
+
+In a terminal, `install.sh` asks about each of Stockfish, Maia-3 and the tablebases that it does not find. `--stockfish`, `--maia` and `--tablebases` install one part without asking.
 
 ## Engines
 
-The engines are separate programs that the game looks for on the PATH. Without them the game still runs, with some buttons greyed out.
+The engines are separate programs that the game looks for on the PATH. Without them the game still runs, with some buttons greyed out. `install.sh` puts them in `~/.local/bin`.
 
-**Maia-3** is needed to play games. Install it with [uv](https://docs.astral.sh/uv/) (CPU-only PyTorch, about 900 MB) and download the model (300 MB) once. The game runs Maia-3 offline and cannot fetch the model itself.
+**Maia-3** is needed to play games. `install.sh` installs it with [uv](https://docs.astral.sh/uv/), and installs uv first if needed. Maia-3 with CPU-only PyTorch and the model takes about 1.2 GB. The game runs Maia-3 offline and cannot fetch the model itself.
+
+**Stockfish** is needed for reviews, the analysis board, draw offers and the endgame practice. `install.sh` downloads the official Linux build from [Stockfish's releases](https://github.com/official-stockfish/Stockfish/releases).
+
+**Syzygy tablebases** are optional. With them, Stockfish judges endgames of up to 5 pieces exactly. They take 939 MiB and go in `~/.local/share/syzygy`.
+
+To install them by hand instead:
 
 ```sh
 uv tool install --extra-index-url https://download.pytorch.org/whl/cpu "maia3 @ git+https://github.com/CSSLab/maia3"
 maia3-cache --model maia3-79m
-```
-
-**Stockfish** is needed for reviews, the analysis board, draw offers and the endgame practice. Install it with `sudo apt install stockfish`, or put the program from [stockfishchess.org](https://stockfishchess.org/download/) in `~/.local/bin`.
-
-**Syzygy tablebases** are optional. With them, Stockfish judges endgames of up to 5 pieces exactly. They take 939 MiB:
-
-```sh
+sudo apt install stockfish
 curl -s 'https://syzygy-tables.info/download.txt?source=lichess&max-pieces=5' | wget -c -P ~/.local/share/syzygy -i -
 ```
 
