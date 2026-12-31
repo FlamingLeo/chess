@@ -271,27 +271,53 @@ private:
     QString askSavePath();
     // Writes `text` to the file; returns "" on success, otherwise what went wrong.
     QString writeGameFile(const QString &path, const std::string &text);
-    // A game against Maia-3 that leaving now would lose, as PGN: one with a move of the user's, neither saved as it
-    // is nor kept for Insights. A game taken to the analysis board stays at stake, as it was then, until it is saved
-    // or given up.
+    // The game in Play that replacing it now would lose, as PGN: one with a move of the user's, neither saved as it
+    // is nor kept for Insights; while another tab is shown, the kept game as it was left.
     struct LeftGame {
         std::string pgn;
         bool finished = false;
     };
     std::optional<LeftGame> gameAtStake();
-    std::optional<LeftGame> leftGame_; // the game taken to the analysis board
-    // Asks whether to save the game at stake before leaving it, where Ask before leaving a game is on. False: stay.
+    // Asks whether to save the game at stake before it is replaced, where Ask before leaving a game is on. False: stay.
     bool leaveGame();
     bool askSave(const LeftGame &game);
+    // The game in Play left for another tab, back as it was with Play: its position and moves, the move shown and the
+    // side at the bottom, whether it waits, its clocks as they stopped, how it ended, the draw offers, the ratings,
+    // what was saved and kept of it, its key and what replacing it would lose. Maia-3's move and the premoves are
+    // dropped and come again.
+    struct KeptPlay {
+        chess::Board board;
+        chess::Color user = chess::White, firstSide = chess::White;
+        int firstMoveNumber = 1, openingPlies = 0, viewPly = -1;
+        std::vector<QString> sans;
+        bool waiting = false, flipped = false;
+        std::vector<double> clocks;
+        double increment = 0;
+        qint64 baseMs = 0, incrementMs = 0;
+        std::array<qint64, 2> timeLeft{};
+        std::optional<chess::Color> flagged, resigned;
+        bool warned = false, drawAgreed = false, opponentOffer = false, userOffered = false, rated = false;
+        chess::DrawOrResign drawOrResign;
+        int askedElo = -1, ratedElo = -1;
+        std::string savedPgn, savedPlainPgn;
+        QString keptPath, historyError;
+        std::string key;
+        std::optional<LeftGame> stake;
+    };
+    std::optional<KeptPlay> keptPlay_;
+    // Keeps the game in Play, where it is shown or reviewed, with its clocks stopped, until Play restores it or a new
+    // game replaces it; called before another mode takes the board.
+    void keepPlay();
+    void restorePlay();
+    // the key of the game in Play, shown or kept
+    std::string playKey() const;
     // A question with Save…, Don't save and Cancel, and Don't ask again, which turns `setting` off; for Save…, `text`
     // saved in the file chosen. False: cancelled.
     bool askSaveText(const char *name, const QString &title, const QString &question, const QString &loss, const std::string &text,
                      QAction *setting);
-    // Asks before Analysis ends an unfinished game against Maia-3, where Ask before leaving a game is on. False: stay.
-    bool endGameAsked();
     // The analysis board left for another tab, as it was, until a game begins: its moves from its first position and
     // their clocks, the move and side shown, whether the editor was open, the game it was started from, as its key,
-    // the game at stake then, its text, whether it has moves of its own that are not saved, and the texts saved last.
+    // its text, whether it has moves of its own that are not saved, and the texts saved last.
     struct KeptAnalysis {
         chess::Board board;
         std::vector<QString> sans;
@@ -302,7 +328,6 @@ private:
         bool flipped = false;
         bool editing = false;
         std::string origin;
-        std::optional<LeftGame> game;
         std::string pgn;
         bool changed = false;
         std::string savedPgn, savedPlainPgn;
@@ -315,10 +340,9 @@ private:
     bool analysisChanged();
     // Before what the Analysis tab holds is closed, where Ask before closing the analysis is on: by a new game, an
     // analysis board with moves of its own (with Save…), a review of the game in Play or an opened game; by another
-    // game opened or quitting, the analysis board; by leaving Play for another tab, a review of the game in Play. A
-    // review is not asked about where the question about saving its game comes. For a kept analysis board, also asks
-    // to save the game it came from. False: stay.
-    enum class Closing { NewGame, Replace, LeavePlay };
+    // game opened or quitting, the analysis board. A review is not asked about where the question about saving its
+    // game comes. False: stay.
+    enum class Closing { NewGame, Replace };
     bool closeAnalysis(Closing why);
     void openClicked();
     void pasteClicked();
@@ -340,8 +364,8 @@ private:
     chess::Color sideAt(int ply) const { return ply % 2 == 0 ? firstSide_ : chess::opposite(firstSide_); }
     void reviewClicked();
     void stopReview();
-    // The review of a game played here left for Play, by the Play button or Close review: the game, as its first
-    // position and moves, and the move shown, so that Analysis shows the review again.
+    // The review left for another tab, of a game played here or an opened game, or by Close review: the game, as its
+    // first position and moves, and the move shown, so that Analysis shows the review again.
     void leaveReview();
     std::optional<std::pair<std::string, int>> leftReview_;
     std::string gameKey() const;
