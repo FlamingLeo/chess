@@ -2886,6 +2886,7 @@ void MainWindow::showTopic(int index)
     StudyTopic *topic = topics_[size_t(index - 1)];
     if (topic == topic_)
         return;
+    keepLine();
     clearGame();
     stopStudy();
     view_->setPosition(board_, false);
@@ -2900,6 +2901,15 @@ void MainWindow::showTopic(int index)
     topic_ = topic;
     topic_->start();
     refresh();
+}
+
+void MainWindow::keepLine()
+{
+    if (!openings_ || lineIndex_ < 0 || keptLine_)
+        return;
+    std::string fen;
+    keptLine_ = KeptLine{lineCourse_, lineIndex_, study_,      linePreview_, movesFromStart(board_, fen),
+                         lineWrong_,  lineHint_,  lineHinted_, lineDone_};
 }
 
 void MainWindow::stopTopic()
@@ -2948,6 +2958,25 @@ void MainWindow::openingsClicked()
             courseChoice_->setItemData(courseChoice_->count() - 1, course.side == White ? tr("For White") : tr("For Black"), Qt::ToolTipRole);
         }
         courseChoice_->setCurrentIndex(std::max(0, courseChoice_->findText(saved)));
+    }
+    // the line left before, as it was, the opponent's move to come after a moment
+    if (keptLine_) {
+        const KeptLine kept = *std::exchange(keptLine_, std::nullopt);
+        startLine(kept.course, kept.line, kept.study, kept.preview);
+        lineTimer_->stop();
+        for (Move m : kept.moves) {
+            sans_.push_back(QString::fromStdString(board_.san(m)));
+            board_.makeMove(m);
+        }
+        lineWrong_ = kept.wrong;
+        lineHint_ = kept.hint;
+        lineHinted_ = kept.hinted;
+        lineDone_ = kept.done;
+        view_->setPosition(board_, false);
+        if (!lineDone_ && !linePreview_ && board_.sideToMove() != user_)
+            lineTimer_->start(puzzleDelayMs);
+        refresh();
+        return;
     }
     startLine(courseChoice_->currentIndex(), -1, Study::Learn);
     showCourse(courseChoice_->currentIndex());
@@ -3166,6 +3195,7 @@ void MainWindow::lineHintClicked()
 // out of the Study mode: no line, no other topic
 void MainWindow::stopStudy()
 {
+    keepLine();
     stopTopic();
     view_->setNoteArrows({});
     openings_ = false;

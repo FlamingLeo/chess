@@ -167,7 +167,21 @@ private:
     void lineFinished();
     void nextLineClicked();
     void lineHintClicked();
+    // Leaves Study, the line shown kept by keepLine().
     void stopStudy();
+    // Keeps the line shown, with its moves, for keptLine_; once, before the board is cleared or Study is left.
+    void keepLine();
+    // the line left for another tab, back as it was with Study: its course, index and how it is played, whether it is
+    // only shown, the moves made, the wrong moves, the hint shown, whether a hint was shown and whether it is done
+    struct KeptLine {
+        int course = -1, line = -1;
+        Study study = Study::Learn;
+        bool preview = false;
+        std::vector<chess::Move> moves;
+        int wrong = 0, hint = 0;
+        bool hinted = false, done = false;
+    };
+    std::optional<KeptLine> keptLine_;
     // whether the user can make a move in the line now
     bool lineTurn() const;
     Status lineStatus() const;
