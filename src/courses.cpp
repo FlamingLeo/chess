@@ -192,6 +192,8 @@ std::string readCourses(const std::string &text, std::vector<Course> &courses)
             if (field.value != "white" && field.value != "black")
                 return where + "the side is white or black, not " + field.value;
             courses.back().side = field.value == "white" ? White : Black;
+        } else if (field.word == "group") {
+            courses.back().group = field.value;
         } else if (field.word == "themes") {
             std::istringstream words(field.value);
             for (std::string word; words >> word;)

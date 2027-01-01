@@ -31,6 +31,7 @@ struct NoteArrow {
 struct Course {
     std::string name; // e.g. "Italian Game"
     Color side = White;
+    std::string group; // its heading in the course list, e.g. "For White: 1.e4 e5"
     std::string about;
     std::vector<std::string> themes; // lichess puzzle themes, for the tactics' practice
     std::vector<CourseLine> lines;

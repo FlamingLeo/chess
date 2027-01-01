@@ -208,6 +208,9 @@ private:
     void clearGame();
     void openingsClicked();
     void showCourse(int course);
+    // the course chosen in the course list, -1 for none, and choosing one there; the list has the groups' headings too
+    int chosenCourse() const;
+    void chooseCourse(int course);
     void startLine(int course, int line, Study study, bool preview = false);
     // The line chosen in the list, as Learn starts it, but the opponent's first move waits for Learn or Practise.
     void previewLine(int line);

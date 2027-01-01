@@ -37,6 +37,7 @@
 #include <QSettings>
 #include <QShortcut>
 #include <QSignalBlocker>
+#include <QStandardItemModel>
 #include <QStackedWidget>
 #include <QStandardPaths>
 #include <QStyledItemDelegate>
@@ -2036,7 +2037,7 @@ MainWindow::MainWindow()
     });
     connect(puzzlesButton_, &QPushButton::clicked, this, &MainWindow::puzzlesClicked);
     connect(studyButton_, &QPushButton::clicked, this, &MainWindow::studyClicked);
-    connect(courseChoice_, &QComboBox::currentIndexChanged, this, &MainWindow::showCourse);
+    connect(courseChoice_, &QComboBox::currentIndexChanged, this, [this] { showCourse(chosenCourse()); });
     connect(topicChoice_, &QComboBox::currentIndexChanged, this, [this](int index) {
         if (studying())
             showTopic(index);
@@ -2044,10 +2045,10 @@ MainWindow::MainWindow()
             QSettings().setValue("studyTopic", topicName(index));
     });
     const auto chosenLine = [this] { return courseLines_->indexOfTopLevelItem(courseLines_->currentItem()); };
-    connect(learnLine_, &QPushButton::clicked, this, [this, chosenLine] { startLine(courseChoice_->currentIndex(), chosenLine(), Study::Learn); });
-    connect(practiseLine_, &QPushButton::clicked, this, [this, chosenLine] { startLine(courseChoice_->currentIndex(), chosenLine(), Study::Practise); });
+    connect(learnLine_, &QPushButton::clicked, this, [this, chosenLine] { startLine(chosenCourse(), chosenLine(), Study::Learn); });
+    connect(practiseLine_, &QPushButton::clicked, this, [this, chosenLine] { startLine(chosenCourse(), chosenLine(), Study::Practise); });
     connect(courseLines_, &QTreeWidget::itemDoubleClicked, this,
-            [this](QTreeWidgetItem *item) { startLine(courseChoice_->currentIndex(), courseLines_->indexOfTopLevelItem(item), Study::Learn); });
+            [this](QTreeWidgetItem *item) { startLine(chosenCourse(), courseLines_->indexOfTopLevelItem(item), Study::Learn); });
     connect(courseLines_, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *item) {
         if (item)
             previewLine(courseLines_->indexOfTopLevelItem(item));
@@ -3429,13 +3430,26 @@ void MainWindow::openingsClicked()
     if (openings_)
         return;
     if (courseChoice_->count() == 0) {
-        const QString saved = QSettings().value("course").toString();
+        const QString savedName = QSettings().value("course").toString();
         const QSignalBlocker blocker(courseChoice_);
-        for (const Course &course : courses()) {
-            courseChoice_->addItem(sideMark(course.side), QString::fromStdString(course.name));
+        std::string group;
+        for (int c = 0; c < int(courses().size()); ++c) {
+            const Course &course = courses()[size_t(c)];
+            // a heading where the group changes, in bold, not to be chosen
+            if (!course.group.empty() && course.group != group) {
+                courseChoice_->addItem(QString::fromStdString(course.group));
+                QStandardItem *heading = static_cast<QStandardItemModel *>(courseChoice_->model())->item(courseChoice_->count() - 1);
+                heading->setFlags(Qt::NoItemFlags);
+                QFont bold = courseChoice_->font();
+                bold.setBold(true);
+                heading->setFont(bold);
+            }
+            group = course.group;
+            courseChoice_->addItem(sideMark(course.side), QString::fromStdString(course.name), c);
             courseChoice_->setItemData(courseChoice_->count() - 1, course.side == White ? tr("For White") : tr("For Black"), Qt::ToolTipRole);
         }
-        courseChoice_->setCurrentIndex(std::max(0, courseChoice_->findText(saved)));
+        const int saved = courseChoice_->findText(savedName);
+        courseChoice_->setCurrentIndex(saved >= 0 ? saved : courseChoice_->findData(0));
     }
     // the line left before, as it was, the opponent's move to come after a moment
     if (keptLine_) {
@@ -3456,8 +3470,20 @@ void MainWindow::openingsClicked()
         refresh();
         return;
     }
-    startLine(courseChoice_->currentIndex(), -1, Study::Learn);
-    showCourse(courseChoice_->currentIndex());
+    startLine(chosenCourse(), -1, Study::Learn);
+    showCourse(chosenCourse());
+}
+
+int MainWindow::chosenCourse() const
+{
+    const QVariant course = courseChoice_->currentData();
+    return course.isValid() ? course.toInt() : -1;
+}
+
+void MainWindow::chooseCourse(int course)
+{
+    if (const int row = courseChoice_->findData(course); row >= 0 && row != courseChoice_->currentIndex())
+        courseChoice_->setCurrentIndex(row);
 }
 
 // A course's lines in the list, the first due one chosen, else the first new one, else the first; kept for the next
@@ -3513,8 +3539,7 @@ void MainWindow::startLine(int course, int line, Study study, bool preview)
     view_->clearMarks();
     view_->setPosition(board_, false);
     if (line >= 0 && (study == Study::Learn || study == Study::Practise)) {
-        if (courseChoice_->currentIndex() != course)
-            courseChoice_->setCurrentIndex(course);
+        chooseCourse(course);
         const QSignalBlocker blocker(courseLines_);
         courseLines_->setCurrentItem(courseLines_->topLevelItem(line));
     }
@@ -3525,7 +3550,7 @@ void MainWindow::startLine(int course, int line, Study study, bool preview)
 
 void MainWindow::previewLine(int line)
 {
-    const int course = courseChoice_->currentIndex();
+    const int course = chosenCourse();
     if (line < 0 || (openings_ && linePreview_ && lineCourse_ == course && lineIndex_ == line))
         return;
     startLine(course, line, Study::Learn, true);
@@ -3567,7 +3592,7 @@ void MainWindow::mixLine(bool all)
 {
     std::vector<std::pair<int, int>> known, due;
     for (int c = 0; c < int(courses().size()); ++c) {
-        if (!all && c != courseChoice_->currentIndex())
+        if (!all && c != chosenCourse())
             continue;
         for (int l = 0; l < int(courses()[size_t(c)].lines.size()); ++l) {
             const auto found = lineReviews_.find({courses()[size_t(c)].name, courses()[size_t(c)].lines[size_t(l)].name});
@@ -3634,8 +3659,7 @@ void MainWindow::lineFinished()
     saveLineReviews();
     if (study_ != Study::Learn && board_.result() == Result::Ongoing)
         sounds_->play(Sound::Notify);
-    if (courseChoice_->currentIndex() != lineCourse_)
-        courseChoice_->setCurrentIndex(lineCourse_);
+    chooseCourse(lineCourse_);
     const QSignalBlocker blocker(courseLines_);
     courseLines_->setCurrentItem(courseLines_->topLevelItem(lineIndex_));
 }
@@ -3926,15 +3950,15 @@ void MainWindow::refreshOpenings()
         const int due = dueLines(c);
         allDue += due;
         const QString name = QString::fromStdString(course.name);
-        courseChoice_->setItemText(c, due == 0 ? tr("%1 (%2 of %3)").arg(name).arg(count).arg(course.lines.size())
+        courseChoice_->setItemText(courseChoice_->findData(c), due == 0 ? tr("%1 (%2 of %3)").arg(name).arg(count).arg(course.lines.size())
                                                : tr("%1 (%2 of %3, %4 due)").arg(name).arg(count).arg(course.lines.size()).arg(due));
-        if (c == courseChoice_->currentIndex())
+        if (c == chosenCourse())
             mixCourse_->setEnabled(count > 0);
     }
     mixAll_->setEnabled(anyLearned);
     const QString mixAll = tr("A line you learned in any course, picked at random, a due one first");
     mixAll_->setToolTip(allDue == 0 ? mixAll : allDue == 1 ? mixAll + '\n' + tr("1 line due") : mixAll + '\n' + tr("%1 lines due").arg(allDue));
-    const int shownCourse = courseChoice_->currentIndex();
+    const int shownCourse = chosenCourse();
     for (int i = 0; shownCourse >= 0 && i < courseLines_->topLevelItemCount(); ++i)
         courseLines_->topLevelItem(i)->setText(1, lineState(shownCourse, i));
 
