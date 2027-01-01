@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(chess LANGUAGES C CXX)
+project(chess VERSION 1.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -51,6 +51,7 @@ add_executable(chess
     third_party/miniaudio/miniaudio.c
 )
 target_link_libraries(chess PRIVATE Qt6::Widgets Qt6::Svg Threads::Threads ${CMAKE_DL_LIBS})
+target_compile_definitions(chess PRIVATE CHESS_VERSION="${PROJECT_VERSION}")
 
 # miniaudio (public domain or MIT No Attribution) plays the sounds, through WASAPI on Windows and PulseAudio (or
 # PipeWire's PulseAudio server) elsewhere, loaded when the game starts
