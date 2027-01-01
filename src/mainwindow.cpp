@@ -34,6 +34,7 @@
 #include <QRadioButton>
 #include <QRandomGenerator>
 #include <QSaveFile>
+#include <QScrollArea>
 #include <QScrollBar>
 #include <QSettings>
 #include <QShortcut>
@@ -1462,20 +1463,28 @@ MainWindow::MainWindow()
     setAccent(start_, true);
     setAccent(nextPuzzle_, true);
 
-    // the opening courses: the line on the board, its note in a section as high as the longest pair of notes shown
-    // at once, and its buttons; then the course, its lines with their states, and the ways to play one
+    // the opening courses: the line on the board, its note in a section six lines high that scrolls a longer note,
+    // and its buttons; then the course, its lines with their states, and the ways to play one
     lineNote_ = new QLabel;
     lineNote_->setObjectName("lineNote");
     lineNote_->setTextFormat(Qt::RichText);
     lineNote_->setWordWrap(true);
     lineNote_->setAlignment(Qt::AlignLeft | Qt::AlignTop);
     lineNote_->setSizePolicy(infoPolicy);
-    lineNote_->setFixedHeight(6 * lineNote_->fontMetrics().lineSpacing());
+    lineNoteScroll_ = new QScrollArea;
+    lineNoteScroll_->setObjectName("lineNoteScroll");
+    lineNoteScroll_->setWidget(lineNote_);
+    lineNote_->setAutoFillBackground(false);
+    lineNoteScroll_->setWidgetResizable(true);
+    lineNoteScroll_->setFrameShape(QFrame::NoFrame);
+    lineNoteScroll_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    lineNoteScroll_->viewport()->setAutoFillBackground(false);
+    lineNoteScroll_->setFixedHeight(6 * lineNote_->fontMetrics().lineSpacing());
     lineFacts_ = new QFrame;
     lineFacts_->setObjectName("lineFacts");
     auto *lineFactsLayout = new QVBoxLayout(lineFacts_);
     lineFactsLayout->setContentsMargins(sectionSide, sectionPad, sectionSide, sectionPad);
-    lineFactsLayout->addWidget(lineNote_);
+    lineFactsLayout->addWidget(lineNoteScroll_);
     lineHintButton_ = new QPushButton(tr("Hint"));
     lineHintButton_->setObjectName("lineHint");
     lineHintButton_->setToolTip(tr("Show the piece to move, then the move. The line counts as missed."));
@@ -4032,7 +4041,10 @@ void MainWindow::refreshOpenings()
         else if (!mixed || lineDone_)
             note = QString::fromStdString(line.about);
     }
-    lineNote_->setText(richText(note, textLook(lineNote_, palette().color(QPalette::Base))));
+    if (const QString text = richText(note, textLook(lineNote_, palette().color(QPalette::Base))); lineNote_->text() != text) {
+        lineNote_->setText(text);
+        lineNoteScroll_->verticalScrollBar()->setValue(0);
+    }
     if (const QString sheet = sectionSheet("lineFacts"); lineFacts_->styleSheet() != sheet)
         lineFacts_->setStyleSheet(sheet);
     // the notes' arrows, faint under the move to play, while the board shows the line's latest position: green

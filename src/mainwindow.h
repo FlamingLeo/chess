@@ -41,6 +41,7 @@ class QLineEdit;
 class QMenu;
 class QPushButton;
 class QRadioButton;
+class QScrollArea;
 class QStackedWidget;
 class QTabBar;
 class QTableWidget;
@@ -970,6 +971,7 @@ private:
     QGroupBox *lineBox_;
     QFrame *lineFacts_; // the section around lineNote_
     QLabel *lineNote_;
+    QScrollArea *lineNoteScroll_; // around lineNote_, six lines high
     QPushButton *lineHintButton_;
     QPushButton *lineAgain_;
     QPushButton *linePlayOn_;
