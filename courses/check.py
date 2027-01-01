@@ -175,7 +175,7 @@ def check(path):
                         problems += 1
                     best = scores(board, side)
                     top = max(best.values())
-                    got = scores(board, side, [move])[move]
+                    got = best[move] if move in best else scores(board, side, [move])[move]
                     loss = top - got
                     flag = f"  <-- loses {loss:.2f}" if loss > 0.4 and not (got >= 1.0 and loss <= 1.0) else ""
                     if flag and ply < opening:
