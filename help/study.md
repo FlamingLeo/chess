@@ -15,9 +15,9 @@ Courses for White (Italian Game, Vienna Game, Scotch Game, Ruy Lopez, London Sys
 
 ## Tactics
 
-Lessons on hanging pieces, forks, pins, skewers, discovered attacks, deflection, back rank mates and smothered mates.
+Lessons on hanging pieces, forks, pins (absolute and relative), skewers, discovered attacks, double checks, deflection, attraction, removing the defender, zwischenzugs, trapped pieces, x-ray attacks, interference, clearance, back rank mates and smothered mates.
 
-- **Learn**: two or three examples from real games, with notes.
+- **Learn**: two to four examples from real games, with notes.
 - **Practise**: a round of five puzzles of the motif, from about 600 below the puzzle rating up to the rating.
 
 ## Checkmates

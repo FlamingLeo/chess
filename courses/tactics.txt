@@ -50,24 +50,44 @@ moves 1. Qe8+ {The queen checks along the back rank and attacks the rook along t
 
 course Pin
 themes pin
-about A piece is pinned when moving it would expose a more valuable piece behind it. Pinned to the king, it cannot
-    move at all. Attack the pinned piece before it can be defended.
+about A piece is pinned when moving it would expose a more valuable piece behind it. In an absolute pin the piece
+    behind is the king, and the pinned piece cannot move at all. In a relative pin the piece behind is a queen or
+    rook: the pinned piece can move, but the piece behind is then lost. Attack the pinned piece before it can be
+    defended.
 
 # JoyGP
-line Bishop pins knight
+line Knight pinned to the king
 about The black knight on d5 and the king on g8 are on the same diagonal, and nothing defends the knight.
 fen 6k1/6pp/8/p2n4/1p6/1P4P1/4B2P/5K2 w - - 0 1
-moves 1. Bc4 {The bishop pins the knight to the king: the knight cannot move, as that would leave the king in
-    check. [%cal Rc4d5,Rd5g8]} Kf7 {The king heads for e6 to defend the knight, one move too late.}
+moves 1. Bc4 {The bishop pins the knight to the king, an absolute pin: the knight cannot move, as that would
+    leave the king in check. [%cal Rc4d5,Rd5g8]} Kf7 {The king heads for e6 to defend the knight, one move too late.}
     2. Bxd5+ {White wins the knight, with check.}
 
 # wUs5p
-line Bishop pins rook
+line Rook pinned to the king
 about White's rook on c5 and king on d4 are on the same diagonal.
 fen 3b4/8/4kp2/p1R3pp/3KP3/6P1/P6P/8 b - - 0 1
-moves 1... Bb6 {The bishop pins the rook to the king: the rook cannot move without leaving the king in check.
-    [%cal Rb6c5,Rc5d4]} 2. Kc4 {The king defends the rook, but the pin still wins it.}
+moves 1... Bb6 {The bishop pins the rook to the king, an absolute pin: the rook cannot move without leaving the king
+    in check. [%cal Rb6c5,Rc5d4]} 2. Kc4 {The king defends the rook, but the pin still wins it.}
     2... Bxc5 {Black gives the bishop for the rook: the exchange.}
+
+# vg0Fd
+line Rook pinned to the queen
+about White's rook on c5 stands in front of the queen on c3.
+fen 5rk1/5p1p/1q6/p1R5/6P1/2Q5/P1P2KPP/8 b - - 0 1
+moves 1... Rc8 {The rook pins the rook on c5 to the queen, a relative pin: the rook on c5 can still move, but then
+    ...Rxc3 takes the queen. The queen on b6 attacks c5 as well. [%cal Rc8c5,Rc5c3,Rb6c5]} 2. Qxa5 {The queen takes
+    a pawn and still defends the rook, along the 5th rank. [%cal Ga5c5]} 2... Qxc5+ {The rook is attacked twice and
+    defended once: the queen takes it, with check. [%cal Rc5f2]} 3. Qxc5 Rxc5 {Black has won the rook.}
+
+# UhDiP
+line Bishop pinned to a rook
+about The black bishop on c8 stands in front of the rook on d8.
+fen 2br3k/1Rp4p/B1p3p1/5p2/P7/4P3/5PPP/6K1 w - - 0 1
+moves 1. Rb8 {The rook pins the bishop to the rook behind it, a relative pin: the bishop can still move, but then
+    Rxd8+ takes the rook. The bishop on a6 attacks c8 as well. [%cal Rb8c8,Rc8d8,Ra6c8]} Rd1+ {Black gives a check
+    first.} 2. Bf1 {The bishop blocks the check.} Kg7 3. Rxc8 {With the rook gone from d8, nothing defends the
+    bishop on c8: White wins it.}
 
 course Skewer
 themes skewer
@@ -110,6 +130,27 @@ moves 1. Rxf8+ {The rook takes with check and leaves the diagonal: now the bisho
     Rf8g8,Re1g3]} Kxf8 {Black has to answer the check first.}
     2. Bxg3 {The bishop takes the queen.}
 
+course Double check
+themes doubleCheck
+about Two pieces give check at once: the piece that moves, and the piece it uncovers. No block or capture stops
+    both checks, so the king has to move.
+
+# pZjeS
+line Knight and queen
+about White's knight on g6 stands between the queen on f5 and the black king on h7.
+fen 3r4/6pk/p5Np/2P1pQ2/1P1n4/7P/P2p2P1/4qR1K w - - 0 1
+moves 1. Nf8+ {The knight checks, and uncovers the queen's check along the diagonal: a double check. The rook on
+    d8 could take the knight, but the queen's check would remain. [%cal Rf8h7,Rf5h7]} Kh8 {Only the king can
+    move.} 2. Qh7# {The knight protects the queen on h7: mate. [%cal Gf8h7]}
+
+# 0HEko
+line Knight and rook
+about White's knight on d7 stands between the rook on a7 and the black king on h7.
+fen 8/R2N3k/2p3pp/8/P2b4/2p4P/1r2nPPK/8 w - - 0 1
+moves 1. Nf6+ {The knight checks, and uncovers the rook's check along the 7th rank: a double check. The bishop on
+    d4 could take the knight, but the rook's check would remain. [%cal Rf6h7,Ra7h7]} Kh8 {The only square: the
+    knight covers g8, and the rook covers g7.} 2. Rh7# {The knight protects the rook on h7: mate. [%cal Gf6h7]}
+
 course Deflection
 themes deflection
 about A defender can only do one job. Chase it away, or give it something to take, and what it defended falls.
@@ -128,6 +169,157 @@ about White's knight on d3 keeps Black's pawn on e2 from becoming a queen on e1.
 fen 8/8/8/8/8/3N1pk1/4p3/6K1 b - - 0 1
 moves 1... f2+ {The other pawn checks the king. Taking it would pull the knight away from e1. [%cal Rf2g1,Gd3e1]}
     2. Nxf2 {The knight takes, and e1 is free.} 2... e1=Q# {The pawn becomes a queen, with mate. [%cal Re1g1]}
+
+course Attraction
+themes attraction
+about A sacrifice pulls a piece, most often the king, onto a square where it can be mated or forked.
+
+# fyEWA
+line Onto the back rank
+about Black's king on g8 has a rook beside it on f8, and White's rook on b2 can reach the back rank.
+fen 5rk1/p2R2p1/4pp2/2Q4p/5PbP/6P1/1R5K/5q2 w - - 0 1
+moves 1. Qxf8+ {The queen gives herself up to pull the king onto f8. [%cal Rf8g8]} Kxf8 {The king takes. After
+    ...Kh7 instead, Qxg7 is mate.} 2. Rb8# {The rook checks along the back rank, and the rook on d7 covers the 7th:
+    mate. [%cal Rb8f8,Gd7f7]}
+
+# ukS1g
+line Into a fork
+about From e8, White's knight would attack both g7 and the black bishop on d6.
+fen 7k/pp4r1/3b1N2/8/4pP2/8/5P1P/6RK w - - 0 1
+moves 1. Rxg7 {The rook takes the rook, and taking back pulls the king onto g7. [%cal Yf6e8]} Kxg7 {The king
+    takes back.} 2. Ne8+ {The knight forks the king and the bishop. After the king moves, Nxd6 wins the bishop.
+    [%cal Re8g7,Re8d6]}
+
+course Removing the defender
+themes capturingDefender
+about When one piece is the only defender of another, take the defender, and the other piece is left hanging.
+
+# grdsh
+line Take the defender
+about White's knight on g7 attacks the knight on h5, and only the rook on g5 defends the knight.
+fen 8/6N1/2pk3p/4p1rn/6R1/1P6/1KP5/8 w - - 0 1
+moves 1. Rxg5 {The rook takes the defender. [%cal Rg7h5]} hxg5 {Black takes back.} 2. Nxh5 {Nothing defends the
+    knight on h5 any more: White wins the knight.}
+
+# INSwD
+line Trade the defender
+about White's knight on c7 attacks the queen and the rook on e8, and only the queen on c4 defends the knight.
+fen 4r2k/1pNr2pp/4q3/4P3/2QP4/1P3R1P/P5P1/6K1 b - - 0 1
+moves 1... Qxc4 {Instead of running away, the queen takes the knight's only defender. [%cal Rd7c7]} 2. bxc4
+    {White takes back.} 2... Rxc7 {With no defender left, the knight is lost: the rook takes it.}
+
+course Zwischenzug
+themes intermezzo
+about Before the expected move, often taking back, first play a move the opponent has to answer: a check, a
+    capture or a threat. Then make the expected move, with something won on the way. Zwischenzug is German for
+    in-between move.
+
+# 23n4B
+line Check before taking back
+about White's bishop has just taken a knight on e6, and the rook on d1 is undefended.
+fen 3r4/5p2/pp2Bkp1/2b5/8/P1P4P/1P2RP2/3R2K1 b - - 0 1
+moves 1... Rxd1+ {Taking back at once with ...fxe6 would allow Rxd8. First the rook takes on d1, with check. [%cal
+    Rd1g1]} 2. Kg2 {The king steps out of check.} 2... fxe6 {Now the pawn takes back the bishop, and Black has won
+    a rook on the way.}
+
+# mImpQ
+line Take with check first
+about Black's knight has just taken a bishop on d3. White's king can take back, and the pawn on c4 attacks the
+    other knight.
+fen 8/1p4p1/2p1kp1p/3n4/P1P5/3n3P/3BK1P1/8 w - - 0 1
+moves 1. cxd5+ {Taking back on d3 at once would let the knight on d5 get away. First the pawn takes the knight on
+    d5, with check. [%cal Rd5e6]} Kxd5 {Black has to answer the check.} 2. Kxd3 {Then the king takes back on d3:
+    both knights are gone, for the bishop and a pawn.}
+
+course Trapped piece
+themes trappedPiece
+about A piece with no safe square to go to is trapped: attack it, and it is lost. Bishops that take a pawn on a7 or
+    h7, queens far from home and knights on the edge of the board are trapped most often.
+
+# HxNNL
+line Queen on a7
+about White's queen is deep in Black's camp on a7, with few squares to go to.
+fen 2k4r/Q1p3pp/1pq5/5r2/8/5P2/1PP3PP/1K1R3R b - - 0 1
+moves 1... Ra5 {The rook attacks the queen, and every square the queen could go to is covered: the king covers b7
+    and b8, the queen covers a8, and the pawn on c7 protects b6. [%cal Ra5a7,Gc6a8,Gc7b6]} 2. Qxa5 {Nothing better
+    is left: the queen takes the rook.} 2... bxa5 {Black wins the queen for a rook.}
+
+# Fof6W
+line Bishop on a7
+about White's bishop has just taken the pawn on a7, and the pawn on b6 shuts the bishop in.
+fen 8/B7/1pk5/3p1p2/P2Pb3/4P1P1/1K3P2/8 b - - 0 1
+moves 1... Kb7 {The king attacks the bishop. The bishop's only ways out are b8, which the king covers, and b6,
+    where the king protects the pawn. [%cal Rb7a7,Gb7b6]} 2. Bxb6 {The bishop gives itself up for a second pawn.}
+    2... Kxb6 {Black wins the bishop for two pawns.}
+
+# 2aD29
+line Knight in the corner
+about The black knight on a8 can only go to b6 or c7.
+fen n7/4k2p/P1K1p3/1p3p2/1P6/5P2/6PP/8 w - - 0 1
+moves 1. Kb7 {The king attacks the knight and covers b6 and c7, the knight's only squares. [%cal
+    Rb7a8,Gb7b6,Gb7c7]} e5 2. Kxa8 {White wins the knight.}
+
+course X-ray attack
+themes xRayAttack
+about A rook, bishop or queen works through a piece in the way: once that piece moves or is taken, the line behind
+    opens. So a piece can defend or attack a square through an enemy piece.
+
+# ERLUW
+line Through a rook
+about Black's rook on h1 and White's rook on e1 are on the same rank, and White's king on a1 is shut in by the
+    pawns on a2 and b2.
+fen kr6/1p3Q2/p6q/4R3/3P4/2P5/PP6/K3R2r b - - 0 1
+moves 1... Qc1+ {The queen checks on c1. The rook on e1 can take, but the rook on h1 backs up c1 through the rook
+    on e1: an x-ray. [%cal Rc1a1,Gh1c1]} 2. Rxc1 {The only way out of check.} 2... Rxc1# {The rook takes back: mate.
+    [%cal Rc1a1]}
+
+# 1kJK0
+line Through a queen
+about Black's bishop on h4 is defended by the queen on g5, and White's queen on e7 stands behind the black queen
+    on the same diagonal.
+fen 8/2p1Q2p/p5pk/1p4q1/2nP3b/P7/1PP5/1K5R w - - 0 1
+moves 1. Rxh4+ {The rook takes the bishop with check. The black queen can take back, but White's queen looks at h4
+    through the black queen: an x-ray. [%cal Rh4h6,Ge7h4]} Qxh4 {The queen takes the rook.} 2. Qxh4+ {The queen
+    takes the queen, with check. White has won the queen and the bishop for the rook.}
+
+course Interference
+themes interference
+about A piece steps onto the line between an enemy piece and what that piece defends, and cuts the defence.
+
+# yDy5O
+line Cut the diagonal
+about Black's queen on a5 defends the rook on d8 along the diagonal.
+fen 3r2k1/5pp1/2p4p/q1B1p3/r3P3/P6P/2Q2PP1/1R4K1 w - - 0 1
+moves 1. Bb6 {The bishop steps between the queen and the rook, and attacks both. The rook on b1 protects the
+    bishop. [%cal Rb6a5,Rb6d8,Gb1b6]} Qa6 {The queen has to move, and can no longer defend d8.} 2. Bxd8 {White wins
+    the rook.}
+
+# f1x1O
+line Block the file
+about Black's rook on c8 defends the pawn on c2 and guards a8, where White's pawn on a7 would become a queen.
+fen 2r3k1/P4ppp/8/8/3R1P2/5K2/2p1P2P/8 w - - 0 1
+moves 1. Rc4 {The rook steps between the rook on c8 and the pawn on c2, and attacks the pawn. Taking the rook would
+    let the pawn on a7 become a queen with check. [%cal Rc4c2,Ya7a8]} Ra8 {The rook has to stop the pawn.} 2. Rxc2
+    {White wins the pawn.}
+
+course Clearance
+themes clearance
+about A piece moves out of the way, best with a threat, to open a line or free a square for another piece.
+
+# LPMl1
+line Free the square
+about Black's knight on g5 stands on the square the queen on g1 needs.
+fen 5R2/6p1/2p4p/QPkp2n1/7K/3P3P/1PP2P2/6q1 b - - 0 1
+moves 1... Nf3+ {The knight moves off with check and frees g5 for the queen. [%cal Rf3h4,Yg1g5]} 2. Rxf3 {The rook
+    takes the knight.} 2... Qg5# {The queen reaches g5, protected by the pawn on h6: mate. [%cal Rg5h4,Gh6g5]}
+
+# J6UEX
+line Open the rank
+about Black's knight on f5 stands between the rook on e5 and h5, on the file of White's king.
+fen 5k2/1Q3p1p/1p4p1/2p1rn2/8/5P2/PP3qPP/2R2R1K b - - 0 1
+moves 1... Ng3+ {The knight moves off the rank with check, and opens the way from e5 to h5. [%cal Rg3h1,Ye5h5]}
+    2. hxg3 {The only answer, as the queen covers g1. The h-file is now open.} 2... Rh5# {The rook checks along the
+    h-file: mate. [%cal Rh5h1]}
 
 course Back rank mate
 themes backRankMate
