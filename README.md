@@ -2,7 +2,7 @@
 
 ![A game review in the Analysis tab](docs/screenshot.png)
 
-A chess program for Linux, written in C++20 with Qt 6.
+A chess program for Linux and Windows, written in C++20 with Qt 6.
 
 - Play against Maia-3, a neural network that plays like a person of a chosen rating, with an optional clock.
 - Review games with Stockfish.
@@ -12,6 +12,15 @@ A chess program for Linux, written in C++20 with Qt 6.
 - Import your own piece sets, board images and sounds.
 
 See the Help menu in the program for how each part works.
+
+## Download
+
+The [releases](https://github.com/FlamingLeo/chess/releases) have ready-made builds with Stockfish 19 and Maia-3 included:
+
+- **Windows** 10 or later, 64-bit: `chess-1.1.0-windows-x64.zip` (607 MB, 1.2 GB unpacked). Unpack it and run `chess.exe`. The program is not signed, so SmartScreen may warn at the first start: choose More info, then Run anyway.
+- **Linux**, 64-bit, with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and later): `Chess-1.1.0-x86_64.AppImage` (633 MB). Make it executable with `chmod +x Chess-1.1.0-x86_64.AppImage` and run it. The AppImage uses Qt's own look, not the desktop theme.
+
+What each download includes, with the licences and sources, is listed in its `README.txt` (in the AppImage under `usr/share/doc/chess`).
 
 ## Build
 
@@ -31,6 +40,8 @@ cmake --build build
 ./build/chess
 ```
 
+`packaging/windows.sh` builds the Windows download with MinGW-w64, and `packaging/appimage.sh` builds the AppImage in an Ubuntu 22.04 container with podman. Both keep their downloads and builds in `~/.cache/chess-release`; the top of each script lists what it needs.
+
 ## Install
 
 ```sh
@@ -49,7 +60,7 @@ The engines are separate programs. The game first looks for them beside its own 
 
 **Stockfish** is needed for reviews, the analysis board, draw offers and the endgame practice. `install.sh` downloads the official Linux build from [Stockfish's releases](https://github.com/official-stockfish/Stockfish/releases).
 
-**Syzygy tablebases** are optional. With them, Stockfish judges endgames of up to 5 pieces exactly. They take 939 MiB and go in `~/.local/share/syzygy`.
+**Syzygy tablebases** are optional. With them, Stockfish judges endgames of up to 5 pieces exactly. They take 939 MiB and go in `~/.local/share/syzygy` (on Windows `%LOCALAPPDATA%\syzygy`).
 
 To install them by hand instead:
 
@@ -62,9 +73,12 @@ curl -s 'https://syzygy-tables.info/download.txt?source=lichess&max-pieces=5' | 
 
 ## Files
 
-- Settings: `~/.config/chess/chess.conf`
-- Imported piece sets, boards and sounds: `~/.local/share/chess/`
-- Kept games, when Keep finished games is on: `~/.local/share/chess/history/`
+| | Linux | Windows |
+|---|---|---|
+| Settings | `~/.config/chess/chess.conf` | the registry, under `HKEY_CURRENT_USER\Software\chess\chess` |
+| Imported piece sets, boards and sounds | `~/.local/share/chess/` | `%LOCALAPPDATA%\chess\` |
+| Kept games, when Keep finished games is on | `~/.local/share/chess/history/` | `%LOCALAPPDATA%\chess\history\` |
+| Syzygy tablebases | `~/.local/share/syzygy/` | `%LOCALAPPDATA%\syzygy\` |
 
 ## Data scripts
 
@@ -87,4 +101,4 @@ Check the opening courses with Stockfish and Maia-3 (takes about 12 minutes):
 - Sounds: [freesound.org](https://freesound.org), CC0.
 - Opening names: [lichess chess-openings](https://github.com/lichess-org/chess-openings), CC0.
 - Puzzles: [lichess puzzle database](https://database.lichess.org/#puzzles), CC0.
-- [Maia-3](https://github.com/CSSLab/maia3) (University of Toronto, AGPL-3.0) and [Stockfish](https://stockfishchess.org) (GPL-3.0) are not included. The game runs them as separate programs.
+- [Maia-3](https://github.com/CSSLab/maia3) (University of Toronto, AGPL-3.0) and [Stockfish](https://stockfishchess.org) (GPL-3.0) are not part of this repository. The downloads include them as separate programs, which the game runs.

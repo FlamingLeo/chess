@@ -1,6 +1,6 @@
 # Settings
 
-The settings are kept in `~/.config/chess/chess.conf`.
+The settings are kept in `~/.config/chess/chess.conf` on Linux, and in the registry under `HKEY_CURRENT_USER\Software\chess\chess` on Windows.
 
 - **Board and pieces…**: the piece set (Cburnett, or an imported set) and the board: ten colour presets, chosen colours or an imported image.
   - **Import pieces…**: a folder with an image of each piece, named wp, wn, wb, wr, wq, wk, bp, bn, bb, br, bq and bk, as SVG, PNG or WebP files.
@@ -26,4 +26,4 @@ The settings are kept in `~/.config/chess/chess.conf`.
 - **Ask before closing the analysis**: a question before the analysis board's moves, a review or an opened game are closed.
 - **Reset progress…**: the progress ticked is deleted: the puzzle rating, mistakes, opening lines, tactics, checkmates, coordinates scores or Your level.
 
-Imported piece sets, boards and sounds are stored in `~/.local/share/chess`. An import with the same name replaces the old one.
+Imported piece sets, boards and sounds are stored in `~/.local/share/chess` (on Windows `%LOCALAPPDATA%\chess`). An import with the same name replaces the old one.

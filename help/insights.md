@@ -2,7 +2,7 @@
 
 **Insights…** in the Game menu: statistics of the kept games. Games are only kept while **Keep finished games** in the Settings menu is on; the setting is off at first.
 
-- Each finished game against Maia-3 with a move of the player's is kept, as a file in `~/.local/share/chess/history/`. Unfinished, opened and pasted games are not kept.
+- Each finished game against Maia-3 with a move of the player's is kept, as a file in `~/.local/share/chess/history/` (on Windows `%LOCALAPPDATA%\chess\history`). Unfinished, opened and pasted games are not kept.
 - A review of a kept game is added to the game's file.
 - **Progress**: the accuracy of each reviewed game, oldest first.
 - **Results**: wins, draws and losses, by colour and by opening.
