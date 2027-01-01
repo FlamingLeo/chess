@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(chess LANGUAGES CXX)
+project(chess LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -11,8 +11,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 find_package(Qt6 REQUIRED COMPONENTS Widgets Svg)
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(PULSE REQUIRED IMPORTED_TARGET libpulse)
+find_package(Threads REQUIRED)
 
 add_executable(chess
     src/main.cpp
@@ -49,8 +48,21 @@ add_executable(chess
     src/boardlook.cpp src/boardlook.h
     src/imports.h
     src/helpwindow.cpp src/helpwindow.h
+    third_party/miniaudio/miniaudio.c
 )
-target_link_libraries(chess PRIVATE PkgConfig::PULSE Qt6::Widgets Qt6::Svg)
+target_link_libraries(chess PRIVATE Qt6::Widgets Qt6::Svg Threads::Threads ${CMAKE_DL_LIBS})
+
+# miniaudio (public domain or MIT No Attribution) plays the sounds, through WASAPI on Windows and PulseAudio (or
+# PipeWire's PulseAudio server) elsewhere, loaded when the game starts
+target_include_directories(chess PRIVATE third_party/miniaudio)
+if(WIN32)
+    set(audio_backend MA_ENABLE_WASAPI)
+else()
+    set(audio_backend MA_ENABLE_PULSEAUDIO)
+    target_link_libraries(chess PRIVATE m)
+endif()
+target_compile_definitions(chess PRIVATE MA_ENABLE_ONLY_SPECIFIC_BACKENDS ${audio_backend} MA_NO_DECODING MA_NO_ENCODING
+                                         MA_NO_GENERATION MA_NO_RESOURCE_MANAGER MA_NO_NODE_GRAPH MA_NO_ENGINE)
 
 # the built-in piece set
 file(GLOB pieces RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} CONFIGURE_DEPENDS pieces/*/*.svg)

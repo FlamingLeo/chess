@@ -58,9 +58,10 @@ private:
     std::mutex mutex_; // mix runs on the audio thread
 };
 
-// Writes what `source` produces, at SoundRate with SoundChannels, to the sound server's default output through
-// libpulse from a thread of its own, keeping about `bufferMs` queued. The stream follows the default output; one that
-// takes nothing for a second is opened again, and a lost connection to the server is tried again every second.
+// Writes what `source` produces, at SoundRate with SoundChannels, to the default output through miniaudio (WASAPI on
+// Windows, else PulseAudio), keeping about `bufferMs` queued. The stream follows the default output; one that stops or
+// takes nothing for a second is opened again, from a thread of its own, and a lost connection to the sound server is
+// tried again every second.
 class AudioFeed : public QObject {
     Q_OBJECT
 

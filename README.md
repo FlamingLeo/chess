@@ -15,11 +15,13 @@ See the Help menu in the program for how each part works.
 
 ## Build
 
-You need CMake 3.16 or newer, a C++20 compiler, pkg-config, ffmpeg, and the development files for Qt 6 Widgets, Qt 6 SVG and PulseAudio. On Debian, Ubuntu and Mint:
+You need CMake 3.16 or newer, a C and C++20 compiler, ffmpeg, and the development files for Qt 6 Widgets and Qt 6 SVG. On Debian, Ubuntu and Mint:
 
 ```sh
-sudo apt install cmake g++ pkg-config ffmpeg qt6-base-dev qt6-svg-dev libpulse-dev
+sudo apt install cmake g++ ffmpeg qt6-base-dev qt6-svg-dev
 ```
+
+Sound plays through [miniaudio](https://miniaud.io) (in `third_party/`), which uses PulseAudio or PipeWire on Linux and WASAPI on Windows.
 
 Imported WebP images also need `qt6-image-formats-plugins`.
 

@@ -9,8 +9,11 @@
 #include <QtEndian>
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
-#include <pulse/pulseaudio.h>
+#include <condition_variable>
+#include <miniaudio.h>
+#include <thread>
 
 #include "imports.h"
 
@@ -158,188 +161,138 @@ void SoundMixer::mix(qint16 *out, size_t count)
     std::erase_if(voices_, [this](const Voice &v) { return v.position >= clips_[size_t(v.sound)].size(); });
 }
 
-// lives on libpulse's thread, which runs the callbacks with the loop's lock held; every 200 ms checks that the
-// connection and the stream are up and that the stream takes samples, and opens what is not again, at most once a
-// second
+// runs on a thread of its own: opens the output, then every 200 ms checks that the device runs and takes samples, and
+// opens what does not again, at most once a second
 struct AudioFeed::Worker {
     Source source;
     int bufferMs = 0;
-    double volume = 1;
-    pa_threaded_mainloop *loop = nullptr;
-    pa_time_event *timer = nullptr;
-    pa_context *context = nullptr;
-    pa_stream *stream = nullptr;
-    pa_usec_t lastTry = 0, lastTaken = 0;
-    bool settled = false;  // the first connection is open or failed
-    bool warned = false;   // the lost connection was reported
+    std::atomic<double> volume = 1;
     std::atomic<bool> running = false;
+    std::atomic<qint64> lastTaken = 0; // when the output last asked for samples, in ms
+    std::unique_ptr<ma_context> context;
+    std::unique_ptr<ma_device> device;
+    bool warned = false; // the lost connection was reported
+    std::mutex mutex;
+    std::condition_variable wake;
+    bool settled = false;  // the first try is done
+    bool stopping = false; // the feed is closing
+    std::thread thread;
 
-    static constexpr pa_usec_t checkEvery = 200 * PA_USEC_PER_MSEC;
-    static constexpr pa_sample_spec spec = {PA_SAMPLE_S16NE, SoundRate, SoundChannels};
-
-    void connect()
+    static qint64 now()
     {
-        lastTry = pa_rtclock_now();
-        pa_proplist *properties = pa_proplist_new();
-        pa_proplist_sets(properties, PA_PROP_APPLICATION_NAME, "Chess");
-        context = pa_context_new_with_proplist(pa_threaded_mainloop_get_api(loop), nullptr, properties);
-        pa_proplist_free(properties);
-        if (!context) {
-            lost();
-            return;
-        }
-        pa_context_set_state_callback(context, &Worker::contextChanged, this);
-        if (pa_context_connect(context, nullptr, PA_CONTEXT_NOAUTOSPAWN, nullptr) < 0)
-            lost();
+        return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
     }
 
-    void disconnect()
+    // opens and starts the output; whether it worked
+    bool open()
     {
-        close();
-        if (!context)
-            return;
-        pa_context_set_state_callback(context, nullptr, nullptr);
-        pa_context_disconnect(context);
-        pa_context_unref(context);
-        context = nullptr;
-    }
-
-    void open()
-    {
-        lastTry = lastTaken = pa_rtclock_now();
-        stream = pa_stream_new(context, "Sounds", &spec, nullptr);
-        if (!stream) {
-            settled = true;
-            return;
+        context = std::make_unique<ma_context>();
+        ma_context_config contextConfig = ma_context_config_init();
+        contextConfig.pulse.pApplicationName = "Chess";
+        ma_result result = ma_context_init(nullptr, 0, &contextConfig, context.get());
+        if (result != MA_SUCCESS) {
+            context.reset();
+            return lost(result);
         }
-        pa_stream_set_state_callback(stream, &Worker::streamChanged, this);
-        pa_stream_set_write_callback(stream, &Worker::write, this);
-        const pa_buffer_attr buffer = {.maxlength = uint32_t(-1),
-                                       .tlength = uint32_t(pa_usec_to_bytes(pa_usec_t(bufferMs) * PA_USEC_PER_MSEC, &spec)),
-                                       .prebuf = uint32_t(-1),
-                                       .minreq = uint32_t(-1),
-                                       .fragsize = uint32_t(-1)};
-        if (pa_stream_connect_playback(stream, nullptr, &buffer, PA_STREAM_ADJUST_LATENCY, nullptr, nullptr) < 0) {
+        ma_device_config config = ma_device_config_init(ma_device_type_playback);
+        config.playback.format = ma_format_s16;
+        config.playback.channels = SoundChannels;
+        config.sampleRate = SoundRate;
+        // PulseAudio queues one period, WASAPI all of them
+        config.periods = 2;
+#ifdef Q_OS_WIN
+        config.periodSizeInMilliseconds = ma_uint32(bufferMs / 2);
+#else
+        config.periodSizeInMilliseconds = ma_uint32(bufferMs);
+#endif
+        config.noFixedSizedCallback = true;
+        config.noPreSilencedOutputBuffer = true;
+        config.pulse.pStreamNamePlayback = "Sounds";
+        config.dataCallback = &Worker::write;
+        config.pUserData = this;
+        device = std::make_unique<ma_device>();
+        result = ma_device_init(context.get(), &config, device.get());
+        if (result != MA_SUCCESS) {
+            device.reset();
             close();
-            settled = true;
+            return lost(result);
         }
+        lastTaken = now();
+        result = ma_device_start(device.get());
+        if (result != MA_SUCCESS) {
+            close();
+            return lost(result);
+        }
+        running = true;
+        warned = false;
+        return true;
     }
 
     void close()
     {
         running = false;
-        if (!stream)
-            return;
-        pa_stream_set_state_callback(stream, nullptr, nullptr);
-        pa_stream_set_write_callback(stream, nullptr, nullptr);
-        if (PA_STREAM_IS_GOOD(pa_stream_get_state(stream)) && pa_context_get_state(context) == PA_CONTEXT_READY)
-            pa_stream_disconnect(stream);
-        pa_stream_unref(stream);
-        stream = nullptr;
+        // stopped first: uninit alone waits for PulseAudio's loop to wake, which a stream without output never does
+        if (device) {
+            ma_device_stop(device.get());
+            ma_device_uninit(device.get());
+        }
+        device.reset();
+        if (context)
+            ma_context_uninit(context.get());
+        context.reset();
     }
 
-    void lost()
+    bool lost(ma_result result)
     {
-        running = false;
-        settled = true;
         if (!warned)
-            qWarning("No connection to the sound server (%s); trying again every second.", context ? pa_strerror(pa_context_errno(context)) : "no memory");
+            qWarning("No connection to the sound server (%s); trying again every second.", ma_result_description(result));
         warned = true;
+        return false;
     }
 
-    void check()
+    void check(qint64 &lastTry)
     {
-        const pa_usec_t now = pa_rtclock_now();
-        const pa_context_state_t state = context ? pa_context_get_state(context) : PA_CONTEXT_FAILED;
-        if (!PA_CONTEXT_IS_GOOD(state)) {
-            if (now - lastTry >= PA_USEC_PER_SEC) {
-                disconnect();
-                connect();
-            }
+        const qint64 time = now();
+        const bool stopped = !device || ma_device_get_state(device.get()) != ma_device_state_started;
+        const bool stalled = !stopped && time - lastTaken >= 1000;
+        if (stopped)
+            running = false;
+        if (!stalled && (!stopped || time - lastTry < 1000))
             return;
-        }
-        if (state != PA_CONTEXT_READY)
-            return;
-        if (!stream || !PA_STREAM_IS_GOOD(pa_stream_get_state(stream))) {
-            if (now - lastTry >= PA_USEC_PER_SEC) {
-                close();
-                open();
-            }
-        } else if (pa_stream_get_state(stream) == PA_STREAM_READY && now - lastTaken >= PA_USEC_PER_SEC) {
+        close();
+        lastTry = time;
+        if (open() && stalled)
             qWarning("The sound output took nothing for 1 s; opening it again.");
-            close();
-            open();
+    }
+
+    void run()
+    {
+        // the first try, which the constructor waits for
+        qint64 lastTry = now();
+        open();
+        std::unique_lock lock(mutex);
+        settled = true;
+        wake.notify_all();
+        while (!wake.wait_for(lock, std::chrono::milliseconds(200), [this] { return stopping; })) {
+            lock.unlock();
+            check(lastTry);
+            lock.lock();
         }
+        lock.unlock();
+        close();
     }
 
-    static void contextChanged(pa_context *context, void *data)
+    // fills what the output asks for; called on the device's thread
+    static void write(ma_device *device, void *out, const void *, ma_uint32 frames)
     {
-        auto *w = static_cast<Worker *>(data);
-        const pa_context_state_t state = pa_context_get_state(context);
-        if (state == PA_CONTEXT_READY) {
-            w->warned = false;
-            w->open();
-        } else if (!PA_CONTEXT_IS_GOOD(state)) {
-            w->close();
-            w->lost();
-        }
-        pa_threaded_mainloop_signal(w->loop, 0);
-    }
-
-    static void streamChanged(pa_stream *stream, void *data)
-    {
-        auto *w = static_cast<Worker *>(data);
-        const pa_stream_state_t state = pa_stream_get_state(stream);
-        w->running = state == PA_STREAM_READY;
-        if (state != PA_STREAM_CREATING)
-            w->settled = true;
-        pa_threaded_mainloop_signal(w->loop, 0);
-    }
-
-    // fills what the server asks for, in the pieces of its buffers
-    static void write(pa_stream *stream, size_t bytes, void *data)
-    {
-        auto *w = static_cast<Worker *>(data);
-        const size_t frame = pa_frame_size(&spec);
-        while (bytes >= frame) {
-            void *buffer = nullptr;
-            size_t size = bytes;
-            if (pa_stream_begin_write(stream, &buffer, &size) < 0 || !buffer)
-                return;
-            size = std::min(size, bytes) / frame * frame;
-            if (!size) {
-                pa_stream_cancel_write(stream);
-                return;
-            }
-            auto *samples = static_cast<qint16 *>(buffer);
-            const size_t count = size / sizeof(qint16);
-            w->source(samples, count);
-            if (w->volume != 1)
-                for (size_t i = 0; i < count; ++i)
-                    samples[i] = qint16(std::lround(samples[i] * w->volume));
-            if (pa_stream_write(stream, buffer, size, nullptr, 0, PA_SEEK_RELATIVE) < 0)
-                return;
-            bytes -= size;
-        }
-        w->lastTaken = pa_rtclock_now();
-    }
-
-    // `usec` from now, as the loop's timers take it: the loop turns it into a time on the monotonic clock
-    static timeval after(pa_usec_t usec)
-    {
-        timeval time;
-        pa_gettimeofday(&time);
-        pa_timeval_add(&time, usec);
-        return time;
-    }
-
-    static void tick(pa_mainloop_api *api, pa_time_event *event, const timeval *, void *data)
-    {
-        auto *w = static_cast<Worker *>(data);
-        w->check();
-        const timeval next = after(checkEvery);
-        api->time_restart(event, &next);
-        pa_threaded_mainloop_signal(w->loop, 0);
+        auto *w = static_cast<Worker *>(device->pUserData);
+        auto *samples = static_cast<qint16 *>(out);
+        const size_t count = size_t(frames) * SoundChannels;
+        w->source(samples, count);
+        if (const double volume = w->volume; volume != 1)
+            for (size_t i = 0; i < count; ++i)
+                samples[i] = qint16(std::lround(samples[i] * volume));
+        w->lastTaken = now();
     }
 };
 
@@ -350,38 +303,20 @@ AudioFeed::AudioFeed(Source source, int bufferMs, QObject *parent)
     Worker &w = *worker_;
     w.source = std::move(source);
     w.bufferMs = bufferMs;
-    w.loop = pa_threaded_mainloop_new();
-    if (!w.loop)
-        return;
-    pa_threaded_mainloop_set_name(w.loop, "sound");
-    if (pa_threaded_mainloop_start(w.loop) < 0) {
-        pa_threaded_mainloop_free(w.loop);
-        w.loop = nullptr;
-        return;
-    }
-    // connect, and wait until the stream is open or failed
-    pa_threaded_mainloop_lock(w.loop);
-    pa_mainloop_api *api = pa_threaded_mainloop_get_api(w.loop);
-    const timeval first = Worker::after(Worker::checkEvery);
-    w.timer = api->time_new(api, &first, &Worker::tick, &w);
-    w.connect();
-    const pa_usec_t until = pa_rtclock_now() + 3 * PA_USEC_PER_SEC;
-    while (!w.settled && pa_rtclock_now() < until)
-        pa_threaded_mainloop_wait(w.loop);
-    pa_threaded_mainloop_unlock(w.loop);
+    w.thread = std::thread(&Worker::run, &w);
+    std::unique_lock lock(w.mutex);
+    w.wake.wait_for(lock, std::chrono::seconds(3), [&w] { return w.settled; });
 }
 
 AudioFeed::~AudioFeed()
 {
     Worker &w = *worker_;
-    if (!w.loop)
-        return;
-    pa_threaded_mainloop_lock(w.loop);
-    w.disconnect();
-    pa_threaded_mainloop_get_api(w.loop)->time_free(w.timer);
-    pa_threaded_mainloop_unlock(w.loop);
-    pa_threaded_mainloop_stop(w.loop);
-    pa_threaded_mainloop_free(w.loop);
+    {
+        std::lock_guard lock(w.mutex);
+        w.stopping = true;
+    }
+    w.wake.notify_all();
+    w.thread.join();
 }
 
 bool AudioFeed::isRunning() const
@@ -391,11 +326,7 @@ bool AudioFeed::isRunning() const
 
 void AudioFeed::setVolume(double volume)
 {
-    if (!worker_->loop)
-        return;
-    pa_threaded_mainloop_lock(worker_->loop);
     worker_->volume = std::clamp(volume, 0.0, 1.0);
-    pa_threaded_mainloop_unlock(worker_->loop);
 }
 
 Sounds::Sounds(QObject *parent)
