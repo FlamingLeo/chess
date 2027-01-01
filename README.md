@@ -18,9 +18,9 @@ See the Help menu in the program for how each part works.
 The [releases](https://github.com/FlamingLeo/chess/releases) have ready-made builds with Stockfish 19 and Maia-3 included:
 
 - **Windows** 10 or later, 64-bit: `chess-1.1.0-windows-x64.zip` (607 MB, 1.2 GB unpacked). Unpack it and run `chess.exe`. The program is not signed, so SmartScreen may warn at the first start: choose More info, then Run anyway.
-- **Linux**, 64-bit, with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and later): `Chess-1.1.0-x86_64.AppImage` (633 MB). Make it executable with `chmod +x Chess-1.1.0-x86_64.AppImage` and run it. The AppImage uses Qt's own look, not the desktop theme.
+- **Linux**, 64-bit, with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and later): `Chess-1.1.0-x86_64.AppImage` (633 MB). Make it executable with `chmod +x Chess-1.1.0-x86_64.AppImage` and run it.
 
-What each download includes, with the licences and sources, is listed in its `README.txt` (in the AppImage under `usr/share/doc/chess`).
+Both use Qt's own look, not the desktop theme. What each download includes, with the licences and sources, is listed in its `README.txt` (in the AppImage under `usr/share/doc/chess`).
 
 ## Build
 

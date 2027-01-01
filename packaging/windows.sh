@@ -29,7 +29,7 @@ cp "$build/chess.exe" "$out/"
 for dll in Qt6Core Qt6Gui Qt6Widgets Qt6Svg; do
     cp "$qtw/bin/$dll.dll" "$out/"
 done
-for plugin in platforms/qwindows styles/qwindowsvistastyle iconengines/qsvgicon imageformats/qsvg imageformats/qwebp \
+for plugin in platforms/qwindows iconengines/qsvgicon imageformats/qsvg imageformats/qwebp \
     imageformats/qjpeg imageformats/qgif imageformats/qico; do
     mkdir -p "$out/${plugin%/*}" && cp "$qtw/plugins/$plugin.dll" "$out/$plugin.dll"
 done
