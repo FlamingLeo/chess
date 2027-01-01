@@ -35,7 +35,8 @@ public:
     static constexpr int nodes = 2'000'000;     // positions searched per position evaluated
     static constexpr int movesNodes = 300'000;  // positions searched per move scored by evaluateMoves
     static constexpr int analysisDepth = 24;    // how deep analyse searches
-    // the stockfish program on the PATH, or "" if it is not installed
+    // the stockfish program beside the game, as the release packages have it, else the one on the PATH, or "" if
+    // neither is there
     static QString program();
     // half the processor's threads, so the game stays responsive
     static int defaultCount();

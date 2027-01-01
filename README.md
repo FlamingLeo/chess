@@ -43,7 +43,7 @@ In a terminal, `install.sh` asks about each of Stockfish, Maia-3 and the tableba
 
 ## Engines
 
-The engines are separate programs that the game looks for on the PATH. Without them the game still runs, with some buttons greyed out. `install.sh` puts them in `~/.local/bin`.
+The engines are separate programs. The game first looks for them beside its own program, where the release downloads have them, then on the PATH. Without them the game still runs, with some buttons greyed out. `install.sh` puts them in `~/.local/bin`.
 
 **Maia-3** is needed to play games. `install.sh` installs it with [uv](https://docs.astral.sh/uv/), and installs uv first if needed. Maia-3 with CPU-only PyTorch and the model takes about 1.2 GB. The game runs Maia-3 offline and cannot fetch the model itself.
 

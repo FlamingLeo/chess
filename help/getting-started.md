@@ -32,4 +32,4 @@ A game, puzzle or lesson left for another tab is there again on return. The cloc
 - **Stockfish** is needed for reviews, the analysis board's lines, draw offers and resigning, the help while playing and the endgame practice.
 - With the **Syzygy tablebases** in `~/.local/share/syzygy`, endgames of up to 5 pieces are judged exactly.
 
-The engines found are listed in **About Chess** in the Help menu. `install.sh` installs the engines and tablebases; see the README on [GitHub](https://github.com/FlamingLeo/chess).
+The Windows and Linux downloads include Maia-3 and Stockfish. The engines found are listed in **About Chess** in the Help menu. For a game built from the source, `install.sh` installs the engines and tablebases; see the README on [GitHub](https://github.com/FlamingLeo/chess).

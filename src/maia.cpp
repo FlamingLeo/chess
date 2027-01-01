@@ -1,5 +1,6 @@
 #include "maia.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -10,9 +11,42 @@
 #include <QStandardPaths>
 #include <utility>
 
+namespace {
+
+// Maia-3 as the release packages have it: a Python of its own in the folder "maia" beside the game, with the model
+// in "maia/hub"
+QString bundledFolder()
+{
+    return QCoreApplication::applicationDirPath() + "/maia";
+}
+
+QString bundledPython()
+{
+#ifdef Q_OS_WIN
+    const QString python = bundledFolder() + "/python.exe";
+#else
+    const QString python = bundledFolder() + "/bin/python3";
+#endif
+    return QFileInfo(python).isExecutable() ? python : QString();
+}
+
+// the model as downloaded once with maia3-cache (see the README), or the bundled one, without asking Hugging Face
+// for a newer one
+QProcessEnvironment maiaEnvironment()
+{
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    environment.insert("HF_HUB_OFFLINE", "1");
+    if (!bundledPython().isEmpty())
+        environment.insert("HF_HUB_CACHE", bundledFolder() + "/hub");
+    return environment;
+}
+
+} // namespace
+
 QString Maia::program()
 {
-    return QStandardPaths::findExecutable("maia3-uci");
+    const QString python = bundledPython();
+    return python.isEmpty() ? QStandardPaths::findExecutable("maia3-uci") : python;
 }
 
 Maia::Maia(QObject *parent)
@@ -62,13 +96,13 @@ void Maia::start()
     errors_.clear();
     asked_ = dropped_ = 0;
     loading_ = true;
-    // the model as downloaded once with maia3-cache (see the README), without asking Hugging Face for a newer one
-    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-    environment.insert("HF_HUB_OFFLINE", "1");
-    process_->setProcessEnvironment(environment);
-    // the most accurate model, the game's moves as its history, other random choices in every run
-    process_->start(program(), {"--model", "maia3-79m", "--use-uci-history", "--seed",
-                                QString::number(QRandomGenerator::global()->bounded(1 << 30))});
+    process_->setProcessEnvironment(maiaEnvironment());
+    // the most accurate model, the game's moves as its history, other random choices in every run; the bundled
+    // Python runs Maia-3's module, isolated from the user's Python settings
+    QStringList arguments{"--model", "maia3-79m", "--use-uci-history", "--seed", QString::number(QRandomGenerator::global()->bounded(1 << 30))};
+    if (!bundledPython().isEmpty())
+        arguments = QStringList{"-I", "-m", "maia3"} + arguments;
+    process_->start(program(), arguments);
     // a program that cannot start at all fails here, and failed() has been sent
     if (process_->state() == QProcess::NotRunning)
         return;
@@ -132,6 +166,8 @@ void Maia::stopped(const QString &message)
 
 QString MaiaReview::python()
 {
+    if (const QString python = bundledPython(); !python.isEmpty())
+        return python;
     // maia3-uci is installed as a link into Maia-3's own environment, with its Python beside it
     const QString uci = Maia::program();
     if (uci.isEmpty())
@@ -165,10 +201,7 @@ void MaiaReview::score(const QString &fen, const QStringList &moves, int threads
     for (int rating : chess::ratingGrid)
         ratings << QString::number(rating);
     process_ = new QProcess(this);
-    // the model as downloaded once with maia3-cache (see the README), without asking Hugging Face for a newer one
-    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-    environment.insert("HF_HUB_OFFLINE", "1");
-    process_->setProcessEnvironment(environment);
+    process_->setProcessEnvironment(maiaEnvironment());
     connect(process_, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) { finished(code, status == QProcess::CrashExit); });
     connect(process_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error != QProcess::FailedToStart)

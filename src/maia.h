@@ -10,12 +10,13 @@
 class QProcess;
 
 // Maia-3, a neural network that plays the moves people of a chosen rating would play. It runs as its own
-// program, maia3-uci (installed separately, see the README), spoken to over UCI, the text protocol of chess engines.
+// program, spoken to over UCI, the text protocol of chess engines: the copy in the release packages, beside the game,
+// or else maia3-uci (installed separately, see the README).
 class Maia : public QObject {
     Q_OBJECT
 
 public:
-    // the maia3-uci program on the PATH, or "" if it is not installed
+    // the Python of the copy beside the game, else the maia3-uci program on the PATH, or "" if neither is there
     static QString program();
 
     explicit Maia(QObject *parent = nullptr);
@@ -67,7 +68,7 @@ class MaiaReview : public QObject {
     Q_OBJECT
 
 public:
-    // Maia-3's Python, beside maia3-uci where it is installed, or "" if Maia-3 is not installed
+    // Maia-3's Python: the bundled one beside the game, else the one beside maia3-uci, or "" if Maia-3 is not there
     static QString python();
 
     explicit MaiaReview(QObject *parent = nullptr);

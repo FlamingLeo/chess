@@ -1,5 +1,6 @@
 #include "stockfish.h"
 
+#include <QCoreApplication>
 #include <QFileInfo>
 #include <QProcess>
 #include <QStandardPaths>
@@ -10,7 +11,12 @@ using chess::Score;
 
 QString Stockfish::program()
 {
-    return QStandardPaths::findExecutable("stockfish");
+#ifdef Q_OS_WIN
+    const QString bundled = QCoreApplication::applicationDirPath() + "/stockfish.exe";
+#else
+    const QString bundled = QCoreApplication::applicationDirPath() + "/stockfish";
+#endif
+    return QFileInfo(bundled).isExecutable() ? bundled : QStandardPaths::findExecutable("stockfish");
 }
 
 int Stockfish::defaultCount()
