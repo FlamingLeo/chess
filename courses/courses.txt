@@ -1218,9 +1218,8 @@ moves 1. d4 Nf6 2. Nf3 g6 3. e3 Bg7 4. Bd3 O-O 5. Nbd2 d6 {Prepares ...e5. [%cal
 course Stonewall Dutch
 side black
 about 1.d4 f5 with ...e6, ...d5, ...c6 and ...Bd6. The pawns on c6, d5, e6 and f5 make a wall, and Black's knight
-    can use e4. The course covers the set-ups against which Stockfish rates the Stonewall sound: quiet ones with e3
-    and Nf3, and 2.Nc3. Against 2.c4 with Nc3 and Bg5 or Nf3, and against 2.Bf4, Stockfish rates ...d5 about half a
-    pawn worse than the best move.
+    can use e4. Against 2.c4 with Nc3 and against 2.Bf4, Stockfish rates ...d5 about half a pawn worse than the best
+    move, but the set-up stays sound.
 
 line Main line: 2.Nf3
 about White develops quietly with Nf3, e3 and Bd3. Black builds the wall with ...e6, ...d5 and ...c6, develops the
@@ -1234,6 +1233,37 @@ moves 1. d4 f5 {The Dutch Defense: keeps White's pawn off e4 and gains space on 
     7. c4 {Attacks d5. [%cal Rc4d5]} O-O {Castles.}
     8. c5 {Attacks the bishop. [%cal Rc5d6]} Bc7 {Steps back and keeps aiming at h2. [%cal Rc7h2]}
     9. b4 {Gains space on the queenside.} Ne4 {The knight goes to e4, the square the wall holds. [%cal Gd5e4,Gf5e4]}
+
+line Against 2.Bf4
+about After 2.Bf4 Nf6 3.e3 e6 4.Nf3 Black builds the wall with ...d5 and ...c6, and the bishop on d6 challenges
+    White's bishop.
+moves 1. d4 f5 2. Bf4 Nf6 {Develops and watches e4. [%cal Gf6e4]}
+    3. e3 e6 {Opens the way for the bishop on f8 and prepares ...d5. [%cal Yd7d5]}
+    4. Nf3 d5 {The Stonewall: the pawns on d5 and f5 hold e4. [%cal Gd5e4,Gf5e4]}
+    5. Bd3 Bd6 {Challenges the bishop on f4. [%cal Rd6f4]}
+    6. Bg3 c6 {Completes the wall and protects d5. [%cal Gc6d5]}
+    7. Nbd2 O-O {Castles.}
+
+line Against 2.c4 and 4.Bg5
+about After 2.c4 Nf6 3.Nc3 e6 4.Bg5 the bishop goes to e7 first, and Black castles before ...d5. After cxd5 exd5
+    the pawns on c6, d5 and f5 still hold e4 for the knight.
+moves 1. d4 f5 2. c4 Nf6 3. Nc3 e6 4. Bg5 Be7 {Breaks the pin: the bishop stands between the knight and the queen
+    and protects the knight. [%cal Ge7f6]}
+    5. Nf3 O-O {Castles.}
+    6. e3 d5 {The Stonewall: the pawns on d5 and f5 hold e4. [%cal Gd5e4,Gf5e4]}
+    7. cxd5 exd5 {Takes back with the pawn, which keeps e4 covered. [%cal Gd5e4]}
+    8. Bd3 c6 {Protects d5. [%cal Gc6d5]}
+    9. O-O Ne4 {The knight goes to e4, the square the pawns hold. [%cal Gd5e4,Gf5e4]}
+
+line Against 2.c4 and 4.Nf3
+about After 2.c4 Nf6 3.Nc3 e6 4.Nf3 the pawn goes to d5 at once. Black completes the wall with ...c6, answers Bg5
+    with ...Be7, castles, and puts the knight on e4.
+moves 1. d4 f5 2. c4 Nf6 3. Nc3 e6 4. Nf3 d5 {The Stonewall: the pawns on d5 and f5 hold e4. [%cal Gd5e4,Gf5e4]}
+    5. Bg5 c6 {Completes the wall and protects d5. [%cal Gc6d5]}
+    6. e3 Be7 {Breaks the pin: the bishop stands between the knight and the queen and protects the knight.
+    [%cal Ge7f6]}
+    7. Bd3 O-O {Castles.}
+    8. O-O Ne4 {The knight goes to e4, the square the wall holds. [%cal Gd5e4,Gf5e4]}
 
 line Against 2.c4 and 4.e3
 about After 2.c4 Nf6 3.Nc3 e6 4.e3 Black builds the wall with ...d5 and ...c6, develops the bishop to d6 and

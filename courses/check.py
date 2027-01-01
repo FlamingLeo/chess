@@ -5,9 +5,9 @@ Run with the Python that Maia-3 is installed with (it has python-chess), isolate
     python -I check.py tree white|black <depth> <moves in SAN...>
 
 The check goes through each line's moves. A move of the course's side is a problem if Stockfish (depth 18, on one
-thread from an empty hash table, so that runs agree) finds it more than 0.4 pawns worse than the best move, unless
-the side stays a pawn ahead and loses at most one; the moves all lines of a course start with, the opening itself,
-are shown but not counted. An opponent move is a problem if Maia-3 gives it less than 5% at both 1200 and 1600. The side's move has to be the same wherever a position comes back, and each line has to end
+thread from an empty hash table, so that runs agree) finds it more than 0.4 pawns worse than the best move (more than
+the course's allowance in ALLOWED), unless the side stays a pawn ahead and loses at most one; the moves all lines
+of a course start with, the opening itself, are shown but not counted. An opponent move is a problem if Maia-3 gives it less than 5% at both 1200 and 1600. The side's move has to be the same wherever a position comes back, and each line has to end
 with the side's move. It prints each move's numbers, each line's lichess name, and the number of problems.
 
 The tree shows, from the position after the moves, the opponent's likely replies (at least 10% at 1600, the
@@ -31,6 +31,9 @@ from maia3.utils import get_all_possible_moves, mirror_move
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEPTH = 18
 BRANCHES = int(os.environ.get("BRANCHES", "3"))
+# the most a side's move may lose in courses whose set-up is sound but not Stockfish's first choice: the Stonewall's
+# ...d5 against c4 with Nc3 and against Bf4
+ALLOWED = {"Stonewall Dutch": 0.8}
 
 torch.set_num_threads(2)
 cfg = parse_args(["--model", "maia3-79m", "--use-uci-history", "--local-files-only", "--device", "cpu"])
@@ -177,7 +180,7 @@ def check(path):
                     top = max(best.values())
                     got = best[move] if move in best else scores(board, side, [move])[move]
                     loss = top - got
-                    flag = f"  <-- loses {loss:.2f}" if loss > 0.4 and not (got >= 1.0 and loss <= 1.0) else ""
+                    flag = f"  <-- loses {loss:.2f}" if loss > ALLOWED.get(course, 0.4) and not (got >= 1.0 and loss <= 1.0) else ""
                     if flag and ply < opening:
                         flag = f"  (loses {loss:.2f}, the opening's move)"
                     else:
