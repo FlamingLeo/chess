@@ -9,7 +9,8 @@
 #include "insights.h"
 
 // The game history: a file per kept game, as JSON with the fields "played" and "pgn" and, once the game is
-// reviewed, "wins", "labels" (a label's name, or null) and "ratings" (null where there is no estimate), as in
+// reviewed, "wins", "labels" (a label's name, or null), "ratings" (null where there is no estimate) and "summary"
+// ("good" and "work", each finding as its "kind" and its "motif", "phase" and "mate" where it has one), as in
 // chess::KeptGame.
 
 // the folder of the kept games, in the user's data folder

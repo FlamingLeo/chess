@@ -5891,12 +5891,23 @@ void MainWindow::keepReview()
     std::optional<KeptGame> game = readKept(file.readAll());
     file.close();
     std::string fen;
-    if (!game || game->moves != movesFromStart(board_, fen) ||
-        (game->whiteWins == wins && game->labels == labels_ && game->ratings == ratings_))
+    if (!game || game->moves != movesFromStart(board_, fen))
+        return;
+    // the summary as the file keeps it, without the findings' moves, lost chances and accuracies
+    std::optional<GameSummary> summary = gameSummary(game->user);
+    if (summary)
+        for (std::vector<Finding> *found : {&summary->good, &summary->work})
+            for (Finding &f : *found) {
+                f.plies.clear();
+                f.lost = 0;
+                f.accuracy = 0;
+            }
+    if (game->whiteWins == wins && game->labels == labels_ && game->ratings == ratings_ && game->summary == summary)
         return;
     game->whiteWins = wins;
     game->labels = labels_;
     game->ratings = ratings_;
+    game->summary = summary;
     historyError_ = writeKept(keptPath_, *game);
     if (insights_)
         insights_->reload();
@@ -5908,6 +5919,7 @@ void MainWindow::insightsClicked()
         insights_ = new InsightsWindow(openingBook(), this);
         connect(insights_, &InsightsWindow::gameChosen, this, &MainWindow::openKept);
         connect(insights_, &InsightsWindow::phasePuzzles, this, &MainWindow::phasePuzzles);
+        connect(insights_, &InsightsWindow::practise, this, &MainWindow::practise);
     }
     insights_->reload();
     insights_->show();
@@ -6730,19 +6742,24 @@ Color MainWindow::summarySide() const
     return replay_ || analysis_ ? (view_->flipped() ? Black : White) : user_;
 }
 
-std::optional<GameSummary> MainWindow::gameSummary() const
+std::optional<GameSummary> MainWindow::gameSummary(Color side) const
 {
-    if (!reviewing_ || !accuracy_ || puzzles_)
+    if (!reviewing_ || puzzles_)
         return std::nullopt;
     KeptGame game;
     game.moves = movesFromStart(board_, game.startFen);
-    game.user = summarySide();
+    game.user = side;
     game.clocks = clocks_;
     game.base = double(baseMs_) / 1000;
     game.increment = increment_;
     game.startPly = openingPlies_;
-    for (int i = 0; i < int(evals_.size()); ++i)
-        game.whiteWins.push_back(whiteWin(i).value_or(50));
+    // only once every position is evaluated
+    for (int i = 0; i < int(evals_.size()); ++i) {
+        const std::optional<double> win = whiteWin(i);
+        if (!win)
+            return std::nullopt;
+        game.whiteWins.push_back(*win);
+    }
     game.labels = labels_;
     // White's score where the game has ended
     Board end = board_;
@@ -6771,54 +6788,6 @@ std::optional<GameSummary> MainWindow::gameSummary() const
     const CourseResult *courses = reviewedCourses();
     const std::optional<int> left = courses && courses->follow.left >= 0 && !courses->follow.leftLines.empty() ? std::optional(courses->follow.left) : std::nullopt;
     return summarizeGame(game, reasons, white.has_value(), left);
-}
-
-QString MainWindow::findingName(const Finding &finding) const
-{
-    using Kind = Finding::Kind;
-    switch (finding.kind) {
-    case Kind::HangsPiece:
-        return tr("Hanging pieces");
-    case Kind::MissesMate:
-        return tr("Missed mates");
-    case Kind::MissesWin:
-        switch (finding.motif) {
-        case Motif::Fork:
-            return tr("Forks");
-        case Motif::Pin:
-            return tr("Pins");
-        case Motif::Skewer:
-            return tr("Skewers");
-        case Motif::HangingPiece:
-            return tr("Free pieces");
-        case Motif::None:
-            break;
-        }
-        return tr("Tactics");
-    case Kind::AllowsMate:
-        return tr("Mate threats");
-    case Kind::AllowsWin:
-        return tr("Threats");
-    case Kind::LeavesCourse:
-        return tr("Opening line");
-    case Kind::LetsSlip:
-    case Kind::Converts:
-        return tr("Converting");
-    case Kind::TimeTrouble:
-        return tr("Time");
-    case Kind::WeakPhase:
-    case Kind::StrongPhase:
-        return translated(phaseNames[size_t(std::clamp(finding.phase, 0, 2))]);
-    case Kind::Saves:
-        return tr("Defending");
-    case Kind::StrongMoves:
-        return tr("Strong moves");
-    case Kind::FindsMate:
-        return tr("Finding mate");
-    case Kind::NoneHung:
-        return tr("Safe pieces");
-    }
-    return {};
 }
 
 QString MainWindow::findingTip(const Finding &finding) const
@@ -6907,10 +6876,10 @@ void MainWindow::practise(const Finding &finding)
         practisePuzzles(QStringLiteral("defensiveMove"), -1);
         break;
     case Kind::LeavesCourse:
+        topicChoice_->setCurrentIndex(0);
+        studyClicked();
         if (const CourseResult *courses = reviewedCourses(); courses && !courses->follow.leftLines.empty()) {
             const auto [course, lines] = courses->follow.leftLines.front();
-            topicChoice_->setCurrentIndex(0);
-            studyClicked();
             startLine(course, lines.front(), Study::Learn);
         }
         break;
@@ -6954,7 +6923,7 @@ MainWindow::Comment MainWindow::moveComment(int ply) const
     if (ply == 0) {
         Comment comment{.title = tr("The start position"), .phases = phaseRows()};
         if (!comment.phases.empty())
-            comment.summary = gameSummary();
+            comment.summary = gameSummary(summarySide());
         if (whiteWin(0))
             comment.evaluation = {scoreChip(evals_[0]->front().score, sideAt(0))};
         // Stockfish's best line from it, in a review
@@ -7307,9 +7276,9 @@ void MainWindow::showComment(const Comment &comment)
         for (size_t k = 0; k < found.size() && k < summaryLimit; ++k) {
             QWidget *tag = r == 0 ? static_cast<QWidget *>(goodTags_[k]) : workTags_[k];
             if (r == 0) {
-                goodTags_[k]->setText(findingName(found[k]));
+                goodTags_[k]->setText(InsightsWindow::findingName(found[k]));
             } else {
-                workTags_[k]->setText(findingName(found[k]));
+                workTags_[k]->setText(InsightsWindow::findingName(found[k]));
                 workTags_[k]->setEnabled(found[k].kind != Finding::Kind::TimeTrouble);
             }
             tag->setToolTip(findingTip(found[k]));
@@ -7333,7 +7302,7 @@ void MainWindow::showComment(const Comment &comment)
             --fit;
         QStringList rest;
         for (size_t k = fit; k < widths.size(); ++k)
-            rest << findingName(found[k]) + ": " + findingTip(found[k]);
+            rest << InsightsWindow::findingName(found[k]) + ": " + findingTip(found[k]);
         summaryMore_[r]->setToolTip(rest.join(QStringLiteral("\n\n")));
         for (size_t k = 0; k < summaryLimit; ++k)
             shown.emplace_back(r == 0 ? static_cast<QWidget *>(goodTags_[k]) : workTags_[k], summary && k < fit);

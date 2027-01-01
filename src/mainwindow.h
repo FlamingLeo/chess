@@ -521,12 +521,12 @@ private:
     int chanceRating(chess::Color side) const;
     std::optional<double> moveSeconds(int i) const;
     std::vector<PhaseRow> phaseRows() const;
-    // The review's summary of a finished review of a game: what the summary side's moves showed. The side is the
-    // user's in a game against Maia-3, else the one at the bottom of the board. A summary tag's name and tooltip, and
-    // what a tag to work on opens to practise: puzzles of a theme or phase, the Endgames topic, or the course line.
+    // The review's summary of a finished review of a game: what a side's moves showed. The side shown is the
+    // user's in a game against Maia-3, else the one at the bottom of the board. A summary tag's tooltip, and what a
+    // problem opens to practise: puzzles of a theme or phase, the Endgames topic, or the course line (the Openings
+    // topic where the review left none).
     chess::Color summarySide() const;
-    std::optional<chess::GameSummary> gameSummary() const;
-    QString findingName(const chess::Finding &finding) const;
+    std::optional<chess::GameSummary> gameSummary(chess::Color side) const;
     QString findingTip(const chess::Finding &finding) const;
     void practise(const chess::Finding &finding);
     // new puzzles of a theme, "" for any, and a phase, -1 for any, with only those ticked in the Theme and Phase lists

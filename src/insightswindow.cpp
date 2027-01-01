@@ -50,6 +50,12 @@ void fitRows(QTableWidget *t)
     t->setFixedHeight(t->horizontalHeader()->sizeHint().height() + t->verticalHeader()->length() + 2 * t->frameWidth());
 }
 
+// a table no higher than its rows, scrolling where the room is less
+void capRows(QTableWidget *t)
+{
+    t->setMaximumHeight(t->horizontalHeader()->sizeHint().height() + t->verticalHeader()->length() + 2 * t->frameWidth());
+}
+
 QString percent(double value, int decimals = 0)
 {
     return QString::number(value, 'f', decimals) + '%';
@@ -173,6 +179,26 @@ InsightsWindow::InsightsWindow(const OpeningBook &book, QWidget *parent)
     mistakesLayout->addWidget(trouble_);
     mistakesLayout->addStretch(1);
 
+    summaryInfo_ = new QLabel;
+    summaryInfo_->setObjectName("summaryInfo");
+    summaryInfo_->setWordWrap(true);
+    good_ = table("goodCounts", {tr("Went well"), tr("Games")});
+    work_ = table("workCounts", {tr("To work on"), tr("Games")});
+    practiseFinding_ = new QPushButton;
+    practiseFinding_->setObjectName("practiseFinding");
+    practiseFinding_->setToolTip(tr("Practice for the problem in the most of your reviewed games"));
+    connect(practiseFinding_, &QPushButton::clicked, this, [this] {
+        if (practised_)
+            emit practise(*practised_);
+    });
+    auto *summaries = new QWidget;
+    auto *summariesLayout = new QVBoxLayout(summaries);
+    summariesLayout->addWidget(summaryInfo_);
+    summariesLayout->addWidget(good_, 1);
+    summariesLayout->addWidget(work_, 1);
+    summariesLayout->addWidget(practiseFinding_, 0, Qt::AlignRight);
+    summariesLayout->addStretch(0);
+
     list_ = table("keptGames", {tr("Played"), tr("Opponent"), tr("Colour"), tr("Result"), tr("Opening"), tr("Moves"), tr("Accuracy")});
     list_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     list_->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Stretch);
@@ -189,6 +215,7 @@ InsightsWindow::InsightsWindow(const OpeningBook &book, QWidget *parent)
     tabs->addTab(progress, tr("Progress"));
     tabs->addTab(results, tr("Results"));
     tabs->addTab(mistakes, tr("Mistakes"));
+    tabs->addTab(summaries, tr("Summary"));
     tabs->addTab(kept, tr("Games"));
 
     auto *layout = new QVBoxLayout(this);
@@ -265,6 +292,26 @@ void InsightsWindow::reload()
     fill(trouble_, rows);
     fitRows(trouble_);
 
+    // how often each finding of the summaries came up, with practice for the most frequent problem that has any
+    const FindingCounts counts = findingCounts(games);
+    if (reviewed == 0)
+        summaryInfo_->setText(tr("No reviewed games yet."));
+    else if (counts.games < reviewed)
+        summaryInfo_->setText(tr("%1 of the %2 reviewed games have a summary. A game reviewed again gets one.").arg(counts.games).arg(reviewed));
+    else
+        summaryInfo_->setText(counts.games == 1 ? tr("Counted in 1 reviewed game.") : tr("Counted in %1 reviewed games.").arg(counts.games));
+    for (auto [table, found] : {std::pair(good_, &counts.good), std::pair(work_, &counts.work)}) {
+        rows.clear();
+        for (const FindingCount &count : *found)
+            rows.push_back({findingName(count.finding), QString::number(count.games)});
+        fill(table, rows);
+        capRows(table);
+    }
+    const auto practicable = std::find_if(counts.work.begin(), counts.work.end(), [](const FindingCount &c) { return c.finding.kind != Finding::Kind::TimeTrouble; });
+    practised_ = practicable == counts.work.end() ? std::nullopt : std::optional(practicable->finding);
+    practiseFinding_->setText(practised_ ? tr("Practise: %1").arg(findingName(*practised_)) : tr("Practise the most frequent problem"));
+    practiseFinding_->setEnabled(practised_.has_value());
+
     // the games, newest first
     rows.clear();
     for (size_t i = games.size(); i-- > 0;) {
@@ -290,4 +337,54 @@ void InsightsWindow::deleteClicked()
     for (const QString &name : files)
         QFile::remove(folder.filePath(name));
     reload();
+}
+
+QString InsightsWindow::findingName(const Finding &finding)
+{
+    using Kind = Finding::Kind;
+    switch (finding.kind) {
+    case Kind::HangsPiece:
+        return tr("Hanging pieces");
+    case Kind::MissesMate:
+        return tr("Missed mates");
+    case Kind::MissesWin:
+        switch (finding.motif) {
+        case Motif::Fork:
+            return tr("Forks");
+        case Motif::Pin:
+            return tr("Pins");
+        case Motif::Skewer:
+            return tr("Skewers");
+        case Motif::HangingPiece:
+            return tr("Free pieces");
+        case Motif::None:
+            break;
+        }
+        return tr("Tactics");
+    case Kind::AllowsMate:
+        return tr("Mate threats");
+    case Kind::AllowsWin:
+        return tr("Threats");
+    case Kind::LeavesCourse:
+        return tr("Opening line");
+    case Kind::LetsSlip:
+    case Kind::Converts:
+        return tr("Converting");
+    case Kind::TimeTrouble:
+        return tr("Time");
+    case Kind::WeakPhase:
+    case Kind::StrongPhase: {
+        const QString phases[] = {tr("Opening"), tr("Middlegame"), tr("Endgame")};
+        return phases[std::clamp(finding.phase, 0, 2)];
+    }
+    case Kind::Saves:
+        return tr("Defending");
+    case Kind::StrongMoves:
+        return tr("Strong moves");
+    case Kind::FindsMate:
+        return tr("Finding mate");
+    case Kind::NoneHung:
+        return tr("Safe pieces");
+    }
+    return {};
 }

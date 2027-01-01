@@ -335,4 +335,42 @@ GameSummary summarizeGame(const KeptGame &game, const std::vector<std::optional<
     return summary;
 }
 
+FindingCounts findingCounts(const std::vector<KeptGame> &games)
+{
+    using Kind = Finding::Kind;
+    // what tells findings apart, in the order equal counts are listed in
+    const auto key = [](const Finding &f) {
+        return std::tuple(int(f.kind), f.kind == Kind::MissesWin ? int(f.motif) : 0, f.kind == Kind::WeakPhase || f.kind == Kind::StrongPhase ? f.phase : 0);
+    };
+    const auto count = [&](std::vector<FindingCount> &counts, const std::vector<Finding> &found) {
+        std::vector<decltype(key(Finding{}))> seen;
+        for (const Finding &f : found) {
+            if (std::find(seen.begin(), seen.end(), key(f)) != seen.end())
+                continue;
+            seen.push_back(key(f));
+            auto it = std::find_if(counts.begin(), counts.end(), [&](const FindingCount &c) { return key(c.finding) == key(f); });
+            if (it == counts.end()) {
+                counts.push_back({f, 1});
+                continue;
+            }
+            ++it->games;
+            if (f.mate > 0 && (it->finding.mate == 0 || f.mate < it->finding.mate))
+                it->finding.mate = f.mate;
+        }
+    };
+    FindingCounts counts;
+    for (const KeptGame &game : games) {
+        if (!game.reviewed() || !game.summary)
+            continue;
+        ++counts.games;
+        count(counts.good, game.summary->good);
+        count(counts.work, game.summary->work);
+    }
+    for (std::vector<FindingCount> *list : {&counts.good, &counts.work})
+        std::sort(list->begin(), list->end(), [&](const FindingCount &a, const FindingCount &b) {
+            return a.games != b.games ? a.games > b.games : key(a.finding) < key(b.finding);
+        });
+    return counts;
+}
+
 } // namespace chess

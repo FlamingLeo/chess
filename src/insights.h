@@ -11,6 +11,53 @@
 
 namespace chess {
 
+// Something the user's moves in a reviewed game showed, for the review's summary. Costly moves are those labelled
+// Mistake, Miss or Blunder; a move's lost chances are the user's chances before it less those after it.
+struct Finding {
+    enum class Kind {
+        // to work on
+        HangsPiece,  // costly moves with the reason Hangs
+        MissesMate,  // moves labelled Inaccuracy or worse with the reason MissesMate; `mate` the shortest missed
+        MissesWin,   // costly moves with the reason MissedWin or MissedRecapture; `motif` the costliest one's missed move's
+        AllowsMate,  // moves with the reason AllowsMate; `mate` the shortest
+        AllowsWin,   // costly moves with the reason Allows
+        LeavesCourse, // the move that left a learned opening course, where labelled Inaccuracy or worse
+        LetsSlip,    // after a move the user stood Winning and after a later one Level or worse, and did not win: the
+                     // moves in between labelled Inaccuracy or worse that lost chances, but those of the findings above
+        TimeTrouble, // costly moves made in time trouble, in a game with a time control
+        WeakPhase,   // the phase `phase` with the lowest `accuracy` below weakAccuracy
+        // went well
+        Converts,    // the user stood Winning after a move, the first of them, and won
+        Saves,       // the user stood Losing before a move, the first of them, and drew or won
+        StrongMoves, // moves labelled Great or Brilliant
+        FindsMate,   // the first moves of runs of the user's moves labelled Best or better that force mate or mate;
+                     // `mate` the longest
+        StrongPhase, // a phase, `phase`, with `accuracy` of at least strongAccuracy
+        NoneHung,    // at least noneHungMoves moves, none with the reason Hangs or AllowsMate
+    };
+    Kind kind;
+    std::vector<int> plies = {}; // the moves it is about, by index: the costliest first, else in the order played
+    double lost = 0;             // the chances all its moves lost, from 0 to 1
+    int mate = 0;
+    Motif motif = Motif::None;
+    int phase = -1;              // 0 to 2 for the opening, middlegame and endgame, that of the first of `plies`
+    double accuracy = 0;
+    bool operator==(const Finding &) const = default;
+};
+// A phase's accuracy counts where it has phaseMinMoves of the user's moves, from the game's startPly on.
+inline constexpr size_t summaryLimit = 3;
+inline constexpr int phaseMinMoves = 5;
+inline constexpr double strongAccuracy = 90;
+inline constexpr double weakAccuracy = 75;
+inline constexpr int noneHungMoves = 10;
+// What went well and what to work on, each at most summaryLimit findings: to work on, those with moves by the chances
+// lost (in the order of Kind where equal), then TimeTrouble and WeakPhase; went well in the order of Kind, the strong
+// phases by accuracy.
+struct GameSummary {
+    std::vector<Finding> good;
+    std::vector<Finding> work;
+    bool operator==(const GameSummary &) const = default;
+};
 // A finished game the user played against Maia-3 (or the bot of earlier versions), as the game history keeps it,
 // with its review if one was run.
 struct KeptGame {
@@ -31,10 +78,12 @@ struct KeptGame {
     // from; the user's moves are the user's side's after them
     int startPly = 0;
     // the review: White's chances in percent at each position from the first, each move's label and each side's
-    // estimated rating; whiteWins empty where the game was not reviewed
+    // estimated rating; whiteWins empty where the game was not reviewed; the summary of the user's moves where the
+    // review made one, its findings without their moves and lost chances
     std::vector<double> whiteWins;
     std::vector<std::optional<Label>> labels;
     std::array<std::optional<int>, 2> ratings{};
+    std::optional<GameSummary> summary;
 
     bool reviewed() const { return !whiteWins.empty(); }
 };
@@ -99,57 +148,25 @@ struct TimeTrouble {
 };
 std::array<TimeTrouble, 2> timeTrouble(const std::vector<KeptGame> &games);
 
-// Something the user's moves in a reviewed game showed, for the review's summary. Costly moves are those labelled
-// Mistake, Miss or Blunder; a move's lost chances are the user's chances before it less those after it.
-struct Finding {
-    enum class Kind {
-        // to work on
-        HangsPiece,  // costly moves with the reason Hangs
-        MissesMate,  // moves labelled Inaccuracy or worse with the reason MissesMate; `mate` the shortest missed
-        MissesWin,   // costly moves with the reason MissedWin or MissedRecapture; `motif` the costliest one's missed move's
-        AllowsMate,  // moves with the reason AllowsMate; `mate` the shortest
-        AllowsWin,   // costly moves with the reason Allows
-        LeavesCourse, // the move that left a learned opening course, where labelled Inaccuracy or worse
-        LetsSlip,    // after a move the user stood Winning and after a later one Level or worse, and did not win: the
-                     // moves in between labelled Inaccuracy or worse that lost chances, but those of the findings above
-        TimeTrouble, // costly moves made in time trouble, in a game with a time control
-        WeakPhase,   // the phase `phase` with the lowest `accuracy` below weakAccuracy
-        // went well
-        Converts,    // the user stood Winning after a move, the first of them, and won
-        Saves,       // the user stood Losing before a move, the first of them, and drew or won
-        StrongMoves, // moves labelled Great or Brilliant
-        FindsMate,   // the first moves of runs of the user's moves labelled Best or better that force mate or mate;
-                     // `mate` the longest
-        StrongPhase, // a phase, `phase`, with `accuracy` of at least strongAccuracy
-        NoneHung,    // at least noneHungMoves moves, none with the reason Hangs or AllowsMate
-    };
-    Kind kind;
-    std::vector<int> plies = {}; // the moves it is about, by index: the costliest first, else in the order played
-    double lost = 0;             // the chances all its moves lost, from 0 to 1
-    int mate = 0;
-    Motif motif = Motif::None;
-    int phase = -1;              // 0 to 2 for the opening, middlegame and endgame, that of the first of `plies`
-    double accuracy = 0;
-    bool operator==(const Finding &) const = default;
-};
-// A phase's accuracy counts where it has phaseMinMoves of the user's moves, from the game's startPly on.
-inline constexpr size_t summaryLimit = 3;
-inline constexpr int phaseMinMoves = 5;
-inline constexpr double strongAccuracy = 90;
-inline constexpr double weakAccuracy = 75;
-inline constexpr int noneHungMoves = 10;
-// What went well and what to work on, each at most summaryLimit findings: to work on, those with moves by the chances
-// lost (in the order of Kind where equal), then TimeTrouble and WeakPhase; went well in the order of Kind, the strong
-// phases by accuracy.
-struct GameSummary {
-    std::vector<Finding> good;
-    std::vector<Finding> work;
-    bool operator==(const GameSummary &) const = default;
-};
 // The summary of the user's moves from the game's startPly on, with `reasons` each move's reason as moveReason gives
 // it, none where unknown; `finished` whether the game's score is its result; `leftCourse` the move that left a
 // learned opening course, if one did.
 GameSummary summarizeGame(const KeptGame &game, const std::vector<std::optional<Reason>> &reasons, bool finished = true,
                           std::optional<int> leftCourse = std::nullopt);
+
+// How often each finding came up in the summaries of the reviewed games: a finding counts once per game, told apart
+// by its kind, and by its motif for MissesWin and its phase for WeakPhase and StrongPhase; the most frequent first,
+// then in the order of Kind and of the motif or phase. Each count's finding is its first game's, with the shortest mate.
+struct FindingCount {
+    Finding finding;
+    int games = 0;
+    bool operator==(const FindingCount &) const = default;
+};
+struct FindingCounts {
+    int games = 0; // the reviewed games with a summary
+    std::vector<FindingCount> good;
+    std::vector<FindingCount> work;
+};
+FindingCounts findingCounts(const std::vector<KeptGame> &games);
 
 } // namespace chess

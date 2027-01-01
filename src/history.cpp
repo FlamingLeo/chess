@@ -18,6 +18,48 @@ namespace {
 // the labels' names in the files, in the order of chess::Label
 const char *const labelNames[labelCount] = {"Book", "Brilliant", "Great", "Tricky", "Best", "Excellent", "Good", "Inaccuracy", "Mistake", "Miss", "Blunder"};
 
+// the summary's findings' kinds and the motifs' names in the files, in the order of Finding::Kind and Motif
+const char *const kindNames[] = {"hangsPiece", "missesMate", "missesWin", "allowsMate", "allowsWin", "leavesCourse", "letsSlip", "timeTrouble",
+                                 "weakPhase", "converts", "saves", "strongMoves", "findsMate", "strongPhase", "noneHung"};
+const char *const motifNames[] = {"none", "hangingPiece", "fork", "pin", "skewer"};
+
+// a summary's findings as the files keep them: the kind, and the motif, phase and mate where there is one
+QJsonArray findingsJson(const std::vector<Finding> &findings)
+{
+    QJsonArray out;
+    for (const Finding &f : findings) {
+        QJsonObject object{{"kind", kindNames[int(f.kind)]}};
+        if (f.motif != Motif::None)
+            object["motif"] = motifNames[int(f.motif)];
+        if (f.phase >= 0)
+            object["phase"] = f.phase;
+        if (f.mate > 0)
+            object["mate"] = f.mate;
+        out.append(object);
+    }
+    return out;
+}
+
+// the findings in `array`, those of an unknown kind or motif left out
+std::vector<Finding> readFindings(const QJsonArray &array)
+{
+    std::vector<Finding> out;
+    for (const QJsonValue &value : array) {
+        const QJsonObject object = value.toObject();
+        const auto *kind = std::find(std::begin(kindNames), std::end(kindNames), object["kind"].toString().toStdString());
+        const auto *motif = std::find(std::begin(motifNames), std::end(motifNames), object["motif"].toString("none").toStdString());
+        if (kind == std::end(kindNames) || motif == std::end(motifNames))
+            continue;
+        Finding f{Finding::Kind(kind - std::begin(kindNames))};
+        f.motif = Motif(motif - std::begin(motifNames));
+        if (const int phase = object["phase"].toInt(-1); phase >= 0 && phase <= 2)
+            f.phase = phase;
+        f.mate = std::max(object["mate"].toInt(0), 0);
+        out.push_back(f);
+    }
+    return out;
+}
+
 // the review in `object`, if it fits a game of `moves` moves
 bool readReview(const QJsonObject &object, size_t moves, KeptGame &game)
 {
@@ -42,6 +84,8 @@ bool readReview(const QJsonObject &object, size_t moves, KeptGame &game)
     for (int side = 0; side < 2; ++side)
         if (ratings[side].isDouble())
             game.ratings[side] = ratings[side].toInt();
+    if (const QJsonValue summary = object["summary"]; summary.isObject())
+        game.summary = GameSummary{readFindings(summary["good"].toArray()), readFindings(summary["work"].toArray())};
     return true;
 }
 
@@ -66,6 +110,8 @@ QByteArray keptJson(const KeptGame &game)
         object["wins"] = wins;
         object["labels"] = labels;
         object["ratings"] = ratings;
+        if (game.summary)
+            object["summary"] = QJsonObject{{"good", findingsJson(game.summary->good)}, {"work", findingsJson(game.summary->work)}};
     }
     if (game.startPly > 0)
         object["startPly"] = game.startPly;
@@ -112,6 +158,7 @@ std::optional<KeptGame> readKept(const QByteArray &json)
         kept.whiteWins.clear();
         kept.labels.clear();
         kept.ratings = {};
+        kept.summary.reset();
     }
     return kept;
 }
