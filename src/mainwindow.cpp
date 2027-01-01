@@ -29,6 +29,7 @@
 #include <QMessageBox>
 #include <QPainter>
 #include <QStyle>
+#include <QStyleOption>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QRandomGenerator>
@@ -3507,11 +3508,12 @@ void MainWindow::showCourse(int course)
             firstNew = i;
     }
     courseLines_->setCurrentItem(courseLines_->topLevelItem(chosen >= 0 ? chosen : std::max(firstNew, 0)));
-    // high enough for the most lines of any course
+    // high enough for the most lines of any course, up to 9 so that the column fits the default window; longer courses
+    // scroll
     size_t most = 0;
     for (const Course &c : courses())
         most = std::max(most, c.lines.size());
-    courseLines_->setFixedHeight(int(most) * courseLines_->sizeHintForRow(0) + 2 * courseLines_->frameWidth());
+    courseLines_->setFixedHeight(int(std::min<size_t>(most, 9)) * courseLines_->sizeHintForRow(0) + 2 * courseLines_->frameWidth());
     choosers_->setFixedHeight(openingsChooser_->sizeHint().height());
     if (openings_ && linePreview_ && lineCourse_ != course)
         startLine(course, -1, Study::Learn);
@@ -3955,6 +3957,19 @@ void MainWindow::refreshOpenings()
         if (c == chosenCourse())
             mixCourse_->setEnabled(count > 0);
     }
+    // the open list as wide as its longest entry, measured as the style measures a menu item with an icon
+    int widest = 0;
+    for (int i = 0; i < courseChoice_->count(); ++i) {
+        QStyleOptionMenuItem item;
+        item.initFrom(courseChoice_->view());
+        item.text = courseChoice_->itemText(i);
+        item.icon = courseChoice_->itemIcon(i);
+        item.maxIconWidth = courseChoice_->iconSize().width() + 4;
+        const QSize text(courseChoice_->view()->fontMetrics().horizontalAdvance(item.text), courseChoice_->view()->fontMetrics().height());
+        widest = std::max(widest, style()->sizeFromContents(QStyle::CT_MenuItem, &item, text, courseChoice_->view()).width());
+    }
+    auto *popup = static_cast<QFrame *>(courseChoice_->view()->parentWidget());
+    popup->setMinimumWidth(widest + 2 * (popup->frameWidth() + courseChoice_->view()->frameWidth()));
     mixAll_->setEnabled(anyLearned);
     const QString mixAll = tr("A line you learned in any course, picked at random, a due one first");
     mixAll_->setToolTip(allDue == 0 ? mixAll : allDue == 1 ? mixAll + '\n' + tr("1 line due") : mixAll + '\n' + tr("%1 lines due").arg(allDue));

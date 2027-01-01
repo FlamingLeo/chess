@@ -4,7 +4,9 @@ Pick a topic in the **Topic** list at the bottom of the column. The red number o
 
 ## Openings
 
-The **Course** list groups the courses by side and first moves. For White: 1.e4 e5 (Italian Game, Fried Liver Attack, Ruy Lopez, Scotch Game, Ponziani Opening, Vienna Game, King's Gambit), 1.e4 with other replies (Smith-Morra Gambit), 1.d4 (London System, Queen's Gambit, Trompowsky Attack). For Black: against 1.e4 (Scandinavian, Caro-Kann, Sicilian and French Defence, Traxler Counterattack), against 1.d4 (King's Indian Defence, and the Dutch Defence as Stonewall, Leningrad and Classical).
+The **Course** list groups the courses by side and first moves. For White: 1.e4 e5 (Italian Game, Fried Liver Attack, Ruy Lopez, Scotch Game, Ponziani Opening, Vienna Game, King's Gambit), 1.e4 with other replies (Smith-Morra Gambit, and courses against the Scandinavian, French and Caro-Kann), 1.d4 (London System, Queen's Gambit, Trompowsky Attack). For Black: against 1.e4 (Scandinavian, Caro-Kann, Sicilian and French Defence, Traxler Counterattack), against 1.d4 (King's Indian Defence, and the Dutch Defence as Stonewall, Leningrad and Classical).
+
+Each course starts with the main line, then the other replies, the more common ones first. Lines named **Trap** come last: a common mistake by the opponent and how to punish it.
 
 - **Learn**: the line is played with notes, and each move to play is shown as a blue arrow.
 - **Practise**: the line from memory. After a wrong move, the piece to move is ringed, then the move is shown.
