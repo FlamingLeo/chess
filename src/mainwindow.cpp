@@ -1083,7 +1083,8 @@ MainWindow::MainWindow()
         auto *header = new QLabel;
         header->setPixmap(badgePixmap(Label(k), badgeSize_, devicePixelRatioF()));
         header->setToolTip(labelName(Label(k)));
-        header->setVisible(shownLabel(k));
+        if (!shownLabel(k))
+            header->hide();
         summary->addWidget(header, 0, k + 2, Qt::AlignCenter);
     }
     for (Color side : {White, Black}) {
@@ -1097,7 +1098,8 @@ MainWindow::MainWindow()
             countCells_[side][k] = new QLabel;
             countCells_[side][k]->setObjectName(QStringLiteral("count%1%2").arg(name).arg(k));
             countCells_[side][k]->setToolTip(labelName(Label(k)));
-            countCells_[side][k]->setVisible(shownLabel(k));
+            if (!shownLabel(k))
+                countCells_[side][k]->hide();
             summary->addWidget(countCells_[side][k], side + 1, k + 2, Qt::AlignCenter);
         }
     }
@@ -1111,7 +1113,8 @@ MainWindow::MainWindow()
     QSizePolicy ratingPolicy = rating_->sizePolicy();
     ratingPolicy.setHorizontalPolicy(QSizePolicy::Ignored);
     rating_->setSizePolicy(ratingPolicy);
-    rating_->setVisible(maiaReviewInstalled_);
+    if (!maiaReviewInstalled_)
+        rating_->hide();
 
     // what the review says about the shown move, in a box of one height coloured by the move's label: the badge
     // and the verdict, then the evaluation and why, the best line and the best reply in a box of their own, and the
