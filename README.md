@@ -72,7 +72,7 @@ Pick the puzzles again from a newer lichess puzzle file (needs `zstd`):
 python3 puzzles/select.py lichess_db_puzzle.csv.zst puzzles/puzzles.qz
 ```
 
-Check the opening courses with Stockfish and Maia-3 (takes a few minutes):
+Check the opening courses with Stockfish and Maia-3 (takes about 12 minutes):
 
 ```sh
 "$(dirname "$(readlink -f ~/.local/bin/maia3-uci)")/python" -I courses/check.py

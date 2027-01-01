@@ -4,7 +4,7 @@ Pick a topic in the **Topic** list at the bottom of the column. The red number o
 
 ## Openings
 
-Courses for White (Italian Game, Vienna Game, Scotch Game, Ruy Lopez, London System, Queen's Gambit) and for Black (Scandinavian, Caro-Kann, Sicilian, French and King's Indian Defence).
+Courses for White (Italian Game, Vienna Game, Scotch Game, Ruy Lopez, Fried Liver Attack, King's Gambit, Ponziani Opening, Smith-Morra Gambit, London System, Queen's Gambit, Trompowsky Attack) and for Black (Scandinavian, Caro-Kann, Sicilian and French Defence, Traxler Counterattack, King's Indian Defence, and the Dutch Defence as Stonewall, Leningrad and Classical).
 
 - **Learn**: the line is played with notes, and each move to play is shown as a blue arrow.
 - **Practise**: the line from memory. After a wrong move, the piece to move is ringed, then the move is shown.
