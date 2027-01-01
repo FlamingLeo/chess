@@ -93,7 +93,7 @@ TacticsTopic::TacticsTopic(BoardView *view, QObject *parent)
     // the lesson, its examples and puzzles with their states, and the ways to play them
     auto *lessonLabel = new QLabel(tr("Lesson:"));
     lessonLabel->setProperty("rowLabel", true);
-    lessonChoice_ = new QComboBox;
+    lessonChoice_ = new CountChoice;
     lessonChoice_->setObjectName("tacticsLesson");
     for (const Course &lesson : lessons_)
         lessonChoice_->addItem(text(lesson.name));

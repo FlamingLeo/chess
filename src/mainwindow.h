@@ -951,7 +951,7 @@ private:
     QComboBox *topicChoice_;
     QWidget *openingsChooser_;
     QStackedWidget *choosers_; // the openings' chooser and each topic's, as high as the openings'
-    QComboBox *courseChoice_;
+    CountChoice *courseChoice_;
     QTreeWidget *courseLines_;
     QPushButton *learnLine_;
     QPushButton *practiseLine_;

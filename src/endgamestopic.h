@@ -101,7 +101,7 @@ private:
     QPushButton *again_;
     QPushButton *next_;
     QWidget *chooser_;
-    QComboBox *lessonChoice_;
+    CountChoice *lessonChoice_;
     QTreeWidget *stages_;
     QPushButton *learnButton_;
     QPushButton *practiseButton_;

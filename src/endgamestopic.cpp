@@ -115,7 +115,7 @@ EndgamesTopic::EndgamesTopic(BoardView *view, QObject *parent)
     // the lesson, its stages with their states, and the ways to play one
     auto *lessonLabel = new QLabel(tr("Lesson:"));
     lessonLabel->setProperty("rowLabel", true);
-    lessonChoice_ = new QComboBox;
+    lessonChoice_ = new CountChoice;
     lessonChoice_->setObjectName("endgameLesson");
     for (const Course &lesson : lessons_)
         lessonChoice_->addItem(text(lesson.name));

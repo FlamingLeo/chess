@@ -1,9 +1,12 @@
 #pragma once
 
+#include <QComboBox>
 #include <QLabel>
 #include <QObject>
 #include <QResizeEvent>
 #include <QStringList>
+#include <QStyleOptionComboBox>
+#include <QStylePainter>
 
 #include "board.h"
 #include "sounds.h"
@@ -36,6 +39,49 @@ protected:
         QLabel::resizeEvent(event);
         if (event->size().width() != event->oldSize().width())
             updateGeometry();
+    }
+};
+
+// A list box for names with counts in brackets, such as "Fork (1 of 4)": where the current item's text is too wide for
+// the closed box, the name is shortened with "…" and the bracketed part stays whole.
+class CountChoice : public QComboBox {
+public:
+    using QComboBox::QComboBox;
+    // the text the closed box shows of the current item
+    QString shownText() const
+    {
+        QStyleOptionComboBox option;
+        initStyleOption(&option);
+        return fitted(option);
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QStylePainter painter(this);
+        painter.setPen(palette().color(QPalette::Text));
+        QStyleOptionComboBox option;
+        initStyleOption(&option);
+        painter.drawComplexControl(QStyle::CC_ComboBox, option);
+        option.currentText = fitted(option);
+        painter.drawControl(QStyle::CE_ComboBoxLabel, option);
+    }
+
+private:
+    QString fitted(const QStyleOptionComboBox &option) const
+    {
+        // room beside the icon, as the style draws the label
+        const int room = style()->subControlRect(QStyle::CC_ComboBox, &option, QStyle::SC_ComboBoxEditField, this).width() - 2
+                         - (option.currentIcon.isNull() ? 0 : option.iconSize.width() + 4);
+        const QString &text = option.currentText;
+        const QFontMetrics metrics = fontMetrics();
+        if (metrics.horizontalAdvance(text) <= room)
+            return text;
+        const qsizetype cut = text.endsWith(')') ? text.lastIndexOf(QStringLiteral(" (")) : -1;
+        if (cut < 0)
+            return metrics.elidedText(text, Qt::ElideRight, room);
+        const QString counts = text.mid(cut);
+        return metrics.elidedText(text.left(cut), Qt::ElideRight, room - metrics.horizontalAdvance(counts)) + counts;
     }
 };
 

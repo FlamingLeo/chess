@@ -1457,7 +1457,7 @@ MainWindow::MainWindow()
         connect(topic, &StudyTopic::sound, this, [this](Sound sound) { sounds_->play(sound); });
     }
     topicChoice_->setCurrentIndex(std::max(0, topicChoice_->findText(QSettings().value("studyTopic").toString())));
-    courseChoice_ = new QComboBox;
+    courseChoice_ = new CountChoice;
     courseChoice_->setObjectName("course");
     courseLines_ = new QTreeWidget;
     courseLines_->setObjectName("courseLines");
