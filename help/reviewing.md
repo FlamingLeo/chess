@@ -28,6 +28,7 @@ A move is hard to find when, by Maia-3, players of the mover's rating play the m
 - Above the moves: a graph of White's chances, each side's accuracy and the count of each label. Click the graph to go to that position. With Maia-3, the purple line is the practical chances: what players of the side to move's rating get from the position on average.
 - With Maia-3, each side's estimated rating, for a side with at least 15 moves.
 - In the box under the moves, the shown move is explained: the evaluation before and after, how often players play the move, the reason for the label, Stockfish's best line and the best reply. With the mouse over a move of a line, the position after that move is shown on the board.
+- At the start position: each side's accuracy in the opening, middlegame and endgame, and a summary of the game for the side at the bottom of the board. **Went well** lists strengths, such as converting a winning position, finding mate or keeping every piece safe. **To work on** lists the costliest problems first, such as hanging pieces, missed forks or leaving a course's line. The tooltip names the moves; click a problem for puzzles of that theme or phase, the Endgames topic, or the course's line.
 - **By rating** (needs Maia-3): how often players of each rating from 400 to 2800 play the likely moves.
 - **Move times**, for games with clock times: how long each move took.
 - On the board: an arrow for Stockfish's best move, and fainter arrows for the moves and pieces in the note.

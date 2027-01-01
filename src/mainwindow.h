@@ -10,6 +10,7 @@
 #include "courses.h"
 #include "drawresign.h"
 #include "explainer.h"
+#include "insights.h"
 #include "maia.h"
 #include "openings.h"
 #include "pgn.h"
@@ -491,6 +492,7 @@ private:
         bool replyCited = false; // `why` names moves or material of the reply's line, which the review then keeps
         std::vector<chess::ReasonArrow> arrows = {}; // for why
         std::vector<PhaseRow> phases = {};
+        std::optional<chess::GameSummary> summary = {}; // at the start of a finished review, for the summary side
         int chart = -1; // the game's move whose position the moves by rating are for, -1 for none
         bool loading = false; // the review has not got to it yet
     };
@@ -503,7 +505,9 @@ private:
     // plans; none clears only those the review or a puzzle showed. With `tried`, that move first, as a grey arrow.
     void showNoteArrows(const std::vector<chess::ReasonArrow> &arrows, chess::Move tried = {});
     void showByRating(int i, const QColor &background);
-    void sizeComment(int rows, bool tabs);
+    // the comment box's height for a move with `rows` rows of facts, with the start position's sections `startExtra`
+    // higher for the summary
+    void sizeComment(int rows, bool tabs, int startExtra = 0);
     static void showChip(QLabel *label, const std::optional<Chip> &chip, const QString &none);
     // a style sheet for a section named `name` outside the review's comment: a thin border around the base colour
     QString sectionSheet(const char *name) const;
@@ -517,6 +521,16 @@ private:
     int chanceRating(chess::Color side) const;
     std::optional<double> moveSeconds(int i) const;
     std::vector<PhaseRow> phaseRows() const;
+    // The review's summary of a finished review of a game: what the summary side's moves showed. The side is the
+    // user's in a game against Maia-3, else the one at the bottom of the board. A summary tag's name and tooltip, and
+    // what a tag to work on opens to practise: puzzles of a theme or phase, the Endgames topic, or the course line.
+    chess::Color summarySide() const;
+    std::optional<chess::GameSummary> gameSummary() const;
+    QString findingName(const chess::Finding &finding) const;
+    QString findingTip(const chess::Finding &finding) const;
+    void practise(const chess::Finding &finding);
+    // new puzzles of a theme, "" for any, and a phase, -1 for any, with only those ticked in the Theme and Phase lists
+    void practisePuzzles(const QString &theme, int phase);
     void nextKeyMove();
     void retryClicked();
     void tryMove(chess::Move m);
@@ -597,6 +611,7 @@ private:
     int viewPly_ = -1;     // the position looked back at, in moves from the start; -1 for the latest
     bool waiting_ = false; // set up, waiting for New game, the user's first move or a premove
     bool replay_ = false;  // an opened saved game: its moves can be looked at, not played on
+    std::string replayResult_; // the replayed game's result as PGN writes it, such as "1-0"
     Status replayStatus_;                 // what the status says during a replay
     bool noteArrowsShown_ = false;        // the board shows a review comment's arrows
     std::array<QString, 2> replayNames_; // the replayed game's players, by colour
@@ -802,6 +817,15 @@ private:
     QLabel *note_;
     bool byRatingChosen_ = false;
     std::array<std::array<QLabel *, 4>, 4> phaseCells_;
+    // under the phases, the summary's rows: what went well and what to work on, each a caption, up to three tags and
+    // a dash for none; the findings the tags to work on show
+    std::array<QLabel *, 2> summaryCaptions_;
+    std::array<QWidget *, 2> summaryRows_;
+    std::array<QLabel *, 2> summaryNone_;
+    std::array<QLabel *, 2> summaryMore_;
+    std::array<QLabel *, chess::summaryLimit> goodTags_;
+    std::array<QPushButton *, chess::summaryLimit> workTags_;
+    std::vector<chess::Finding> shownWork_;
     struct Preview {
         bool reply;
         int index;

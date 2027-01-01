@@ -831,6 +831,52 @@ std::vector<std::string> numberedLine(Board board, const std::vector<Move> &line
 
 } // namespace
 
+Motif moveMotif(const Board &board, Move move)
+{
+    const Color mover = board.sideToMove(), other = opposite(mover);
+    // a piece taken that has no defender
+    if (const int taken = board.at(move.to); taken && typeOf(taken) != Pawn && attackers(board, move.to, other).empty())
+        return Motif::HangingPiece;
+    Board after = board;
+    if (!after.makeMove(move) || enPrise(after, move.to))
+        return Motif::None;
+    const PieceType type = typeOf(after.at(move.to));
+    // the opponent's pieces the moved piece attacks that are the king or can be taken for gain
+    int targets = 0;
+    for (int sq = 0; sq < 64; ++sq) {
+        const int piece = after.at(sq);
+        if (!piece || colorOf(piece) != other || typeOf(piece) == Pawn)
+            continue;
+        const std::vector<int> by = attackers(after, sq, mover);
+        if (std::find(by.begin(), by.end(), move.to) != by.end() &&
+            (typeOf(piece) == King || attackers(after, sq, other).empty() || worth(typeOf(piece)) > worth(type)))
+            ++targets;
+    }
+    if (targets >= 2)
+        return Motif::Fork;
+    // along each of the moved piece's lines, the first two pieces, where both are the opponent's
+    for (auto [df, dr] : steps) {
+        const bool straight = df == 0 || dr == 0;
+        if (type != Queen && type != (straight ? Rook : Bishop))
+            continue;
+        std::vector<int> found;
+        for (int f = fileOf(move.to) + df, r = rankOf(move.to) + dr; f >= 0 && f < 8 && r >= 0 && r < 8 && found.size() < 2; f += df, r += dr)
+            if (const int piece = after.at(makeSquare(f, r))) {
+                if (colorOf(piece) != other)
+                    break;
+                found.push_back(makeSquare(f, r));
+            }
+        if (found.size() < 2)
+            continue;
+        const PieceType front = typeOf(after.at(found[0])), back = typeOf(after.at(found[1]));
+        if (front != King && worth(back) > worth(front))
+            return Motif::Pin;
+        if (worth(front) > worth(back) && (attackers(after, found[1], other).empty() || worth(back) > worth(type)))
+            return Motif::Skewer;
+    }
+    return Motif::None;
+}
+
 std::vector<Deed> moveDeeds(const Board &board, Move move, const EngineLine &after, const EngineLine *threat, const EngineLine *opponentThreat)
 {
     using Kind = Deed::Kind;

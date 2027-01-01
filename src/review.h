@@ -304,6 +304,14 @@ Reason moveReason(const Board &board, Move move, Label label, const Evaluation &
 // The position after `move` with the mover to move again, to search what it threatens; empty if the opponent is in
 // check there or the game has ended.
 std::optional<Board> threatPosition(Board board, Move move);
+// The tactic `move` makes from `board`, the first that fits: HangingPiece, taking a knight, bishop, rook or queen that
+// has no defender; then, where the moved piece cannot be taken for gain after the move: Fork, the moved piece attacks
+// two or more of the opponent's pieces other than pawns that are the king, have no defender or are worth more than
+// it; Pin, a bishop, rook or queen attacks a piece other than the king with the king or a piece worth more behind it
+// on the line; Skewer, it attacks the king or a piece worth more than the one behind it, which has no defender or is
+// worth more than the moved piece.
+enum class Motif { None, HangingPiece, Fork, Pin, Skewer };
+Motif moveMotif(const Board &board, Move move);
 
 // The ratings at which Maia-3 scores a game's moves, and a side's scores there for the estimated rating: the sum of
 // the log probabilities of its moves, with both players at that rating

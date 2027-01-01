@@ -1267,6 +1267,45 @@ MainWindow::MainWindow()
     phaseCells_[0][1]->setText(tr("From"));
     phaseCells_[0][2]->setText(tr("White"));
     phaseCells_[0][3]->setText(tr("Black"));
+    // the summary's rows under the phases, across the table: a caption, then the tags
+    const int tagHeight = fontMetrics().height() + 4;
+    for (int r = 0; r < 2; ++r) {
+        summaryRows_[size_t(r)] = new QWidget;
+        auto *row = new QHBoxLayout(summaryRows_[size_t(r)]);
+        row->setContentsMargins(0, 0, 0, 0);
+        row->setSpacing(rowGap);
+        summaryCaptions_[size_t(r)] = text(r == 0 ? "goodCaption" : "workCaption", bold);
+        summaryCaptions_[size_t(r)]->setText(r == 0 ? tr("Went well") : tr("To work on"));
+        summaryCaptions_[size_t(r)]->setFixedHeight(tagHeight);
+        row->addWidget(summaryCaptions_[size_t(r)]);
+        summaryNone_[size_t(r)] = text(r == 0 ? "goodNone" : "workNone", font());
+        summaryNone_[size_t(r)]->setText(QStringLiteral("\u2013"));
+        summaryNone_[size_t(r)]->setFixedHeight(tagHeight);
+        row->addWidget(summaryNone_[size_t(r)]);
+        for (size_t k = 0; k < summaryLimit; ++k) {
+            QWidget *tag;
+            if (r == 0) {
+                goodTags_[k] = text(qPrintable(QStringLiteral("goodTag%1").arg(k)), font());
+                tag = goodTags_[k];
+            } else {
+                workTags_[k] = new QPushButton;
+                workTags_[k]->setObjectName(QStringLiteral("workTag%1").arg(k));
+                workTags_[k]->setCursor(Qt::PointingHandCursor);
+                connect(workTags_[k], &QPushButton::clicked, this, [this, k] {
+                    if (k < shownWork_.size())
+                        practise(shownWork_[k]);
+                });
+                tag = workTags_[k];
+            }
+            tag->setFixedHeight(tagHeight);
+            row->addWidget(tag);
+        }
+        summaryMore_[size_t(r)] = text(r == 0 ? "goodMore" : "workMore", font());
+        summaryMore_[size_t(r)]->setFixedHeight(tagHeight);
+        row->addWidget(summaryMore_[size_t(r)]);
+        row->addStretch(1);
+        phases->addWidget(summaryRows_[size_t(r)], 4 + r, 0, 1, 4);
+    }
     phases->setColumnStretch(1, 1);
     phases->setAlignment(Qt::AlignVCenter);
 
@@ -1967,6 +2006,9 @@ MainWindow::MainWindow()
         view_->setFlipped(!view_->flipped());
         if (replay_ && opened_)
             opened_->flipped = view_->flipped();
+        // the summary is the bottom side's
+        if (reviewing_ && (replay_ || analysis_))
+            refresh();
     });
     connect(start_, &QPushButton::clicked, this, [this] { startClicked(); });
     connect(newGame_, &QAction::triggered, this, [this] { startClicked(); });
@@ -5535,6 +5577,7 @@ QString MainWindow::openText(const std::string &marked, const QString &source, c
     baseMs_ = std::llround(std::atof(control.c_str()) * 1000);
     incrementMs_ = std::llround(increment_ * 1000);
     const std::string result = game.tag("Result");
+    replayResult_ = result;
     const QString outcome = result == "1-0" ? tr("White won.")
                             : result == "0-1" ? tr("Black won.")
                             : result == "1/2-1/2" ? tr("Draw.")
@@ -6682,11 +6725,236 @@ std::vector<MainWindow::PhaseRow> MainWindow::phaseRows() const
     return rows;
 }
 
+Color MainWindow::summarySide() const
+{
+    return replay_ || analysis_ ? (view_->flipped() ? Black : White) : user_;
+}
+
+std::optional<GameSummary> MainWindow::gameSummary() const
+{
+    if (!reviewing_ || !accuracy_ || puzzles_)
+        return std::nullopt;
+    KeptGame game;
+    game.moves = movesFromStart(board_, game.startFen);
+    game.user = summarySide();
+    game.clocks = clocks_;
+    game.base = double(baseMs_) / 1000;
+    game.increment = increment_;
+    game.startPly = openingPlies_;
+    for (int i = 0; i < int(evals_.size()); ++i)
+        game.whiteWins.push_back(whiteWin(i).value_or(50));
+    game.labels = labels_;
+    // White's score where the game has ended
+    Board end = board_;
+    std::optional<double> white;
+    if (replay_)
+        white = replayResult_ == "1-0" ? std::optional(1.0) : replayResult_ == "0-1" ? std::optional(0.0) : replayResult_ == "1/2-1/2" ? std::optional(0.5) : std::nullopt;
+    else if (resigned_)
+        white = *resigned_ == White ? 0 : 1;
+    else if (drawAgreed_)
+        white = 0.5;
+    else if (flagged_)
+        white = !end.canMate(opposite(*flagged_)) ? 0.5 : *flagged_ == White ? 0 : 1;
+    else if (end.result() == Result::Checkmate)
+        white = end.sideToMove() == White ? 0 : 1;
+    else if (end.result() != Result::Ongoing)
+        white = 0.5;
+    game.score = white ? (game.user == White ? *white : 1 - *white) : 0;
+    // the reasons of the side's moves, as the review gives them
+    const auto threatAt = [&](int k) { return k >= 0 && k < int(threatEvals_.size()) && threatEvals_[size_t(k)] ? &*threatEvals_[size_t(k)] : nullptr; };
+    std::vector<std::optional<Reason>> reasons(game.moves.size());
+    Board board = positionAt(0);
+    for (int i = 0; i < int(game.moves.size()); board.makeMove(game.moves[size_t(i)]), ++i)
+        if (board.sideToMove() == game.user && i < int(labels_.size()) && labels_[size_t(i)] && size_t(i) + 1 < evals_.size() && evals_[size_t(i)] &&
+            evals_[size_t(i) + 1])
+            reasons[size_t(i)] = moveReason(board, game.moves[size_t(i)], *labels_[size_t(i)], *evals_[size_t(i)], *evals_[size_t(i) + 1], threatAt(i), threatAt(i - 1), false);
+    const CourseResult *courses = reviewedCourses();
+    const std::optional<int> left = courses && courses->follow.left >= 0 && !courses->follow.leftLines.empty() ? std::optional(courses->follow.left) : std::nullopt;
+    return summarizeGame(game, reasons, white.has_value(), left);
+}
+
+QString MainWindow::findingName(const Finding &finding) const
+{
+    using Kind = Finding::Kind;
+    switch (finding.kind) {
+    case Kind::HangsPiece:
+        return tr("Hanging pieces");
+    case Kind::MissesMate:
+        return tr("Missed mates");
+    case Kind::MissesWin:
+        switch (finding.motif) {
+        case Motif::Fork:
+            return tr("Forks");
+        case Motif::Pin:
+            return tr("Pins");
+        case Motif::Skewer:
+            return tr("Skewers");
+        case Motif::HangingPiece:
+            return tr("Free pieces");
+        case Motif::None:
+            break;
+        }
+        return tr("Tactics");
+    case Kind::AllowsMate:
+        return tr("Mate threats");
+    case Kind::AllowsWin:
+        return tr("Threats");
+    case Kind::LeavesCourse:
+        return tr("Opening line");
+    case Kind::LetsSlip:
+    case Kind::Converts:
+        return tr("Converting");
+    case Kind::TimeTrouble:
+        return tr("Time");
+    case Kind::WeakPhase:
+    case Kind::StrongPhase:
+        return translated(phaseNames[size_t(std::clamp(finding.phase, 0, 2))]);
+    case Kind::Saves:
+        return tr("Defending");
+    case Kind::StrongMoves:
+        return tr("Strong moves");
+    case Kind::FindsMate:
+        return tr("Finding mate");
+    case Kind::NoneHung:
+        return tr("Safe pieces");
+    }
+    return {};
+}
+
+QString MainWindow::findingTip(const Finding &finding) const
+{
+    using Kind = Finding::Kind;
+    // the moves, as in "12. Nf3, 14. Bd3 and 20. Qe2"
+    QStringList names;
+    for (int i : finding.plies)
+        names << moveName(i);
+    const QString moves = names.size() > 1 ? tr("%1 and %2").arg(QStringList(names.mid(0, names.size() - 1)).join(QStringLiteral(", ")), names.last())
+                                           : names.value(0);
+    static const std::array<const char *, 3> phaseWords{QT_TR_NOOP("opening"), QT_TR_NOOP("middlegame"), QT_TR_NOOP("endgame")};
+    const QString phase = tr(phaseWords[size_t(std::clamp(finding.phase, 0, 2))]);
+    const QString accuracy = QString::number(finding.accuracy, 'f', 1);
+    switch (finding.kind) {
+    case Kind::HangsPiece:
+        return tr("%1 left a piece to be taken for nothing.").arg(moves) + '\n' + tr("Click for hanging piece puzzles.");
+    case Kind::MissesMate:
+        return tr("%1 missed a mate in %2.").arg(moves).arg(finding.mate) + '\n' +
+               (finding.mate <= 1 ? tr("Click for mate in 1 puzzles.") : finding.mate == 2 ? tr("Click for mate in 2 puzzles.") : tr("Click for mate in 3 or more puzzles."));
+    case Kind::MissesWin:
+        switch (finding.motif) {
+        case Motif::Fork:
+            return tr("%1 missed a fork.").arg(moves) + '\n' + tr("Click for fork puzzles.");
+        case Motif::Pin:
+            return tr("%1 missed a pin.").arg(moves) + '\n' + tr("Click for pin puzzles.");
+        case Motif::Skewer:
+            return tr("%1 missed a skewer.").arg(moves) + '\n' + tr("Click for skewer puzzles.");
+        case Motif::HangingPiece:
+            return tr("%1 missed a piece to be taken for nothing.").arg(moves) + '\n' + tr("Click for hanging piece puzzles.");
+        case Motif::None:
+            break;
+        }
+        return tr("%1 missed a way to win material.").arg(moves) + '\n' + tr("Click for %1 puzzles.").arg(phase);
+    case Kind::AllowsMate:
+        return tr("%1 allowed a mate in %2.").arg(moves).arg(finding.mate) + '\n' + tr("Click for defensive move puzzles.");
+    case Kind::AllowsWin:
+        return tr("%1 allowed a way to win material.").arg(moves) + '\n' + tr("Click for defensive move puzzles.");
+    case Kind::LeavesCourse: {
+        const CourseResult *courses = reviewedCourses();
+        const QString course = courses && !courses->follow.leftLines.empty() ? QString::fromStdString(MainWindow::courses()[size_t(courses->follow.leftLines.front().first)].name) : QString();
+        return tr("%1 left the %2 course.").arg(moves, course) + '\n' + tr("Click to practise the course's line.");
+    }
+    case Kind::LetsSlip:
+        return tr("%1 let a winning position slip.").arg(moves) + '\n' +
+               (finding.phase == 2 ? tr("Click to practise endgames.") : tr("Click for %1 puzzles.").arg(phase));
+    case Kind::TimeTrouble:
+        return tr("Little time was left for %1.").arg(moves);
+    case Kind::WeakPhase:
+        return tr("Accuracy in the %1: %2.").arg(phase, accuracy) + '\n' + tr("Click for %1 puzzles.").arg(phase);
+    case Kind::Converts:
+        return tr("Winning after %1, and the game was won.").arg(moves);
+    case Kind::Saves:
+        return tr("Losing before %1, and the game was not lost.").arg(moves);
+    case Kind::StrongMoves:
+        return tr("Great or brilliant: %1.").arg(moves);
+    case Kind::FindsMate:
+        return tr("Mate found with %1.").arg(moves);
+    case Kind::StrongPhase:
+        return tr("Accuracy in the %1: %2.").arg(phase, accuracy);
+    case Kind::NoneHung:
+        return tr("No piece was left to be taken for nothing, and no mate was allowed.");
+    }
+    return {};
+}
+
+void MainWindow::practise(const Finding &finding)
+{
+    using Kind = Finding::Kind;
+    switch (finding.kind) {
+    case Kind::HangsPiece:
+        practisePuzzles(QStringLiteral("hangingPiece"), -1);
+        break;
+    case Kind::MissesMate:
+        practisePuzzles(finding.mate <= 1 ? QStringLiteral("mateIn1") : finding.mate == 2 ? QStringLiteral("mateIn2") : QStringLiteral("mateIn3"), -1);
+        break;
+    case Kind::MissesWin: {
+        static const std::map<Motif, const char *> themes{
+            {Motif::Fork, "fork"}, {Motif::Pin, "pin"}, {Motif::Skewer, "skewer"}, {Motif::HangingPiece, "hangingPiece"}};
+        const auto theme = themes.find(finding.motif);
+        practisePuzzles(theme == themes.end() ? QString() : QString::fromLatin1(theme->second), theme == themes.end() ? finding.phase : -1);
+        break;
+    }
+    case Kind::AllowsMate:
+    case Kind::AllowsWin:
+        practisePuzzles(QStringLiteral("defensiveMove"), -1);
+        break;
+    case Kind::LeavesCourse:
+        if (const CourseResult *courses = reviewedCourses(); courses && !courses->follow.leftLines.empty()) {
+            const auto [course, lines] = courses->follow.leftLines.front();
+            topicChoice_->setCurrentIndex(0);
+            studyClicked();
+            startLine(course, lines.front(), Study::Learn);
+        }
+        break;
+    case Kind::LetsSlip:
+    case Kind::WeakPhase:
+        if (finding.kind == Kind::LetsSlip && finding.phase == 2) {
+            // the Endgames topic
+            topicChoice_->setCurrentIndex(3);
+            studyClicked();
+        } else {
+            practisePuzzles(QString(), finding.phase);
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+void MainWindow::practisePuzzles(const QString &theme, int phase)
+{
+    static const char *phases[] = {"opening", "middlegame", "endgame"};
+    fillPuzzleFilters();
+    puzzleTheme_->tick(theme.isEmpty() ? QStringList() : QStringList{theme});
+    puzzlePhase_->tick(phase < 0 ? QStringList() : QStringList{QString::fromLatin1(phases[phase])});
+    QSettings().setValue("puzzleTheme", puzzleTheme_->ticked());
+    QSettings().setValue("puzzlePhase", puzzlePhase_->ticked());
+    {
+        const QSignalBlocker blocker(newPuzzles_);
+        newPuzzles_->setChecked(true);
+    }
+    keptPuzzle_.reset();
+    if (puzzles_)
+        nextPuzzle();
+    else
+        puzzlesClicked();
+}
+
 // What the review says about the move to the position after `ply` moves, or at the start about the position
 MainWindow::Comment MainWindow::moveComment(int ply) const
 {
     if (ply == 0) {
         Comment comment{.title = tr("The start position"), .phases = phaseRows()};
+        if (!comment.phases.empty())
+            comment.summary = gameSummary();
         if (whiteWin(0))
             comment.evaluation = {scoreChip(evals_[0]->front().score, sideAt(0))};
         // Stockfish's best line from it, in a review
@@ -6817,7 +7085,7 @@ const Evaluation *MainWindow::liveReplies() const
 
 // the comment's box with that many rows in its first section, and the tabs if it has them; the moves by rating
 // take the sections' place
-void MainWindow::sizeComment(int rows, bool tabs)
+void MainWindow::sizeComment(int rows, bool tabs, int startExtra)
 {
     // the sections' height: a move's with two lines of why, or the start's with the evaluation, three phases and the
     // best line if that is more; why takes what a move's other sections leave
@@ -6835,7 +7103,7 @@ void MainWindow::sizeComment(int rows, bool tabs)
     const int why = std::max(2 * lines, int(std::ceil(probe.size().height())));
     factsBox_->setFixedHeight(rows * commentRowHeight_ + (rows - 1) * rowGap + frame);
     bestBox_->setFixedHeight(2 * commentRowHeight_ + rowGap + frame);
-    const int start = 2 * (commentRowHeight_ + frame) + 4 * lines + 3 * rowGap + frame + 2 * sectionGap;
+    const int start = 2 * (commentRowHeight_ + frame) + 4 * lines + 3 * rowGap + frame + 2 * sectionGap + startExtra;
     sectionsHeight_ = std::max(factsBox_->height() + why + frame + bestBox_->height() + 2 * sectionGap, start);
     // in a review without Stockfish's lines, why also in their place
     const int best = !reviewing_ || viewLines_->isChecked() ? bestBox_->height() + sectionGap : 0;
@@ -6901,7 +7169,12 @@ void MainWindow::showComment(const Comment &comment)
     const bool byRating = commentTabs_->currentIndex() == 1;
     // "Loading…" in the sections' place until the review has got to the shown position
     const bool loading = comment.loading || (byRating && byRatingLoading(comment.chart));
-    sizeComment(1 + (maiaRows ? 2 : 0) + (timeRow ? 1 : 0) + (courseRow ? 1 : 0), maiaRows);
+    // at the start of a finished review of a game, the summary's two rows of tags under the phases, with room for them
+    // at every move so that the box keeps its height
+    const bool summary = phases && comment.summary.has_value();
+    const bool summaryRoom = reviewing_ && accuracy_ && !puzzles_;
+    const int tagHeight = fontMetrics().height() + 4;
+    sizeComment(1 + (maiaRows ? 2 : 0) + (timeRow ? 1 : 0) + (courseRow ? 1 : 0), maiaRows, summaryRoom ? 2 * (tagHeight + rowGap) : 0);
     // at the start the evaluation's row, the best line's without its reply where there is one, and the phases between
     const bool linesShown = !reviewing_ || viewLines_->isChecked();
     const bool startBest = phases && !comment.best.isEmpty() && linesShown;
@@ -7010,9 +7283,72 @@ void MainWindow::showComment(const Comment &comment)
             for (size_t c = 0; c < 4; ++c)
                 if (((r == 0 || r <= rows) && (c != 1 || needed <= phasesBox_->width())) == show)
                     phaseCells_[r][c]->setVisible(show);
+    // the summary's tags after the captions, as many as fit, the most important first, then "+1" and so on for the
+    // rest, named in the tooltip; a dash for none. Tags to work on open their practice but Time's.
+    shownWork_ = summary ? comment.summary->work : std::vector<Finding>{};
+    const std::vector<Finding> good = summary ? comment.summary->good : std::vector<Finding>{};
+    int captionWidth = 0;
+    for (QLabel *caption : summaryCaptions_)
+        captionWidth = std::max(captionWidth, caption->sizeHint().width());
+    const int tagRoom = phasesBox_->width() - grid->contentsMargins().left() - grid->contentsMargins().right() - 2 * sectionBorder - captionWidth - rowGap;
+    const QColor ink = palette().color(QPalette::Text);
+    const auto tagSheet = [&](const QString &type, Label tint, double fill) {
+        return QStringLiteral("%1 { background-color: %2; color: %3; border: 1px solid %4; border-radius: %5px; padding: 0px 5px; }")
+            .arg(type, mix(base, labelColor(tint), fill).name(), ink.name(), mix(base, labelColor(tint), 0.75).name())
+            .arg(tagHeight / 2);
+    };
+    const QString goodSheet = tagSheet(QStringLiteral("QLabel"), Label::Best, 0.3);
+    const QString workSheet = tagSheet(QStringLiteral("QPushButton"), Label::Mistake, 0.3) + tagSheet(QStringLiteral("QPushButton:hover"), Label::Mistake, 0.5);
+    std::vector<std::pair<QWidget *, bool>> shown;
+    for (size_t r = 0; r < 2; ++r) {
+        const std::vector<Finding> &found = r == 0 ? good : shownWork_;
+        summaryCaptions_[r]->setFixedWidth(captionWidth);
+        std::vector<int> widths;
+        for (size_t k = 0; k < found.size() && k < summaryLimit; ++k) {
+            QWidget *tag = r == 0 ? static_cast<QWidget *>(goodTags_[k]) : workTags_[k];
+            if (r == 0) {
+                goodTags_[k]->setText(findingName(found[k]));
+            } else {
+                workTags_[k]->setText(findingName(found[k]));
+                workTags_[k]->setEnabled(found[k].kind != Finding::Kind::TimeTrouble);
+            }
+            tag->setToolTip(findingTip(found[k]));
+            if (const QString &sheet = r == 0 ? goodSheet : workSheet; tag->styleSheet() != sheet)
+                tag->setStyleSheet(sheet);
+            widths.push_back(tag->sizeHint().width());
+        }
+        // the most tags that fit with the "+" label for the others
+        size_t fit = widths.size();
+        const auto fits = [&](size_t n) {
+            int used = 0;
+            for (size_t k = 0; k < n; ++k)
+                used += widths[k] + (k ? rowGap : 0);
+            if (n < widths.size()) {
+                summaryMore_[r]->setText(QStringLiteral("+%1").arg(widths.size() - n));
+                used += (n ? rowGap : 0) + summaryMore_[r]->sizeHint().width();
+            }
+            return used <= tagRoom;
+        };
+        while (fit > 0 && !fits(fit))
+            --fit;
+        QStringList rest;
+        for (size_t k = fit; k < widths.size(); ++k)
+            rest << findingName(found[k]) + ": " + findingTip(found[k]);
+        summaryMore_[r]->setToolTip(rest.join(QStringLiteral("\n\n")));
+        for (size_t k = 0; k < summaryLimit; ++k)
+            shown.emplace_back(r == 0 ? static_cast<QWidget *>(goodTags_[k]) : workTags_[k], summary && k < fit);
+        shown.emplace_back(summaryMore_[r], summary && fit < widths.size());
+        shown.emplace_back(summaryNone_[r], summary && found.empty());
+        shown.emplace_back(summaryRows_[r], summary);
+    }
+    for (bool show : {false, true})
+        for (auto [widget, on] : shown)
+            if (on == show)
+                widget->setVisible(show);
     const int lines = fontMetrics().lineSpacing();
-    const int room = phasesBox_->height() - 2 * (sectionPad + sectionBorder) - int(rows + 1) * lines - int(rows) * rowGap;
-    grid->setVerticalSpacing(rowGap + std::clamp(room / std::max(int(rows), 1), 0, lines));
+    const int summaryRows = summary ? 2 : 0;
+    const int room = phasesBox_->height() - 2 * (sectionPad + sectionBorder) - int(rows + 1) * lines - int(rows) * rowGap - summaryRows * (tagHeight + rowGap);
+    grid->setVerticalSpacing(rowGap + std::clamp(room / std::max(int(rows) + summaryRows, 1), 0, lines));
     if (byRating && !loading)
         showByRating(comment.chart, base);
 
