@@ -836,6 +836,7 @@ private:
     bool previewShown_ = false; // the board shows a move under the mouse
     int commentRowHeight_;
     int sectionsHeight_ = 0; // the comment's sections together, under the title and tabs
+    int phaseRowHeight_ = 0; // a row of the start's phases
     int commentHeadHeight_;
     QComboBox *color_;
     QComboBox *time_;

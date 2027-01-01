@@ -7086,9 +7086,20 @@ void MainWindow::sizeComment(int rows, bool tabs, int startExtra)
     const QString line = markMove(QStringLiteral("Nf3")) + QChar(0x2212);
     probe.setHtml(richText(line + '\n' + line, look));
     const int why = std::max(2 * lines, int(std::ceil(probe.size().height())));
+    // a phase's row as high as its labels: the name in bold, the move as rich text with a piece drawn as an image
+    QLabel cell;
+    cell.setFont(phaseCells_[1][0]->font());
+    cell.setText(tr("Middlegame"));
+    phaseRowHeight_ = cell.sizeHint().height();
+    TextLook cellLook = textLook(phaseCells_[1][1], palette().color(QPalette::Base));
+    cellLook.pieceIcons = true;
+    cell.setFont(phaseCells_[1][1]->font());
+    cell.setTextFormat(Qt::RichText);
+    cell.setText(movesText(QStringLiteral("10. Qxc6+"), cellLook));
+    phaseRowHeight_ = std::max(phaseRowHeight_, cell.sizeHint().height());
     factsBox_->setFixedHeight(rows * commentRowHeight_ + (rows - 1) * rowGap + frame);
     bestBox_->setFixedHeight(2 * commentRowHeight_ + rowGap + frame);
-    const int start = 2 * (commentRowHeight_ + frame) + 4 * lines + 3 * rowGap + frame + 2 * sectionGap + startExtra;
+    const int start = 2 * (commentRowHeight_ + frame) + 4 * phaseRowHeight_ + 3 * rowGap + frame + 2 * sectionGap + startExtra;
     sectionsHeight_ = std::max(factsBox_->height() + why + frame + bestBox_->height() + 2 * sectionGap, start);
     // in a review without Stockfish's lines, why also in their place
     const int best = !reviewing_ || viewLines_->isChecked() ? bestBox_->height() + sectionGap : 0;
@@ -7332,7 +7343,7 @@ void MainWindow::showComment(const Comment &comment)
                 widget->setVisible(show);
     const int lines = fontMetrics().lineSpacing();
     const int summaryRows = summary ? 2 : 0;
-    const int room = phasesBox_->height() - 2 * (sectionPad + sectionBorder) - int(rows + 1) * lines - int(rows) * rowGap - summaryRows * (tagHeight + rowGap);
+    const int room = phasesBox_->height() - 2 * (sectionPad + sectionBorder) - int(rows + 1) * phaseRowHeight_ - int(rows) * rowGap - summaryRows * (tagHeight + rowGap);
     grid->setVerticalSpacing(rowGap + std::clamp(room / std::max(int(rows) + summaryRows, 1), 0, lines));
     if (byRating && !loading)
         showByRating(comment.chart, base);
